@@ -31,6 +31,7 @@ import com.dundueni.app.ui.theme.BrandInk
 import com.dundueni.app.ui.theme.CanvasSubLayer
 import com.dundueni.app.ui.theme.DisabledSurface
 import com.dundueni.app.ui.theme.DundueniDimens
+import com.dundueni.app.ui.theme.DundueniFont
 import com.dundueni.app.ui.theme.DundueniPillShape
 import com.dundueni.app.ui.theme.PageBackground
 import com.dundueni.app.ui.theme.ProtectiveBlue
@@ -126,7 +127,12 @@ fun TextInputScreen(
                                         disabledBorderColor = Color.Transparent,
                                         cursorColor = ProtectiveBlue,
                                     ),
-                                    textStyle = TextStyle(color = BrandInk, fontSize = 14.sp, lineHeight = 21.sp),
+                                    textStyle = TextStyle(
+                                        color = BrandInk,
+                                        fontSize = 14.sp,
+                                        fontFamily = DundueniFont,
+                                        lineHeight = 21.sp,
+                                    ),
                                     modifier = Modifier.fillMaxWidth().heightIn(min = 170.dp, max = 220.dp),
                                     placeholder = {
                                         Text(

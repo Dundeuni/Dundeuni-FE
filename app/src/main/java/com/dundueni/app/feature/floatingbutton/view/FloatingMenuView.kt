@@ -10,6 +10,7 @@ import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.core.content.res.ResourcesCompat
 import com.dundueni.app.R
 
 /** Floating inspection actions arranged around the separately-windowed toggle button. */
@@ -26,6 +27,7 @@ object FloatingMenuView {
         hapticsEnabled: Boolean = true,
     ): View {
         val density = context.resources.displayMetrics.density
+        val labelTypeface = ResourcesCompat.getFont(context, R.font.pretendard_medium)
         fun dp(value: Int) = (value * density).toInt()
 
         val container = FrameLayout(context).apply {
@@ -48,6 +50,7 @@ object FloatingMenuView {
             }
             val pill = TextView(context).apply {
                 text = label
+                typeface = labelTypeface
                 setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 18f * fontScale.coerceIn(.6f, 1.6f))
                 setTextColor(Color.rgb(17, 27, 43))
                 gravity = Gravity.CENTER
