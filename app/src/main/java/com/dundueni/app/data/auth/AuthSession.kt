@@ -1,6 +1,7 @@
 package com.dundueni.app.data.auth
 
 import android.util.Base64
+import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 
 enum class AuthSessionSource { BACKEND, MOCK }
@@ -55,11 +56,20 @@ interface AuthSessionStore {
 
 object JwtAccessToken {
     fun expiresAtEpochSeconds(token: String): Long? = runCatching {
-        val parts = token.split('.')
-        require(parts.size == 3)
-        val payload = String(Base64.decode(parts[1], Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING), Charsets.UTF_8)
-        val exp = JsonParser.parseString(payload).asJsonObject.get("exp")
+        val exp = claims(token).get("exp")
         require(exp != null && exp.isJsonPrimitive && exp.asJsonPrimitive.isNumber)
         exp.asLong.takeIf { it > 0L }
     }.getOrNull()
+
+    internal fun sessionId(token: String): String? = runCatching {
+        val sid = claims(token).get("sid")
+        sid?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }?.asString?.takeIf { it.isNotBlank() }
+    }.getOrNull()
+
+    private fun claims(token: String): JsonObject {
+        val parts = token.split('.')
+        require(parts.size == 3)
+        val payload = String(Base64.decode(parts[1], Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING), Charsets.UTF_8)
+        return JsonParser.parseString(payload).asJsonObject
+    }
 }

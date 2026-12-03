@@ -12,6 +12,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
@@ -22,6 +23,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.dundueni.app.BuildConfig
 import com.dundueni.app.data.auth.AuthSessionRuntime
 import com.dundueni.app.data.auth.AuthSessionSource
+import com.dundueni.app.data.auth.SessionRequestResult
+import com.dundueni.app.data.repository.AuthUser
 import com.dundueni.app.feature.analysis.AnalysisFlowDependencies
 import com.dundueni.app.feature.floatingbutton.FloatingButtonPreferences
 import com.dundueni.app.feature.history.HistoryRecord
@@ -32,6 +35,7 @@ import com.dundueni.app.feature.payment.BasicInspectionQuota
 import com.dundueni.app.feature.settings.readFamilyContacts
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.ZonedDateTime
 import java.time.temporal.ChronoUnit
@@ -44,7 +48,7 @@ internal fun MyPageRoute(
     onLogin: () -> Unit,
     onUpgrade: () -> Unit,
     onNavigationSelected: (HomeDestination) -> Unit,
-    onLogoutConfirmed: () -> Unit = {},
+    onSignedOut: () -> Unit,
     onWithdrawalConfirmed: () -> Unit = {},
 ) {
     val context = LocalContext.current.applicationContext
@@ -123,6 +127,53 @@ internal fun MyPageRoute(
     }
 
     val backendSession = session?.takeIf { it.source == AuthSessionSource.BACKEND }
+    val scope = rememberCoroutineScope()
+    var user by remember(unauthorizedRevision, backendSession?.userId) { mutableStateOf<AuthUser?>(null) }
+    var profileLoading by remember { mutableStateOf(false) }
+    var profileFailed by remember { mutableStateOf(false) }
+    var profileRetry by remember { mutableIntStateOf(0) }
+    var loggingOut by remember { mutableStateOf(false) }
+    var logoutFailed by remember { mutableStateOf(false) }
+
+    LaunchedEffect(backendSession, resumeRevision, profileRetry) {
+        profileFailed = false
+        profileLoading = backendSession != null
+        if (backendSession == null) {
+            user = null
+            return@LaunchedEffect
+        }
+        when (val result = AuthSessionRuntime.me(context, backendSession)) {
+            is SessionRequestResult.Complete -> user = result.data
+            SessionRequestResult.Retry -> profileFailed = true
+            SessionRequestResult.SignedOut -> {
+                user = null
+                session = null
+            }
+        }
+        profileLoading = false
+    }
+
+    val requestLogout: () -> Unit = {
+        if (!loggingOut && backendSession != null) {
+            loggingOut = true
+            logoutFailed = false
+            scope.launch {
+                try {
+                    when (AuthSessionRuntime.logout(context, backendSession)) {
+                        is SessionRequestResult.Complete, SessionRequestResult.SignedOut -> {
+                            user = null
+                            session = null
+                            if (sessionStore.read() == null) onSignedOut()
+                        }
+                        SessionRequestResult.Retry -> logoutFailed = true
+                    }
+                } finally {
+                    loggingOut = false
+                }
+            }
+        }
+    }
+
     var serverRecords by remember(backendSession) { mutableStateOf<List<HistoryRecord>?>(null) }
     var serverHasNext by remember(backendSession) { mutableStateOf(false) }
     LaunchedEffect(backendSession, resumeRevision, inspectionRevision, today) {
@@ -152,8 +203,8 @@ internal fun MyPageRoute(
 
     MyPageScreen(
         signedIn = session != null,
-        nickname = backendSession?.nickname,
-        email = backendSession?.email,
+        nickname = user?.nickname ?: backendSession?.nickname,
+        email = user?.email ?: backendSession?.email,
         firstDate = firstDate,
         today = date,
         inspections = inspections,
@@ -161,7 +212,12 @@ internal fun MyPageRoute(
         quotaUsage = localStats?.quotaUsage,
         onBack = onBack,
         onLogin = onLogin,
-        onLogoutConfirmed = onLogoutConfirmed,
+        onLogoutConfirmed = requestLogout,
+        profileLoading = profileLoading,
+        profileFailed = profileFailed,
+        onRetryProfile = { profileRetry++ },
+        loggingOut = loggingOut,
+        logoutFailed = logoutFailed,
         onWithdrawalConfirmed = onWithdrawalConfirmed,
         onUpgrade = onUpgrade,
         onNavigationSelected = onNavigationSelected,

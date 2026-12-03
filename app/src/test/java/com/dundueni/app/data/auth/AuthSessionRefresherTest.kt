@@ -1,5 +1,6 @@
 package com.dundueni.app.data.auth
 
+import com.dundueni.app.data.repository.AuthUser
 import com.dundueni.app.data.repository.PreparedApiHttpException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -13,6 +14,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import java.io.IOException
+import java.time.Instant
 import java.util.Base64
 
 @RunWith(RobolectricTestRunner::class)
@@ -99,10 +101,82 @@ class AuthSessionRefresherTest {
         assertNull(store.read())
     }
 
+    @Test fun meRetriesOnceWithTheRotatedBearerAfterAuth401() = runTest {
+        store.save(fresh)
+        val replacement = session(now + 960_000L, "c")
+        var refreshRequests = 0
+        val coordinator = AuthSessionRefresher(store, backgroundScope, {
+            assertEquals(fresh.refreshToken, it)
+            refreshRequests++
+            replacement
+        }, {}, { now })
+        val returnedUser = AuthUser("local-user", "account@example.com", "서버 이름", Instant.EPOCH)
+        val accesses = mutableListOf<String>()
+
+        val result = coordinator.me(fresh) { access ->
+            accesses.add(access)
+            if (access == fresh.accessToken) throw PreparedApiHttpException(401, "AUTH401", null)
+            returnedUser
+        }
+
+        assertEquals(SessionRequestResult.Complete(returnedUser), result)
+        assertEquals(listOf(fresh.accessToken, replacement.accessToken), accesses)
+        assertEquals(1, refreshRequests)
+        assertEquals(replacement, store.read())
+    }
+
+    @Test fun logoutUsesTheRotatedBearerAndQueuedRestoreCannotReviveTheSession() = runTest {
+        val rotation = CompletableDeferred<AuthSession>()
+        val logoutResponse = CompletableDeferred<Unit>()
+        var invalidations = 0
+        var logoutRequests = 0
+        val coordinator = AuthSessionRefresher(store, backgroundScope, { rotation.await() }, { invalidations++ }, { now })
+
+        val refresh = async { coordinator.restore() }
+        runCurrent()
+        val logout = async {
+            coordinator.logout(expired) { access ->
+                assertEquals(fresh.accessToken, access)
+                logoutRequests++
+                logoutResponse.await()
+            }
+        }
+        runCurrent()
+        assertEquals(0, logoutRequests)
+
+        rotation.complete(fresh)
+        runCurrent()
+        assertEquals(1, logoutRequests)
+        assertEquals(SessionRestoreResult.Ready(fresh.copy(onboardingCompleted = true)), refresh.await())
+
+        val queuedRestore = async { coordinator.restore() }
+        runCurrent()
+        logoutResponse.complete(Unit)
+        assertEquals(SessionRequestResult.SignedOut, logout.await())
+        assertEquals(SessionRestoreResult.Ready(null), queuedRestore.await())
+        assertEquals(1, invalidations)
+        assertNull(store.read())
+    }
+
+    @Test fun logoutPreservesSessionOnServerFailureAndClearsItWhenRefreshConfirmsRevocation() = runTest {
+        store.save(fresh)
+        val coordinator = AuthSessionRefresher(store, backgroundScope, {
+            throw PreparedApiHttpException(401, "AUTH401", null)
+        }, {}, { now })
+
+        val failure = coordinator.logout(fresh) { throw PreparedApiHttpException(503, "COMMON503", null) }
+        assertEquals(SessionRequestResult.Retry, failure)
+        assertEquals(fresh, store.read())
+
+        val revoked = coordinator.logout(fresh) { throw PreparedApiHttpException(401, "AUTH401", null) }
+        assertEquals(SessionRequestResult.SignedOut, revoked)
+        assertNull(store.read())
+    }
+
     private fun session(accessExpiry: Long, refreshMarker: String): AuthSession {
         fun encode(value: String) = Base64.getUrlEncoder().withoutPadding().encodeToString(value.toByteArray())
         return AuthSession(
-            accessToken = "${encode("{}")}.${encode("""{"exp":${accessExpiry / 1_000L}}""")}.signature",
+            accessToken = "${encode("{}")}.${encode("""{"exp":${accessExpiry / 1_000L},"sid":"local-session"}""")}.signature",
             source = AuthSessionSource.BACKEND,
             refreshToken = refreshMarker.repeat(64),
             refreshExpiresAtEpochMillis = deadline,

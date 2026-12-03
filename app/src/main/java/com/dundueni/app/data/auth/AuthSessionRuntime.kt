@@ -1,6 +1,7 @@
 package com.dundueni.app.data.auth
 
 import android.content.Context
+import com.dundueni.app.data.repository.AuthUser
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -21,13 +22,22 @@ object AuthSessionRuntime {
         store ?: AndroidEncryptedAuthSessionStore(context.applicationContext).also { store = it }
     }
 
-    internal suspend fun restore(context: Context): SessionRestoreResult {
-        val coordinator = refresher ?: synchronized(this) {
-            refresher ?: AuthSessionRefresher(
-                store(context), refreshScope, AuthDependencies::refreshSession, ::onInvalidated,
-            ).also { refresher = it }
-        }
-        return coordinator.restore()
+    internal suspend fun restore(context: Context): SessionRestoreResult = coordinator(context).restore()
+
+    internal suspend fun me(context: Context, session: AuthSession): SessionRequestResult<AuthUser> {
+        val repository = AuthDependencies.authRepository ?: return SessionRequestResult.Retry
+        return coordinator(context).me(session, repository::me)
+    }
+
+    internal suspend fun logout(context: Context, session: AuthSession): SessionRequestResult<Unit> {
+        val repository = AuthDependencies.authRepository ?: return SessionRequestResult.Retry
+        return coordinator(context).logout(session, repository::logout)
+    }
+
+    private fun coordinator(context: Context): AuthSessionRefresher = refresher ?: synchronized(this) {
+        refresher ?: AuthSessionRefresher(
+            store(context), refreshScope, AuthDependencies::refreshSession, ::onInvalidated,
+        ).also { refresher = it }
     }
 
     fun onUnauthorized(sessionToken: String) {

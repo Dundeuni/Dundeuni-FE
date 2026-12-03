@@ -166,6 +166,7 @@ class MainActivity : ComponentActivity() {
                         onLogin = { startActivity(Intent(this@MainActivity, LoginActivity::class.java)) },
                         onUpgrade = { startActivity(PaymentActivity.createIntent(this@MainActivity)) },
                         onNavigationSelected = navigate,
+                        onSignedOut = ::redirectToLogin,
                     )
                 } else HomeScreen(
                     floatingButtonEnabled = floatingButtonEnabled,
