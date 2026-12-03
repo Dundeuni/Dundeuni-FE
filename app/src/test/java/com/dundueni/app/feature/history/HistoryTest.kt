@@ -150,6 +150,10 @@ class HistoryTest {
         assertEquals(ImageSummaryResult.Unavailable, missing.imageSummaryStatus)
 
         val success = models.first().copy(status = "SUCCEEDED", decision = "NO_CLEAR_MANIPULATION_SIGNAL")
+        val manipulationOnly = dto.copy(detail = stored.copy(modelResults = listOf(success)))
+        assertEquals(82.0, requireNotNull(manipulationOnly.toRecordDetail().result?.aiScore), 0.0)
+        assertNull(manipulationOnly.copy(type = "SCREEN").toRecordDetail().result?.aiScore)
+
         val clear = dto.copy(detail = stored.copy(modelResults = listOf(success, models.last()))).toRecordDetail()
         assertEquals("NO_CLEAR_SIGNAL", clear.result?.imageOverallDecision)
         val suspected = models.last().copy(decision = "AI_GENERATED_SUSPECTED")

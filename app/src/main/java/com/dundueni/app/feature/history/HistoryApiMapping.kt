@@ -115,6 +115,7 @@ private fun HistoryDetailDto.toImageRecordDetail(record: HistoryRecord): History
     val models = stored?.modelResults.orEmpty()
     val generation = models.firstOrNull { it?.kind == "GENERATION" }
     val manipulation = models.firstOrNull { it?.kind == "MANIPULATION" }
+    val useStoredGenerationScore = generation == null && (record.type == HistoryType.IMAGE || manipulation == null)
     val decision = storedImageDecision(generation, manipulation)
     val imageSummary = stored?.let {
         ImageAnalysisSummary(
@@ -130,7 +131,7 @@ private fun HistoryDetailDto.toImageRecordDetail(record: HistoryRecord): History
         historyType = record.type,
         riskLevel = RiskLevel.UNKNOWN,
         aiRiskLabel = aiRiskLevel?.takeIf(String::isNotBlank),
-        aiScore = aiGenerationScore.validDisplayScore().takeIf { generation == null && manipulation == null },
+        aiScore = aiGenerationScore.validDisplayScore().takeIf { useStoredGenerationScore },
         summary = (summaryStatus as? ImageSummaryResult.Completed)?.text.orEmpty(),
         evidence = record.evidence.map { RiskEvidence("이미지 분석 근거", it) },
         imageModelResult = true,
@@ -172,6 +173,7 @@ private fun String?.toStoredInstant(): Instant? = this?.let { runCatching { Inst
 
 private fun historyType(type: String?): HistoryType = when (type) {
     "IMAGE" -> HistoryType.IMAGE
+    "URL" -> HistoryType.LINK
     "SCREEN" -> HistoryType.SCREEN
     "TEXT" -> HistoryType.TEXT
     "PHONE" -> HistoryType.PHONE

@@ -520,7 +520,7 @@ internal fun HistoryResultDetail(
                     color = Muted, fontSize = if (easy) 16.sp else 13.sp,
                 )
             }
-            Text("신규 이미지 검사 기록은 최대 7일 보관돼요.", color = Muted, fontSize = if (easy) 16.sp else 13.sp)
+            Text("신규 이미지 검사 기록은 기본 30일 보관되며, 최대 보관 기간도 30일이에요.", color = Muted, fontSize = if (easy) 16.sp else 13.sp)
         }
         if (record.textSourceType == "SCREEN_CROP") {
             Text("분석 출처 · 화면 캡처", color = Muted, fontSize = if (easy) 16.sp else 13.sp)
