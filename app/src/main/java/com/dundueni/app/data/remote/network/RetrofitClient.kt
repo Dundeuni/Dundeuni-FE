@@ -1,12 +1,15 @@
 package com.dundueni.app.data.remote.network
 
+import com.dundueni.app.data.auth.AuthSession
 import com.dundueni.app.data.auth.AuthSessionStore
+import com.dundueni.app.data.remote.api.AnalysisSupportApiService
 import com.dundueni.app.data.remote.api.AnalysisApiService
 import com.dundueni.app.data.remote.api.AnalysisQueryApiService
 import com.dundueni.app.data.remote.api.TextAnalysisApiService
 import com.dundueni.app.data.remote.api.AuthApiService
 import com.dundueni.app.data.remote.api.PhoneAnalysisApiService
 import com.dundueni.app.data.remote.api.PhotoSelectionApiService
+import com.dundueni.app.data.remote.api.FamilyApiService
 import com.dundueni.app.data.remote.api.HistoryApiService
 import com.dundueni.app.data.remote.api.ServerHistoryApiService
 import okhttp3.OkHttpClient
@@ -25,13 +28,28 @@ import java.util.concurrent.TimeUnit
  * 따라서 현재 결과 JSON의 해석은 AnalysisRepository가 직접 수행한다.
  * 앱의 기본 조립은 아직 Fake를 사용하며, 이 객체는 실제 API 연결에 사용한다.
  */
-class RetrofitClient(
+class RetrofitClient internal constructor(
     baseUrl: String,
-    sessionStore: AuthSessionStore? = null,
-    onUnauthorized: (String) -> Unit = {},
+    sessionStore: AuthSessionStore?,
+    onUnauthorized: (String) -> Unit,
+    resolveInspectionSession: ((AuthSession?, Boolean) -> AuthSession)?,
 ) {
+    constructor(
+        baseUrl: String,
+        sessionStore: AuthSessionStore? = null,
+        onUnauthorized: (String) -> Unit = {},
+    ) : this(baseUrl, sessionStore, onUnauthorized, null)
+
     private val okHttpClient = OkHttpClient.Builder().apply {
-        addInterceptor(BearerAuthInterceptor(sessionStore ?: EmptyAuthSessionStore, onUnauthorized))
+        addInterceptor(BearerAuthInterceptor(
+            sessionStore ?: EmptyAuthSessionStore, onUnauthorized,
+            resolveInspectionSession = resolveInspectionSession,
+        ))
+        if (resolveInspectionSession != null) {
+            retryOnConnectionFailure(false)
+            followRedirects(false)
+            followSslRedirects(false)
+        }
         connectTimeout(15, TimeUnit.SECONDS)
         readTimeout(300, TimeUnit.SECONDS)
         writeTimeout(60, TimeUnit.SECONDS)
@@ -54,6 +72,14 @@ class RetrofitClient(
 
     val textAnalysisApiService: TextAnalysisApiService by lazy {
         retrofit.create(TextAnalysisApiService::class.java)
+    }
+
+    internal val analysisSupportApiService: AnalysisSupportApiService by lazy {
+        retrofit.create(AnalysisSupportApiService::class.java)
+    }
+
+    internal val familyApiService: FamilyApiService by lazy {
+        retrofit.create(FamilyApiService::class.java)
     }
 
     val historyApiService: HistoryApiService by lazy {

@@ -1,20 +1,31 @@
 package com.dundueni.app.data.remote.network
 
+import com.dundueni.app.data.auth.AuthSession
 import com.dundueni.app.data.auth.AuthSessionSource
 import com.dundueni.app.data.auth.AuthSessionStore
-import okhttp3.Interceptor
-import okhttp3.Response
+import com.dundueni.app.data.remote.api.AnalysisSessionException
+import com.dundueni.app.data.remote.api.AnalysisSessionFailure
 import com.google.gson.JsonParser
+import okhttp3.Interceptor
+import okhttp3.Request
+import okhttp3.RequestBody
+import okhttp3.Response
+import okio.BufferedSink
+import java.io.IOException
 
 class BearerAuthInterceptor(
     private val sessionStore: AuthSessionStore,
     private val onUnauthorized: (String) -> Unit,
     private val nowEpochSeconds: () -> Long = { System.currentTimeMillis() / 1_000L },
+    private val resolveInspectionSession: ((AuthSession?, Boolean) -> AuthSession)? = null,
 ) : Interceptor {
     override fun intercept(chain: Interceptor.Chain): Response {
         val original = chain.request()
         val requiresAuth = original.header(REQUIRES_AUTH_HEADER) == "true"
         val request = original.newBuilder().removeHeader(REQUIRES_AUTH_HEADER)
+        if (requiresAuth && resolveInspectionSession != null) {
+            return interceptInspection(chain, request.build(), resolveInspectionSession)
+        }
         var attachedToken: String? = null
         if (requiresAuth) {
             val session = sessionStore.read()
@@ -30,6 +41,53 @@ class BearerAuthInterceptor(
             invalidate(attachedToken!!)
         }
         return response
+    }
+
+    private fun interceptInspection(
+        chain: Interceptor.Chain,
+        request: Request,
+        resolveSession: (AuthSession?, Boolean) -> AuthSession,
+    ): Response {
+        val saved = sessionStore.read()
+        val now = nowEpochSeconds()
+        val session = saved?.takeIf {
+            it.source == AuthSessionSource.BACKEND && it.isValid(now) &&
+                (it.refreshExpiresAtEpochMillis == null || it.canRefresh(now * 1_000L))
+        } ?: resolveSession(saved, false)
+        val response = chain.sendInspection(request, session)
+        if (response.code != 401 || !response.isAuth401()) return response
+        response.close()
+
+        if (chain.call().isCanceled()) throw IOException("Canceled")
+        val updated = resolveSession(session, true)
+        if (!request.canReplayInspection()) throw AnalysisSessionException(AnalysisSessionFailure.RESUBMIT_REQUIRED)
+
+        val retry = chain.sendInspection(request, updated)
+        if (retry.code != 401 || !retry.isAuth401()) return retry
+        retry.close()
+        onUnauthorized(updated.accessToken)
+        throw AnalysisSessionException(AnalysisSessionFailure.SIGN_IN_REQUIRED)
+    }
+
+    private fun Interceptor.Chain.sendInspection(request: Request, session: AuthSession): Response {
+        if (call().isCanceled()) throw IOException("Canceled")
+        val authenticated = request.newBuilder().header("Authorization", "Bearer ${session.accessToken}")
+        val body = request.body
+        // Disable OkHttp follow-up sends for writes. Explicit auth replay uses the original body.
+        if (body != null) authenticated.method(request.method, SingleSendBody(body))
+        return proceed(authenticated.build())
+    }
+
+    private fun Request.canReplayInspection(): Boolean = method == "GET" ||
+        (method == "POST" && !header("Idempotency-Key").isNullOrBlank() &&
+            body?.let { !it.isOneShot() && !it.isDuplex() } == true)
+
+    private class SingleSendBody(private val body: RequestBody) : RequestBody() {
+        override fun contentType() = body.contentType()
+        override fun contentLength() = body.contentLength()
+        override fun isDuplex() = body.isDuplex()
+        override fun isOneShot() = true
+        override fun writeTo(sink: BufferedSink) = body.writeTo(sink)
     }
 
     private fun Response.isAuth401(): Boolean = runCatching {

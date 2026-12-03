@@ -25,6 +25,7 @@ import androidx.compose.material3.TextButton
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.dundueni.app.feature.analysisresult.AnalysisResultActivity
+import com.dundueni.app.feature.analysis.redirectOnInvalidInspectionSession
 import com.dundueni.app.feature.floatingbutton.FloatingButtonManager
 import com.google.gson.JsonParser
 import com.dundueni.app.ui.component.InspectionErrorDialog
@@ -58,6 +59,7 @@ class TextInputActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        redirectOnInvalidInspectionSession()
         enableEdgeToEdge()
         viewModel = ViewModelProvider(this)[TextInspectionViewModel::class.java]
 
@@ -122,8 +124,8 @@ class TextInputActivity : ComponentActivity() {
                             movingInspectionToBackground = moveTaskToBack(true)
                         })
                     }
-                    TextInspectionUiState.Error -> InspectionErrorDialog(
-                        message = if (viewModel.hasPendingLookup)
+                    TextInspectionUiState.Error, is TextInspectionUiState.AuthenticationError -> InspectionErrorDialog(
+                        message = (state as? TextInspectionUiState.AuthenticationError)?.message ?: if (viewModel.hasPendingLookup)
                             "결과를 조회하지 못했어요. 다시 시도하면 같은 분석 ID로 확인합니다."
                         else "텍스트 검사를 완료하지 못했어요. 다시 시도하면 같은 텍스트로 검사합니다.",
                         onRetry = {

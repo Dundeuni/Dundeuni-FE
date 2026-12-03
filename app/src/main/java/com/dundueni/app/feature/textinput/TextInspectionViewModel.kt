@@ -9,6 +9,8 @@ import androidx.lifecycle.viewModelScope
 import com.dundueni.app.data.model.TextAnalysisPhoneNumbers
 import com.dundueni.app.data.model.withExtractedPhoneNumbers
 import com.dundueni.app.data.remote.api.AnalysisHttpException
+import com.dundueni.app.data.remote.api.AnalysisSessionException
+import com.dundueni.app.data.remote.api.inspectionAuthMessage
 import com.dundueni.app.data.remote.api.AnalysisProtocolException
 import com.dundueni.app.data.remote.api.TextAnalysisRequest
 import com.dundueni.app.feature.analysis.acceptedTextAnalysis
@@ -35,6 +37,7 @@ sealed interface TextInspectionUiState {
     data class Success(val resultJson: String) : TextInspectionUiState
     data class Pending(val analysisId: String) : TextInspectionUiState
     data object Error : TextInspectionUiState
+    data class AuthenticationError(val message: String) : TextInspectionUiState
 }
 
 /** Keeps the submitted text and inspection state across Activity recreation. */
@@ -85,8 +88,11 @@ class TextInspectionViewModel @JvmOverloads constructor(
 
     @MainThread
     fun retry() {
-        if (mutableUiState.value !is TextInspectionUiState.Error &&
-            mutableUiState.value !is TextInspectionUiState.Pending) return
+        when (mutableUiState.value) {
+            TextInspectionUiState.Error, is TextInspectionUiState.AuthenticationError,
+            is TextInspectionUiState.Pending -> Unit
+            else -> return
+        }
         resultPendingOpen?.let {
             mutableUiState.value = TextInspectionUiState.Success(it)
             return
@@ -97,7 +103,8 @@ class TextInspectionViewModel @JvmOverloads constructor(
 
     @MainThread
     fun cancelError() {
-        if (mutableUiState.value == TextInspectionUiState.Error) {
+        if (mutableUiState.value == TextInspectionUiState.Error ||
+            mutableUiState.value is TextInspectionUiState.AuthenticationError) {
             pendingAnalysisId = null
             postPhoneNumbers = null
             mutableUiState.value = TextInspectionUiState.Idle
@@ -135,8 +142,7 @@ class TextInspectionViewModel @JvmOverloads constructor(
                 mutableUiState.value = TextInspectionUiState.Idle
                 throw cancelled
             } catch (error: Exception) {
-                logInspectionFailure(error)
-                mutableUiState.value = TextInspectionUiState.Error
+                mutableUiState.value = inspectionError(error)
             }
         }
     }
@@ -178,15 +184,17 @@ class TextInspectionViewModel @JvmOverloads constructor(
                 mutableUiState.value = TextInspectionUiState.Idle
                 throw cancelled
             } catch (error: Exception) {
-                logInspectionFailure(error)
-                mutableUiState.value = TextInspectionUiState.Error
+                mutableUiState.value = inspectionError(error)
             }
         }
     }
 
-    private fun logInspectionFailure(error: Exception) {
+    private fun inspectionError(error: Exception): TextInspectionUiState {
         val causes = generateSequence(error as Throwable?) { it.cause }.toList()
         val httpError = causes.filterIsInstance<AnalysisHttpException>().firstOrNull()
+        val authMessage = causes.filterIsInstance<AnalysisSessionException>().firstOrNull()?.reason?.userMessage
+            ?: httpError?.httpStatus?.let(::inspectionAuthMessage)
+        if (authMessage != null) return TextInspectionUiState.AuthenticationError(authMessage)
         val protocolError = causes.filterIsInstance<AnalysisProtocolException>().firstOrNull()
         val analysisError = causes.filterIsInstance<AnalysisFailedException>().firstOrNull()
         val ioError = causes.filterIsInstance<IOException>().firstOrNull()
@@ -197,7 +205,8 @@ class TextInspectionViewModel @JvmOverloads constructor(
             ioError != null -> "I/O or network error (${ioError.javaClass.simpleName})"
             else -> "Unexpected error (${error.javaClass.simpleName})"
         }
-        Log.e(TAG, "Text inspection failed: $detail", error)
+        Log.e(TAG, "Text inspection failed: $detail")
+        return TextInspectionUiState.Error
     }
 
     private companion object {

@@ -22,6 +22,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -31,12 +32,13 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import com.dundueni.app.feature.floatingbutton.FloatingButtonManager
 import com.dundueni.app.feature.auth.LoginActivity
+import com.dundueni.app.data.auth.AuthDependencies
 import com.dundueni.app.data.auth.AuthSessionRuntime
 import com.dundueni.app.data.auth.SessionRestoreResult
 import com.dundueni.app.feature.capture.MediaProjectionService
-import com.dundueni.app.feature.familyshare.FamilyShareResult
+import com.dundueni.app.data.remote.network.RetrofitClient
+import com.dundueni.app.data.repository.FamilyRepository
 import com.dundueni.app.feature.familyshare.FamilyShareRoute
-import com.dundueni.app.feature.familyshare.FamilyShareState
 import com.dundueni.app.feature.home.HomeDestination
 import com.dundueni.app.feature.home.HomeScreen
 import com.dundueni.app.feature.mypage.MyPageRoute
@@ -79,6 +81,16 @@ class MainActivity : ComponentActivity() {
     private var sessionInitialized = false
     private var nextSessionCheckAt: Long? = null
     private val retrySession = Channel<Unit>(Channel.CONFLATED)
+    private val familyRepository by lazy {
+        AuthDependencies.backendOrigin?.let { origin ->
+            val appContext = applicationContext
+            FamilyRepository(
+                RetrofitClient(origin, AuthSessionRuntime.store(appContext), AuthSessionRuntime::onUnauthorized) { session, rejected ->
+                    AuthSessionRuntime.inspectionSession(appContext, session, rejected)
+                }.familyApiService,
+            )
+        }
+    }
 
     private val overlayPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult(),
@@ -151,9 +163,8 @@ class MainActivity : ComponentActivity() {
                     SettingsScreen(navigate)
                 } else if (currentDestination == HomeDestination.FAMILY_SHARE) {
                     FamilyShareRoute(
-                        // The current payment flow provides no paid entitlement or family group.
-                        state = FamilyShareState(hasFamilyPlan = false),
-                        onAction = { FamilyShareResult.Unavailable },
+                        repository = familyRepository,
+                        viewerId = remember { AuthSessionRuntime.store(applicationContext).read()?.userId },
                         onBack = { navigate(HomeDestination.HOME) },
                         onViewPlans = { startActivity(PaymentActivity.createIntent(this@MainActivity)) },
                         onNavigationSelected = navigate,

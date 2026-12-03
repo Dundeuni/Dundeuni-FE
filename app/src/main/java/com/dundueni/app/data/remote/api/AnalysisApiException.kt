@@ -2,6 +2,20 @@ package com.dundueni.app.data.remote.api
 
 import java.io.IOException
 
+internal enum class AnalysisSessionFailure(val userMessage: String) {
+    SIGN_IN_REQUIRED("로그인이 필요합니다."),
+    CHECK_FAILED("로그인 상태를 확인하지 못했어요. 잠시 후 다시 시도해 주세요."),
+    RESUBMIT_REQUIRED("로그인 상태를 갱신했어요. 검사를 다시 요청해 주세요."),
+}
+
+internal class AnalysisSessionException(val reason: AnalysisSessionFailure) : IOException(reason.userMessage)
+
+internal fun inspectionAuthMessage(status: Int): String? = when (status) {
+    401 -> AnalysisSessionFailure.SIGN_IN_REQUIRED.userMessage
+    403 -> "검사에 접근할 권한이 없습니다."
+    else -> null
+}
+
 /** HTTP failure with the HTTP status and any structured BE error fields preserved. */
 class AnalysisHttpException(
     val httpStatus: Int,

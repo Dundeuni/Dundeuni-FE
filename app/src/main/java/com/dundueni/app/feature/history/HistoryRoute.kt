@@ -10,6 +10,8 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.dundueni.app.BuildConfig
+import com.dundueni.app.data.remote.api.AnalysisSessionException
+import com.dundueni.app.data.remote.api.AnalysisSessionFailure
 import com.dundueni.app.data.repository.ImageSummaryResult
 import com.dundueni.app.data.repository.PreparedApiHttpException
 import com.dundueni.app.feature.analysis.AnalysisFlowDependencies
@@ -82,7 +84,7 @@ fun HistoryRoute(
             throw cancelled
         } catch (failure: Exception) {
             val message = failure.historyMessage("기록을 불러오지 못했어요. 다시 시도해주세요.")
-            if (page == 1 || (failure as? PreparedApiHttpException)?.httpStatus == 401) {
+            if (page == 1 || failure.requiresHistorySignIn()) {
                 records = emptyList()
                 nextPage = null
                 error = message
@@ -149,7 +151,7 @@ fun HistoryRoute(
                             throw cancelled
                         } catch (failure: Exception) {
                             deleteError = failure.historyMessage("기록을 삭제하지 못했어요. 다시 시도해주세요.")
-                            if ((failure as? PreparedApiHttpException)?.httpStatus == 401) refresh()
+                            if (failure.requiresHistorySignIn()) refresh()
                         } finally {
                             deleting = false
                         }
@@ -192,10 +194,21 @@ private fun ServerHistoryDetail(
     )
 }
 
+private fun Throwable.requiresHistorySignIn(): Boolean = when (this) {
+    is AnalysisSessionException -> reason == AnalysisSessionFailure.SIGN_IN_REQUIRED
+    is PreparedApiHttpException -> httpStatus == 401 || apiCode == "AUTH401"
+    else -> false
+}
+
 private fun Throwable.historyMessage(fallback: String): String {
+    if (requiresHistorySignIn()) return "검사 기록을 확인하려면 다시 로그인해주세요."
+    if (this is AnalysisSessionException) {
+        return if (reason == AnalysisSessionFailure.RESUBMIT_REQUIRED) {
+            "로그인 상태를 갱신했어요. 삭제를 다시 시도해 주세요."
+        } else reason.userMessage
+    }
     val error = this as? PreparedApiHttpException ?: return fallback
     return when {
-        error.httpStatus == 401 || error.apiCode == "AUTH401" -> "검사 기록을 확인하려면 다시 로그인해주세요."
         error.httpStatus == 400 && error.apiCode == "COMMON400" -> "검사 기록 요청이 올바르지 않아요."
         error.httpStatus == 404 && error.apiCode == "COMMON404" -> "검사 기록이 없거나 더 이상 볼 수 없어요."
         error.httpStatus == 500 && error.apiCode == "COMMON500" -> "검사 기록 서버에 오류가 발생했어요. 다시 시도해주세요."

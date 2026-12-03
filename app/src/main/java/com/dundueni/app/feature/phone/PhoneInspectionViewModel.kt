@@ -4,6 +4,8 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.dundueni.app.data.remote.api.AnalysisHttpException
+import com.dundueni.app.data.remote.api.AnalysisSessionException
+import com.dundueni.app.data.remote.api.inspectionAuthMessage
 import com.dundueni.app.data.remote.api.PhoneAnalysisApiService
 import com.dundueni.app.data.remote.api.PhoneAnalysisRequestDto
 import com.dundueni.app.data.remote.api.PhoneAnalysisResponseDto
@@ -75,7 +77,7 @@ class PhoneInspectionViewModel private constructor(
                         else PhoneInspectionUiState.Error("서버 응답에 올바른 분석 ID 또는 완료 상태가 없어요.")
                     }
                     400 -> PhoneInspectionUiState.Error("전화번호 형식을 확인해 주세요.")
-                    401 -> PhoneInspectionUiState.Error("전화번호 검사 서버 인증 오류 (HTTP 401). 잠시 후 다시 시도해 주세요.")
+                    401, 403 -> PhoneInspectionUiState.Error(requireNotNull(inspectionAuthMessage(response.code())))
                     500 -> PhoneInspectionUiState.Error(if (serverCode == "APICK_CONFIGURATION_ERROR")
                         "전화번호 검사 서버 설정을 확인해 주세요." else "서버 오류로 검사를 완료하지 못했어요. 잠시 후 다시 시도해 주세요.")
                     503 -> PhoneInspectionUiState.Error(when (serverCode) {
@@ -87,6 +89,8 @@ class PhoneInspectionViewModel private constructor(
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
+            } catch (error: AnalysisSessionException) {
+                PhoneInspectionUiState.Error(error.reason.userMessage)
             } catch (error: AnalysisHttpException) {
                 detailHttpError(error.httpStatus, error.code)
             } catch (error: PreparedApiHttpException) {
@@ -113,6 +117,12 @@ class PhoneInspectionViewModel private constructor(
                 )
             } catch (cancelled: CancellationException) {
                 throw cancelled
+            } catch (error: AnalysisSessionException) {
+                PhoneInspectionUiState.Error(error.reason.userMessage)
+            } catch (error: AnalysisHttpException) {
+                detailHttpError(error.httpStatus, error.code)
+            } catch (error: PreparedApiHttpException) {
+                detailHttpError(error.httpStatus, error.apiCode)
             } catch (_: Exception) {
                 PhoneInspectionUiState.Error("검사 결과를 조회하지 못했어요. 다시 시도해 주세요.")
             }
@@ -123,7 +133,8 @@ class PhoneInspectionViewModel private constructor(
 
     private fun detailHttpError(status: Int, code: String?): PhoneInspectionUiState.Error =
         PhoneInspectionUiState.Error(
-            "검사 결과를 조회하지 못했어요 (HTTP $status${code?.let { ", $it" }.orEmpty()}). 다시 시도해 주세요.",
+            inspectionAuthMessage(status)
+                ?: "검사 결과를 조회하지 못했어요 (HTTP $status${code?.let { ", $it" }.orEmpty()}). 다시 시도해 주세요.",
         )
 
     fun onResultOpenFailure() {

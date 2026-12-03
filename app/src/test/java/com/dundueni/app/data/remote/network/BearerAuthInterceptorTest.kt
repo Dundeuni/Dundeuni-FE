@@ -5,7 +5,10 @@ import com.dundueni.app.data.auth.AuthSession
 import com.dundueni.app.data.auth.AuthSessionSource
 import com.dundueni.app.data.auth.AuthSessionStore
 import com.dundueni.app.data.remote.api.TextAnalysisRequest
+import com.dundueni.app.data.remote.api.AnalysisSessionException
+import com.dundueni.app.data.remote.api.AnalysisSessionFailure
 import okhttp3.MultipartBody
+import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.MockResponse
@@ -18,6 +21,7 @@ import retrofit2.http.Headers
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -146,6 +150,101 @@ class BearerAuthInterceptorTest {
         api.protectedCall().body()?.close()
         assertEquals(current, sessions.read())
         assertEquals(0, invalidations)
+    }
+
+    @Test fun expiredInspectionSessionIsRotatedBeforeSendingTheRequest() {
+        val expired = session(AuthSessionSource.BACKEND, System.currentTimeMillis() / 1_000L - 1L)
+        val fresh = session(AuthSessionSource.BACKEND)
+        sessions.forceSet(expired)
+        val call = inspectionCall { expected, rejected ->
+            assertEquals(expired, expected)
+            assertEquals(false, rejected)
+            fresh
+        }
+        server.enqueue(MockResponse().setResponseCode(200))
+
+        call.execute().use { assertEquals(200, it.code) }
+        assertEquals("Bearer ${fresh.accessToken}", server.takeRequest().getHeader("Authorization"))
+        assertEquals(1, server.requestCount)
+    }
+
+    @Test fun inspectionReplaysKeyedPostOnceWithTheOriginalKeyAndBody() {
+        val previous = session(AuthSessionSource.BACKEND)
+        val fresh = session(AuthSessionSource.BACKEND, System.currentTimeMillis() / 1_000L + 1200L)
+        sessions.save(previous)
+        var refreshes = 0
+        val call = inspectionCall(post = true, key = "original-key") { expected, rejected ->
+            assertEquals(previous, expected)
+            assertTrue(rejected)
+            refreshes++
+            sessions.save(fresh)
+            fresh
+        }
+        repeat(2) { server.enqueue(auth401()) }
+
+        val failure = assertThrows(AnalysisSessionException::class.java) { call.execute().close() }
+        assertEquals(AnalysisSessionFailure.SIGN_IN_REQUIRED, failure.reason)
+        assertEquals(1, refreshes)
+        assertEquals(1, invalidations)
+        assertNull(sessions.read())
+        assertEquals(2, server.requestCount)
+        listOf(previous, fresh).forEach { sent ->
+            val request = server.takeRequest()
+            assertEquals("Bearer ${sent.accessToken}", request.getHeader("Authorization"))
+            assertEquals("original-key", request.getHeader("Idempotency-Key"))
+            assertEquals("original body", request.body.readUtf8())
+            assertNull(request.getHeader(BearerAuthInterceptor.REQUIRES_AUTH_HEADER))
+        }
+    }
+
+    @Test fun inspectionDoesNotReplayUnkeyedPostAfterAuthRejectionOrServerFailure() {
+        val backend = session(AuthSessionSource.BACKEND)
+        sessions.save(backend)
+        var refreshes = 0
+        val rejected = inspectionCall(post = true) { _, _ -> refreshes++; backend }
+        server.enqueue(auth401())
+        val failure = assertThrows(AnalysisSessionException::class.java) { rejected.execute().close() }
+        assertEquals(AnalysisSessionFailure.RESUBMIT_REQUIRED, failure.reason)
+
+        server.enqueue(MockResponse().setResponseCode(503).setHeader("Retry-After", "0"))
+        server.enqueue(MockResponse().setResponseCode(202))
+        inspectionCall(post = true) { _, _ -> error("Unexpected refresh") }
+            .execute().use { assertEquals(503, it.code) }
+        assertEquals(1, refreshes)
+        assertEquals(2, server.requestCount)
+    }
+
+    @Test fun inspectionKeepsSessionOnNonAuthErrorsAndTransientRefreshFailure() {
+        val backend = session(AuthSessionSource.BACKEND)
+        sessions.save(backend)
+        server.enqueue(MockResponse().setResponseCode(401).setBody("Unauthorized"))
+        inspectionCall { _, _ -> error("Unexpected refresh") }.execute().use { assertEquals(401, it.code) }
+
+        server.enqueue(auth401())
+        val call = inspectionCall { _, _ -> throw AnalysisSessionException(AnalysisSessionFailure.CHECK_FAILED) }
+        val failure = assertThrows(AnalysisSessionException::class.java) { call.execute().close() }
+        assertEquals(AnalysisSessionFailure.CHECK_FAILED, failure.reason)
+        assertEquals(backend, sessions.read())
+        assertEquals(0, invalidations)
+        assertEquals(2, server.requestCount)
+    }
+
+    private fun auth401() = MockResponse().setResponseCode(401).setBody("""{"code":"AUTH401"}""")
+
+    private fun inspectionCall(
+        post: Boolean = false,
+        key: String? = null,
+        resolveSession: (AuthSession?, Boolean) -> AuthSession,
+    ): okhttp3.Call {
+        val client = OkHttpClient.Builder().addInterceptor(BearerAuthInterceptor(
+            sessions, { token -> if (sessions.clearIfAccessToken(token)) invalidations++ },
+            resolveInspectionSession = resolveSession,
+        )).build()
+        val request = Request.Builder().url(server.url("/inspection"))
+            .header(BearerAuthInterceptor.REQUIRES_AUTH_HEADER, "true")
+        if (post) request.post("original body".toRequestBody())
+        key?.let { request.header("Idempotency-Key", it) }
+        return client.newCall(request.build())
     }
 
     private fun session(

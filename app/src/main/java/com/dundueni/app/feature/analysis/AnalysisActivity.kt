@@ -21,11 +21,8 @@ import androidx.compose.ui.Modifier
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.lifecycleScope
-import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.dundueni.app.data.auth.AuthSessionRuntime
-import com.dundueni.app.feature.auth.LoginActivity
 import com.dundueni.app.feature.floatingbutton.FloatingButtonManager
 import com.dundueni.app.data.model.ImageInput
 import com.dundueni.app.feature.home.returnToHome
@@ -55,7 +52,6 @@ class AnalysisActivity : ComponentActivity() {
     private val overlayOwner = "image-analysis:${UUID.randomUUID()}"
     private lateinit var viewModel: AnalysisViewModel
     private var captureFile: File? = null
-    private var redirectingToLogin = false
     private var movingInspectionToBackground = false
     private var closingAnalysis = false
 
@@ -83,14 +79,7 @@ class AnalysisActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val initialUnauthorizedRevision = AuthSessionRuntime.unauthorizedRevision.value
-        lifecycleScope.launch {
-            repeatOnLifecycle(Lifecycle.State.STARTED) {
-                AuthSessionRuntime.unauthorizedRevision.collect { revision ->
-                    if (revision > initialUnauthorizedRevision) redirectToLogin()
-                }
-            }
-        }
+        redirectOnInvalidInspectionSession()
         captureFile = intent.getStringExtra(EXTRA_CAPTURE_FILENAME)?.let { name ->
             // 내부 캐시 하위의 파일명만 허용합니다. 외부 경로는 받지 않습니다.
             if (name == File(name).name) File(captureDirectory(this), name) else null
@@ -211,17 +200,6 @@ class AnalysisActivity : ComponentActivity() {
     @Deprecated("Uses the Activity back callback for upload cleanup")
     override fun onBackPressed() {
         closeAnalysis()
-    }
-
-    private fun redirectToLogin() {
-        if (redirectingToLogin || isFinishing) return
-        redirectingToLogin = true
-        FloatingButtonManager.stop(this)
-        stopService(Intent(this, com.dundueni.app.feature.capture.MediaProjectionService::class.java))
-        startActivity(Intent(this, LoginActivity::class.java).addFlags(
-            Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK,
-        ))
-        finishAffinity()
     }
 
     override fun onDestroy() {

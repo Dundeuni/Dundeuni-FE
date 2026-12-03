@@ -6,6 +6,8 @@ import androidx.lifecycle.viewModelScope
 import com.dundueni.app.data.repository.AnalysisResultRepository
 import com.dundueni.app.data.remote.api.AnalysisHttpException
 import com.dundueni.app.data.remote.api.AnalysisProtocolException
+import com.dundueni.app.data.remote.api.AnalysisSessionException
+import com.dundueni.app.data.remote.api.AnalysisSessionFailure
 import com.dundueni.app.data.remote.api.TextAnalysisApiService
 import com.dundueni.app.data.repository.AnalysisLookupException
 import com.dundueni.app.data.repository.findResultForDisplay
@@ -366,6 +368,11 @@ class AnalysisViewModel(
             else -> state
         }
         is AnalysisApiConfigurationException -> AnalysisUiState.Error(AnalysisErrorKind.CONFIGURATION)
+        is AnalysisSessionException -> when (reason) {
+            AnalysisSessionFailure.SIGN_IN_REQUIRED -> AnalysisUiState.Error(AnalysisErrorKind.HTTP, 401)
+            AnalysisSessionFailure.CHECK_FAILED -> AnalysisUiState.Error(AnalysisErrorKind.SESSION_CHECK)
+            AnalysisSessionFailure.RESUBMIT_REQUIRED -> AnalysisUiState.Error(AnalysisErrorKind.SESSION_RENEWED)
+        }
         is AnalysisHttpException -> when (code) {
             "PHOTO_DETECTION503" -> AnalysisUiState.Error(AnalysisErrorKind.PHOTO_DETECTION, httpStatus)
             else -> AnalysisUiState.Error(AnalysisErrorKind.HTTP, httpStatus,

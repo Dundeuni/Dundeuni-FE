@@ -2,6 +2,7 @@ package com.dundueni.app.feature.familyshare
 
 import android.content.ActivityNotFoundException
 import android.content.Intent
+import android.os.SystemClock
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -15,6 +16,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -22,9 +25,13 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -36,81 +43,69 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
+import com.dundueni.app.data.remote.api.AnalysisSessionException
+import com.dundueni.app.data.remote.api.AnalysisSessionFailure
+import com.dundueni.app.data.remote.dto.FamilyDto
+import com.dundueni.app.data.remote.dto.FamilyMemberDto
+import com.dundueni.app.data.remote.dto.FamilyNotificationSettingsDto
+import com.dundueni.app.data.remote.dto.FamilyRole
+import com.dundueni.app.data.remote.dto.FamilySafeCodeDto
+import com.dundueni.app.data.remote.dto.FamilySharingSettingsDto
+import com.dundueni.app.data.remote.dto.FamilySyncMode
+import com.dundueni.app.data.remote.dto.IssuedFamilyInvitationDto
+import com.dundueni.app.data.remote.dto.VerifiedFamilyInvitationDto
+import com.dundueni.app.data.repository.FamilyRepository
+import com.dundueni.app.data.repository.PreparedApiHttpException
 import com.dundueni.app.feature.home.HomeBottomNavigation
 import com.dundueni.app.feature.home.HomeDestination
 import com.dundueni.app.ui.theme.BrandInk
 import com.dundueni.app.ui.theme.LocalEasyMode
 import com.dundueni.app.ui.theme.PageBackground
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-
-internal data class FamilyShareState(
-    val hasFamilyPlan: Boolean,
-    val group: FamilyGroup? = null,
-)
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 
 internal data class FamilyGroup(
-    val id: String,
-    val name: String,
-    val members: List<FamilyMember>,
-    val monthlyInspectionCount: Int? = null,
-    val inviteCode: String? = null,
-    val passphraseQuestion: String? = null,
-    val settings: FamilyShareSettings? = null,
-)
-
-internal data class FamilyMember(
-    val name: String,
-    val monthlyInspectionCount: Int?,
-)
-
-internal data class FamilyShareSettings(
-    val syncInterval: FamilySyncInterval,
-    val maskSensitiveInfo: Boolean,
-    val dangerAlerts: Boolean,
-    val cautionAlerts: Boolean,
-    val sosAlerts: Boolean,
-)
-
-internal enum class FamilySyncInterval(val label: String) {
-    REAL_TIME("실시간"),
-    HOURLY("1시간마다"),
-    DAILY("하루 1회"),
+    val summary: FamilyDto,
+    val members: List<FamilyMemberDto>?,
+) {
+    val isAdmin get() = summary.role == FamilyRole.ADMIN
+    val remainingSlots get() = if (members != null && summary.maxMembers != null) {
+        (summary.maxMembers - members.size).coerceAtLeast(0)
+    } else summary.remainingSlots ?: 0
 }
 
-internal sealed interface FamilyShareAction {
-    data object CreateGroup : FamilyShareAction
-    data object IssueInviteCode : FamilyShareAction
-    data class JoinGroup(val code: String) : FamilyShareAction
-    data class SavePassphrase(
-        val question: String,
-        val answer: String,
-        val notifyFamily: Boolean,
-    ) : FamilyShareAction {
-        override fun toString() = "SavePassphrase(notifyFamily=$notifyFamily)"
-    }
-    data class UpdateSettings(val settings: FamilyShareSettings) : FamilyShareAction
+internal data class FamilyDetails(
+    val sharing: FamilySharingSettingsDto? = null,
+    val syncMode: FamilySyncMode? = null,
+    val notifications: FamilyNotificationSettingsDto? = null,
+    val safeCode: FamilySafeCodeDto? = null,
+) {
+    val hasUnavailableSection get() =
+        sharing?.sharingEnabled == null || syncMode == null || safeCode?.configured == null ||
+            notifications?.dangerNotificationsEnabled == null || notifications.cautionNotificationsEnabled == null ||
+            notifications.sosNotificationsEnabled == null
 }
 
-internal sealed interface FamilyShareResult {
-    data object Completed : FamilyShareResult
-    data object Unavailable : FamilyShareResult
-    data class Failed(val message: String) : FamilyShareResult
-}
+internal data class VerifiedFamilyCode(val code: String, val invitation: VerifiedFamilyInvitationDto)
 
 private enum class FamilySharePage(val title: String) {
-    PLAN("가족 공유"),
     INVITATIONS("가족 공유"),
     DASHBOARD("가족 공유"),
     PASSPHRASE("가족 암구호"),
 }
 
-// Supply account state from the data source and return Completed after it confirms the change.
 @Suppress("DEPRECATION")
 @Composable
 internal fun FamilyShareRoute(
-    state: FamilyShareState,
-    onAction: suspend (FamilyShareAction) -> FamilyShareResult,
+    repository: FamilyRepository?,
+    viewerId: String?,
     onBack: () -> Unit,
     onViewPlans: () -> Unit,
     onNavigationSelected: (HomeDestination) -> Unit,
@@ -121,45 +116,115 @@ internal fun FamilyShareRoute(
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
     var subpage by rememberSaveable { mutableStateOf<FamilySharePage?>(null) }
+    var group by remember { mutableStateOf<FamilyGroup?>(null) }
+    var details by remember { mutableStateOf(FamilyDetails()) }
+    var issued by remember { mutableStateOf<IssuedFamilyInvitationDto?>(null) }
+    var verified by remember { mutableStateOf<VerifiedFamilyCode?>(null) }
+    var loading by remember { mutableStateOf(repository != null) }
+    var loadingDetails by remember { mutableStateOf(false) }
+    var loadError by remember { mutableStateOf<String?>(null) }
+    var groupReload by remember { mutableIntStateOf(0) }
+    var detailsReload by remember { mutableIntStateOf(0) }
     var submitting by remember { mutableStateOf(false) }
-    val group = state.group
-    val root = when {
-        !state.hasFamilyPlan -> FamilySharePage.PLAN
-        group == null -> FamilySharePage.INVITATIONS
-        else -> FamilySharePage.DASHBOARD
-    }
-    val page = if (root == FamilySharePage.DASHBOARD) subpage ?: root else root
+    var inviteRetryAt by remember { mutableLongStateOf(0L) }
+    val currentGroup = group
+    val familyId = currentGroup?.summary?.familyId
+    val root = if (currentGroup == null) FamilySharePage.INVITATIONS else FamilySharePage.DASHBOARD
+    val page = if (currentGroup != null) subpage ?: root else root
     val goBack: () -> Unit = { if (page == root) onBack() else subpage = null }
 
     fun showMessage(message: String) {
         scope.launch { snackbar.showSnackbar(message) }
     }
 
-    fun submit(action: FamilyShareAction) {
-        if (submitting) return
+    LaunchedEffect(repository, groupReload) {
+        if (repository == null) {
+            loadError = "가족 공유 서버에 연결할 수 없어요."
+            return@LaunchedEffect
+        }
+        loading = true
+        loadError = null
+        try {
+            val next = repository.loadGroup()
+            if (next?.summary?.familyId != group?.summary?.familyId) {
+                details = FamilyDetails()
+                issued = null
+                verified = null
+            } else if (next != null && groupReload > 0) {
+                detailsReload++
+            }
+            group = next
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            loadError = failure.familyMessage()
+        } finally {
+            loading = false
+        }
+    }
+
+    LaunchedEffect(repository, familyId, detailsReload) {
+        if (repository == null || familyId == null) return@LaunchedEffect
+        loadingDetails = true
+        try {
+            details = repository.loadDetails()
+        } finally {
+            loadingDetails = false
+        }
+    }
+
+    LaunchedEffect(issued) {
+        val expiry = issued?.expiresAt.toFamilyInstant() ?: return@LaunchedEffect
+        delay((expiry.toEpochMilli() - System.currentTimeMillis()).coerceAtLeast(0))
+        issued = null
+    }
+
+    LaunchedEffect(verified) {
+        val expiry = verified?.invitation?.expiresAt.toFamilyInstant() ?: return@LaunchedEffect
+        delay((expiry.toEpochMilli() - System.currentTimeMillis()).coerceAtLeast(0))
+        verified = null
+        showMessage("초대 코드가 만료됐어요. 새 코드를 받아 주세요.")
+    }
+
+    LaunchedEffect(inviteRetryAt) {
+        if (inviteRetryAt > 0L) {
+            delay((inviteRetryAt - SystemClock.elapsedRealtime()).coerceAtLeast(0))
+            inviteRetryAt = 0L
+        }
+    }
+
+    fun submit(
+        invitationRequest: Boolean = false,
+        onFailure: suspend (FamilyRepository, Exception) -> Unit = { _, _ -> },
+        action: suspend FamilyRepository.() -> Unit,
+    ) {
+        if (repository == null || loading || submitting) return
+        if (invitationRequest && inviteRetryAt > SystemClock.elapsedRealtime()) return
         submitting = true
         scope.launch {
-            val result = try {
-                onAction(action)
+            try {
+                repository.action()
             } catch (cancelled: CancellationException) {
                 throw cancelled
-            } catch (_: Exception) {
-                FamilyShareResult.Failed("가족 공유 요청을 처리하지 못했어요. 다시 시도해 주세요.")
+            } catch (failure: Exception) {
+                val http = failure as? PreparedApiHttpException
+                if (invitationRequest && http?.httpStatus == 429) {
+                    http.retryAfterSeconds?.coerceAtMost(Int.MAX_VALUE.toLong())?.let { seconds ->
+                        inviteRetryAt = SystemClock.elapsedRealtime() + seconds * 1000L
+                    }
+                }
+                showMessage(failure.familyMessage(invitationRequest))
+                onFailure(repository, failure)
             } finally {
                 submitting = false
             }
-            when (result) {
-                FamilyShareResult.Completed -> when (action) {
-                    FamilyShareAction.CreateGroup -> if (page == FamilySharePage.INVITATIONS) {
-                        subpage = FamilySharePage.INVITATIONS
-                    }
-                    is FamilyShareAction.JoinGroup, is FamilyShareAction.SavePassphrase -> subpage = null
-                    else -> Unit
-                }
-                FamilyShareResult.Unavailable -> showMessage("현재 이 기능을 이용할 수 없어요.")
-                is FamilyShareResult.Failed -> showMessage(result.message)
-            }
         }
+    }
+
+    suspend fun refreshMembers(api: FamilyRepository) {
+        group = group?.copy(members = null)
+        val members = requestOrNull { api.getMembers() }
+        group = group?.copy(members = members)
     }
 
     BackHandler(onBack = goBack)
@@ -175,7 +240,12 @@ internal fun FamilyShareRoute(
                 IconButton(onClick = goBack) {
                     Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "뒤로 가기", tint = BrandInk)
                 }
-                Text(page.title, color = BrandInk, style = MaterialTheme.typography.titleMedium)
+                Text(page.title, Modifier.weight(1f), color = BrandInk, style = MaterialTheme.typography.titleMedium)
+                if (page == FamilySharePage.DASHBOARD) {
+                    IconButton(onClick = { groupReload++ }, enabled = !loading && !loadingDetails && !submitting) {
+                        Icon(Icons.Filled.Refresh, contentDescription = "가족 정보 새로고침", tint = BrandInk)
+                    }
+                }
             }
         },
         bottomBar = {
@@ -184,18 +254,70 @@ internal fun FamilyShareRoute(
             }
         },
     ) { padding ->
-        key(page, group?.id) {
+        key(page, familyId) {
             Column(
                 Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState())
                     .padding(horizontal = 20.dp, vertical = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
-                when (page) {
-                    FamilySharePage.PLAN -> FamilySharePlan(onViewPlans)
-                    FamilySharePage.INVITATIONS -> FamilyShareInvitations(
-                        group = group,
+                when {
+                    loading -> CircularProgressIndicator(Modifier.align(Alignment.CenterHorizontally))
+                    loadError != null -> {
+                        Text(loadError.orEmpty())
+                        TextButton(onClick = { groupReload++ }, enabled = repository != null) { Text("다시 시도") }
+                    }
+                    page == FamilySharePage.INVITATIONS -> FamilyShareInvitations(
+                        group = currentGroup,
+                        issued = issued,
+                        verified = verified,
                         submitting = submitting,
-                        onAction = ::submit,
+                        rateLimited = inviteRetryAt > 0L,
+                        onViewPlans = onViewPlans,
+                        onIssue = {
+                            if (currentGroup?.isAdmin == true && currentGroup.remainingSlots > 0) submit {
+                                issued = null
+                                issued = issueInvitation().also { invitation ->
+                                    check(!invitation.code.isNullOrBlank() && invitation.expiresAt.toFamilyInstant() != null)
+                                }
+                            }
+                        },
+                        onVerify = { input ->
+                            val code = input.trim().uppercase(Locale.ROOT)
+                            if (!FamilyInvitationPattern.matches(code)) {
+                                showMessage("초대 코드를 DN-1234-FAM 형식으로 입력해 주세요.")
+                            } else submit(invitationRequest = true) {
+                                verified = null
+                                val preview = verifyInvitation(code)
+                                check(preview.expiresAt.toFamilyInstant() != null)
+                                verified = VerifiedFamilyCode(code, preview)
+                            }
+                        },
+                        onAccept = {
+                            val checked = verified
+                            if (checked != null && (checked.invitation.remainingSlots ?: 0) > 0 &&
+                                checked.invitation.expiresAt.toFamilyInstant()?.isAfter(Instant.now()) == true
+                            ) {
+                                submit(
+                                    invitationRequest = true,
+                                    onFailure = { _, failure ->
+                                        if ((failure as? PreparedApiHttpException)?.httpStatus in setOf(400, 409)) {
+                                            verified = null
+                                        }
+                                    },
+                                ) {
+                                    val joined = acceptInvitation(checked.code)
+                                    verified = null
+                                    subpage = null
+                                    loading = true
+                                    groupReload++
+                                    showMessage(
+                                        if (joined.sharingEnabled == false) "가족에 연결했어요. 검사 정보 공유는 꺼져 있어요."
+                                        else "가족에 연결했어요.",
+                                    )
+                                }
+                            }
+                        },
+                        onCodeChange = { verified = null },
                         onPaste = {
                             clipboard.getText()?.text?.trim()?.takeIf { it.isNotEmpty() }
                                 .also { if (it == null) showMessage("붙여넣을 초대 코드가 없어요.") }
@@ -216,23 +338,104 @@ internal fun FamilyShareRoute(
                             }
                         },
                     )
-                    FamilySharePage.DASHBOARD -> FamilyShareDashboard(
-                        group = checkNotNull(group),
-                        submitting = submitting,
-                        onInvite = { subpage = FamilySharePage.INVITATIONS },
-                        onEditPassphrase = { subpage = FamilySharePage.PASSPHRASE },
-                        onUpdateSettings = { submit(FamilyShareAction.UpdateSettings(it)) },
-                    )
-                    FamilySharePage.PASSPHRASE -> FamilySharePassphrase(
-                        question = checkNotNull(group).passphraseQuestion,
-                        submitting = submitting,
-                        onSave = { question, answer, notifyFamily ->
-                            submit(FamilyShareAction.SavePassphrase(question, answer, notifyFamily))
-                        },
-                        onCancel = goBack,
+                    page == FamilySharePage.DASHBOARD && currentGroup != null -> {
+                        FamilyShareDashboard(
+                            group = currentGroup,
+                            details = details,
+                            viewerId = viewerId,
+                            submitting = submitting || loadingDetails,
+                            onInvite = { subpage = FamilySharePage.INVITATIONS },
+                            onOpenPassphrase = { subpage = FamilySharePage.PASSPHRASE },
+                            onChangeSharing = { enabled, consentVersion ->
+                                submit(onFailure = { api, failure ->
+                                    if (enabled && (failure as? PreparedApiHttpException)?.httpStatus in setOf(400, 503)) {
+                                        details = details.copy(sharing = requestOrNull { api.getSharingSettings() })
+                                    }
+                                }) {
+                                    details = details.copy(sharing = updateSharingSettings(enabled, consentVersion))
+                                    refreshMembers(this)
+                                }
+                            },
+                            onChangeSync = { mode ->
+                                if (currentGroup.isAdmin) submit {
+                                    details = details.copy(syncMode = updateSyncSettings(mode).syncMode)
+                                    refreshMembers(this)
+                                }
+                            },
+                            onChangeNotifications = { settings ->
+                                submit {
+                                    details = details.copy(notifications = updateNotificationSettings(settings))
+                                }
+                            },
+                        )
+                        if (loadingDetails) {
+                            CircularProgressIndicator(Modifier.align(Alignment.CenterHorizontally))
+                        } else if (details.hasUnavailableSection || currentGroup.members == null) {
+                            TextButton(
+                                enabled = !submitting,
+                                onClick = {
+                                    if (currentGroup.members == null) submit { refreshMembers(this) }
+                                    if (details.hasUnavailableSection) detailsReload++
+                                },
+                            ) { Text("가족 정보 다시 불러오기") }
+                        }
+                    }
+                    page == FamilySharePage.PASSPHRASE -> FamilySharePassphrase(
+                        safeCode = details.safeCode,
+                        onBack = goBack,
                     )
                 }
             }
         }
     }
+}
+
+private val FamilyInvitationPattern = Regex("^DN-[0-9]{4}-FAM$")
+private val FamilyDateFormat = DateTimeFormatter.ofPattern("yyyy.MM.dd HH:mm")
+
+private fun String?.toFamilyInstant(): Instant? =
+    this?.let { runCatching { Instant.parse(it) }.getOrNull() }
+
+internal fun String?.toFamilyDateLabel(): String? =
+    toFamilyInstant()?.atZone(ZoneId.systemDefault())?.format(FamilyDateFormat)
+
+private suspend fun FamilyRepository.loadGroup(): FamilyGroup? {
+    val family = getFamily() ?: return null
+    val dashboard = getDashboard()
+    check(!family.familyId.isNullOrBlank() && family.familyId == dashboard.familyId)
+    val members = requestOrNull { getMembers() } ?: dashboard.members
+    return FamilyGroup(dashboard, members)
+}
+
+private suspend fun FamilyRepository.loadDetails(): FamilyDetails = coroutineScope {
+    val sharing = async { requestOrNull { getSharingSettings() } }
+    val syncMode = async { requestOrNull { getSyncSettings().syncMode } }
+    val notifications = async { requestOrNull { getNotificationSettings() } }
+    val safeCode = async { requestOrNull { getSafeCode() } }
+    FamilyDetails(sharing.await(), syncMode.await(), notifications.await(), safeCode.await())
+}
+
+private suspend fun <T> requestOrNull(request: suspend () -> T): T? = try {
+    request()
+} catch (cancelled: CancellationException) {
+    throw cancelled
+} catch (_: Exception) {
+    null
+}
+
+private fun Exception.familyMessage(invitation: Boolean = false): String = when (this) {
+    is AnalysisSessionException -> if (reason == AnalysisSessionFailure.RESUBMIT_REQUIRED) {
+        "로그인 상태를 갱신했어요. 가족 공유 요청을 다시 시도해 주세요."
+    } else reason.userMessage
+    is PreparedApiHttpException -> when (httpStatus) {
+        400 -> if (invitation) "만료됐거나 사용할 수 없는 초대 코드예요."
+            else serverMessage ?: "가족 공유 설정을 확인해 주세요."
+        401 -> "로그인이 필요합니다."
+        403 -> "가족 그룹에서 이 작업을 할 권한이 없어요."
+        409 -> serverMessage ?: "이미 가족 그룹에 연결되어 있거나 가족 정원이 찼어요."
+        429 -> retryAfterSeconds?.let { "${it}초 후 다시 시도해 주세요." } ?: "잠시 후 다시 시도해 주세요."
+        503 -> "가족 공유 서버 설정이 준비되지 않았어요. 잠시 후 다시 시도해 주세요."
+        else -> "가족 공유 요청을 처리하지 못했어요. 다시 시도해 주세요."
+    }
+    else -> "가족 공유 요청을 처리하지 못했어요. 다시 시도해 주세요."
 }
