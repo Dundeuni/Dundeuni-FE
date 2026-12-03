@@ -51,15 +51,16 @@ fun SignUpCredentialsScreen(
     onHome: () -> Unit,
     onProfile: () -> Unit,
     demo: Boolean = false,
+    onEmailChange: ((String) -> Unit)? = null,
 ) {
     val font = FontFamily(Font(R.font.pretendard_medium))
     val focus = LocalFocusManager.current
     val keyboardVisible = WindowInsets.isImeVisible
     val submit = { focus.clearFocus(); onSubmit() }
-    val enabled = !state.submitting && !state.completed
+    val enabled = !state.submitting && !state.completed && !state.savingSession
     CompositionLocalProvider(LocalTextStyle provides MaterialTheme.typography.bodyMedium.copy(fontFamily = font, letterSpacing = 0.sp)) {
         Scaffold(Modifier.fillMaxSize().safeDrawingPadding().imePadding(), containerColor = TermsColors.Background,
-            topBar = { TermsHeader(onBack, "이메일 인증으로 돌아가기", compact = keyboardVisible, easy = true) },
+            topBar = { TermsHeader(onBack, "약관 동의로 돌아가기", compact = keyboardVisible, easy = true) },
             bottomBar = {
                 Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp)
                     .padding(top = if (keyboardVisible) 8.dp else 16.dp, bottom = if (keyboardVisible) 8.dp else 40.dp)) {
@@ -75,12 +76,12 @@ fun SignUpCredentialsScreen(
                 Column(Modifier.widthIn(max = 480.dp).fillMaxWidth().verticalScroll(rememberScrollState())
                     .padding(horizontal = 20.dp).padding(top = 24.dp, bottom = 24.dp)) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Text("3단계", Modifier.background(TermsColors.Link, CircleShape).padding(horizontal = 10.dp, vertical = 2.dp),
+                        Text("2단계", Modifier.background(TermsColors.Link, CircleShape).padding(horizontal = 10.dp, vertical = 2.dp),
                             color = Color.White, fontSize = 14.sp)
-                        Text("닉네임 / 비밀번호 설정", Modifier.padding(start = 6.dp), fontSize = 14.sp, color = TermsColors.Body)
+                        Text("가입 정보 입력", Modifier.padding(start = 6.dp), fontSize = 14.sp, color = TermsColors.Body)
                         Spacer(Modifier.weight(1f))
-                        Row(Modifier.semantics { contentDescription = "회원가입 3단계 중 3단계" }, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            repeat(2) { Box(Modifier.size(6.dp).background(TermsColors.Disabled, CircleShape)) }
+                        Row(Modifier.semantics { contentDescription = "회원가입 2단계 중 2단계" }, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Box(Modifier.size(6.dp).background(TermsColors.Disabled, CircleShape))
                             Box(Modifier.size(24.dp, 6.dp).background(TermsColors.Link, CircleShape))
                         }
                     }
@@ -91,7 +92,7 @@ fun SignUpCredentialsScreen(
                     }
                     Spacer(Modifier.height(16.dp))
                     Text(
-                        "안전한 활동을 위해\n비밀번호와 닉네임을 설정해주세요", color = TermsColors.Ink,
+                        "안전한 활동을 위해\n가입 정보를 입력해 주세요", color = TermsColors.Ink,
                         fontSize = 26.sp, lineHeight = 34.sp,
                         fontWeight = FontWeight.Bold,
                     )
@@ -99,6 +100,17 @@ fun SignUpCredentialsScreen(
                     Text("에브리데이 쉴드가 안전하게 암호화하여 보호합니다.",
                         fontSize = 16.sp, lineHeight = 24.sp, color = TermsColors.Body)
                     Spacer(Modifier.height(24.dp))
+                    if (onEmailChange != null) {
+                        RequiredLabel("이메일")
+                        Spacer(Modifier.height(8.dp))
+                        CredentialsField(
+                            state.email, "이메일 주소 입력", "이메일 주소", onEmailChange, state.emailError,
+                            enabled, font, visible = null, imeAction = ImeAction.Next,
+                            easy = true, keyboardType = KeyboardType.Email,
+                        )
+                        state.emailError?.let { CredentialsMessage(it, true, easy = true) }
+                        Spacer(Modifier.height(24.dp))
+                    }
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         RequiredLabel("비밀번호")
                         Spacer(Modifier.weight(1f))
@@ -120,8 +132,10 @@ fun SignUpCredentialsScreen(
                     val ruleSpacing = 8.dp
                     Spacer(Modifier.height(ruleSpacing))
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(ruleSpacing), verticalArrangement = Arrangement.spacedBy(ruleSpacing)) {
-                        ValidationChip("8~${state.policy.passwordMax}자 이내", state.lengthSatisfied, filled = true, easy = true)
-                        ValidationChip("특수문자 포함", state.specialSatisfied, filled = true, easy = true)
+                        ValidationChip("${state.policy.passwordMin}~${state.policy.passwordMax}자", state.lengthSatisfied, filled = true, easy = true)
+                        if (state.policy != AuthInputPolicy.LOCAL) {
+                            ValidationChip("특수문자 포함", state.specialSatisfied, filled = true, easy = true)
+                        }
                         if (state.policy.requiresCombination) {
                             ValidationChip("영문/숫자 조합", state.combinationSatisfied, filled = true, easy = true)
                         }
@@ -143,7 +157,7 @@ fun SignUpCredentialsScreen(
                     }
                     Spacer(Modifier.height(12.dp))
                     CredentialsField(state.nickname, "닉네임 입력", "닉네임 설정", onNicknameChange, state.nicknameError,
-                        enabled, font, null, valid = state.nickname.isNotBlank() && state.nicknameLength <= state.policy.nicknameMax && state.nicknameError == null,
+                        enabled, font, null, valid = state.nicknameValidationError == null,
                         onDone = submit, easy = true)
                     state.nicknameError?.let { CredentialsMessage(it, true, easy = true) }
                     state.message?.let { CredentialsMessage(it, true, easy = true) }
@@ -184,6 +198,7 @@ internal fun CredentialsField(
     valid: Boolean = false, onDone: () -> Unit = {},
     imeAction: ImeAction = if (visible == null) ImeAction.Done else ImeAction.Next,
     easy: Boolean = false,
+    keyboardType: KeyboardType = if (visible == null) KeyboardType.Text else KeyboardType.Password,
 ) {
     val focus = LocalFocusManager.current
     val shape = RoundedCornerShape(12.dp)
@@ -198,7 +213,7 @@ internal fun CredentialsField(
         textStyle = TextStyle(fontFamily = font, fontSize = if (easy) 18.sp else 16.sp, color = TermsColors.Ink),
         cursorBrush = SolidColor(TermsColors.Link),
         visualTransformation = if (visible == false) PasswordVisualTransformation() else VisualTransformation.None,
-        keyboardOptions = KeyboardOptions(keyboardType = if (visible == null) KeyboardType.Text else KeyboardType.Password,
+        keyboardOptions = KeyboardOptions(keyboardType = keyboardType,
             autoCorrectEnabled = false, imeAction = imeAction),
         keyboardActions = KeyboardActions(onNext = { focus.moveFocus(androidx.compose.ui.focus.FocusDirection.Down) }, onDone = { onDone() }),
         decorationBox = { input ->

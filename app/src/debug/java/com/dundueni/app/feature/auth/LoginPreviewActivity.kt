@@ -51,9 +51,7 @@ class LoginPreviewActivity : ComponentActivity() {
                     })["login-preview-$scenario", LoginViewModel::class.java]
                     val pending = { Toast.makeText(this@LoginPreviewActivity, "미리보기에서는 화면 이동을 실행하지 않습니다.", Toast.LENGTH_SHORT).show(); Unit }
                     LoginRoute(viewModel, { selected = null },
-                        { startActivity(Intent(this@LoginPreviewActivity, SignUpTermsActivity::class.java).apply {
-                            putExtra(EmailVerificationActivity.EXTRA_DEMO, true)
-                        }) },
+                        pending,
                         { startActivity(Intent(this@LoginPreviewActivity, PasswordResetActivity::class.java)) }, pending, pending)
                 }
             }

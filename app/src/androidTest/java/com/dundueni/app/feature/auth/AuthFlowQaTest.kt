@@ -19,7 +19,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.Assert.assertTrue
 
-/** 실제 Activity 연결·회전 검증. debug 샘플만 사용하며 서버에 요청하지 않는다. */
+/** 실제 Activity 연결·회전 및 로그인·회원가입 폼 검증. */
 @SdkSuppress(minSdkVersion = 30)
 class AuthFlowQaTest {
     private val compose = createAndroidComposeRule<MainActivity>()
@@ -116,20 +116,7 @@ class AuthFlowQaTest {
             semantics.boundsInWindow.bottom <= keyboardTop + 1)
     }
 
-    private fun openEmail() {
-        InstrumentationRegistry.getInstrumentation().runOnMainSync { compose.activity.startActivity(android.content.Intent().setClassName(compose.activity, "com.dundueni.app.feature.auth.LoginPreviewActivity")) }
-        waitForText("입력 전")
-        click("입력 전")
-        click("회원가입")
-        waitForText("약관 동의")
-        click("서비스 이용약관 동의")
-        click("개인정보 수집 동의")
-        click("연령 확인 및 보호자 동의")
-        click("다음 단계로")
-        waitForText("본인 인증")
-    }
-
-    @Test fun homeAccountSignupUsesDebugGatewayAndCompletes() {
+    private fun openCredentials() {
         waitForText("빠른 검사")
         click("My 쉼터")
         waitForText("회원가입")
@@ -139,89 +126,38 @@ class AuthFlowQaTest {
         click("개인정보 수집 동의")
         click("연령 확인 및 보호자 동의")
         click("다음 단계로")
-        waitForText("본인 인증")
-        compose.onNodeWithText("UI 테스트 · 실제 발송 없음 · 샘플 번호 123456").assertExists()
-        sendCode()
-        input("인증번호 6자리", "123456")
-        click("다음 단계로")
-        waitForText("닉네임 / 비밀번호 설정")
-        input("비밀번호", "ValidPass123!")
-        input("비밀번호 확인", "ValidPass123!")
-        input("닉네임 설정", "tester")
-        click("회원가입 완료하기")
-        waitForText("회원가입이 완료되었습니다!")
-        compose.onNodeWithText("UI 테스트 · 실제 가입·보호 활성화 없음").performScrollTo().assertIsDisplayed()
-        click("든든이 시작하기 (홈으로)")
-        waitForText("빠른 검사")
-        assertTrue(AuthSessionRuntime.store(InstrumentationRegistry.getInstrumentation().targetContext).read() == null)
+        waitForText("가입 정보 입력")
     }
 
-    private fun sendCode() {
+    @Test fun signupFormAllowsEditingEmailAndValidatesCredentials() {
+        openCredentials()
+        compose.onNodeWithText("본인 인증").assertDoesNotExist()
+        compose.onNodeWithText("회원가입 완료하기").assertIsNotEnabled()
+        input("이메일 주소", "invalid")
+        compose.onNodeWithText("이메일 형식을 확인해 주세요.").performScrollTo().assertIsDisplayed()
         input("이메일 주소", "qa@kau.kr")
-        click("인증번호 받기")
-        waitForText("새 번호 발송")
-        compose.waitUntil(10_000) {
-            !compose.onNodeWithContentDescription("인증번호 6자리").fetchSemanticsNode().config
-                .contains(androidx.compose.ui.semantics.SemanticsProperties.Disabled)
-        }
-    }
-
-    @Test fun signupErrorsResendCorrectionCompletionAndHome() {
-        openEmail()
-        click("인증번호 받기")
-        compose.onNodeWithText("이메일을 입력해 주세요.").performScrollTo().assertIsDisplayed()
-        sendCode()
-        input("인증번호 6자리", "654321")
-        click("다음 단계로")
-        waitForText("인증번호가 일치하지 않습니다.")
-        compose.onNodeWithText("다음 단계로").assertIsNotEnabled()
-        click("새 번호 발송")
-        compose.waitUntil(10_000) { compose.onAllNodesWithText("인증번호가 일치하지 않습니다.").fetchSemanticsNodes().isEmpty() }
-        // The error clears before the asynchronous resend completes; wait for editable input.
-        compose.waitUntil(10_000) {
-            !compose.onNodeWithContentDescription("인증번호 6자리").fetchSemanticsNode().config
-                .contains(androidx.compose.ui.semantics.SemanticsProperties.Disabled)
-        }
-        input("인증번호 6자리", "123456")
-        click("다음 단계로")
-        waitForText("닉네임 / 비밀번호 설정")
         input("비밀번호", "ValidPass123!")
         input("비밀번호 확인", "WrongPass123!")
-        input("닉네임 설정", "abcdefghijk")
+        input("닉네임 설정", "a".repeat(31))
         compose.onNodeWithText("비밀번호가 일치하지 않습니다.").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("글자 제한수를 초과하였습니다.").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("회원가입 완료하기").assertIsNotEnabled()
         input("비밀번호 확인", "ValidPass123!")
         input("닉네임 설정", "tester")
-        click("회원가입 완료하기")
-        waitForText("회원가입이 완료되었습니다!")
-        compose.onNodeWithText("tester 님, 환영합니다!").assertIsDisplayed()
-        compose.onNodeWithText("qa@kau.kr").assertIsDisplayed()
-        click("든든이 시작하기 (홈으로)")
-        waitForText("빠른 검사")
+        compose.onNodeWithText("회원가입 완료하기").assertIsEnabled()
     }
 
-    @Test fun verificationSurvivesRotationAndBackDoesNotReopenCredentials() {
-        openEmail()
-        sendCode()
-        input("인증번호 6자리", "123456")
-        compose.onNodeWithContentDescription("인증번호 6자리").assertTextEquals("123456")
-        rotate(ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE)
-        compose.onNodeWithContentDescription("이메일 주소").assertTextEquals("qa@kau.kr")
-        compose.onNodeWithContentDescription("인증번호 6자리").assertTextEquals("123456")
-        rotate(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT)
-        click("다음 단계로")
-        waitForText("닉네임 / 비밀번호 설정")
+    @Test fun signupFieldsSurviveRotationAndBackReturnsToTerms() {
+        openCredentials()
+        input("이메일 주소", "qa@kau.kr")
         input("비밀번호", "ValidPass123!")
         input("비밀번호 확인", "ValidPass123!")
         input("닉네임 설정", "tester")
         rotate(ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE)
+        compose.onNodeWithContentDescription("이메일 주소").assertTextEquals("qa@kau.kr")
         compose.onNodeWithContentDescription("닉네임 설정").assertTextEquals("tester")
         compose.onNodeWithText("회원가입 완료하기").assertIsEnabled()
         rotate(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT)
-        back()
-        waitForText("본인 인증")
-        compose.onNodeWithText("이메일 인증을 완료했습니다.").performScrollTo().assertIsDisplayed()
         back()
         waitForText("약관 동의")
         compose.onNodeWithContentDescription("서비스 이용약관 동의").assertIsOn()
@@ -231,7 +167,8 @@ class AuthFlowQaTest {
 
     @Test fun loginKeyboardNextDoneAndButtonRemainAccessible() {
         click("My 쉼터")
-        waitForText("회원가입")
+        click("로그인")
+        waitForText("이메일로 로그인")
         input("이메일 계정", "qa@kau.kr")
         openKeyboard("이메일 계정")
         assertAboveKeyboard(compose.onNodeWithContentDescription("이메일 계정"))
@@ -243,30 +180,20 @@ class AuthFlowQaTest {
         openKeyboard("비밀번호")
         assertAboveKeyboard(compose.onNodeWithContentDescription("비밀번호"))
         assertAboveKeyboard(compose.onNodeWithText("로그인"))
+        input("비밀번호", "")
         compose.onNodeWithContentDescription("비밀번호").performImeAction()
-        waitForText("빠른 검사")
+        waitForText("비밀번호를 입력해 주세요.")
         rotate(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT)
     }
 
-    @Test fun signupKeyboardDoesNotCoverFieldsOrFooterAndDoneSubmits() {
-        openEmail()
+    @Test fun signupKeyboardDoesNotCoverFieldsOrFooter() {
+        openCredentials()
         input("이메일 주소", "qa@kau.kr")
         openKeyboard("이메일 주소")
         assertAboveKeyboard(compose.onNodeWithContentDescription("이메일 주소"))
-        assertAboveKeyboard(compose.onNodeWithText("다음 단계로"))
-        rotate(ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE)
-        openKeyboard("이메일 주소")
-        assertAboveKeyboard(compose.onNodeWithContentDescription("이메일 주소"))
-        assertAboveKeyboard(compose.onNodeWithText("다음 단계로"))
-        // 발송 전 이메일 Done은 번호 발송을 요청한다.
+        assertAboveKeyboard(compose.onNodeWithText("회원가입 완료하기"))
         compose.onNodeWithContentDescription("이메일 주소").performImeAction()
-        waitForText("새 번호 발송")
-        input("인증번호 6자리", "123456")
-        openKeyboard("인증번호 6자리")
-        assertAboveKeyboard(compose.onNodeWithContentDescription("인증번호 6자리"))
-        assertAboveKeyboard(compose.onNodeWithText("다음 단계로"))
-        compose.onNodeWithContentDescription("인증번호 6자리").performImeAction()
-        waitForText("닉네임 / 비밀번호 설정")
+        compose.onNodeWithContentDescription("비밀번호").assertIsFocused()
         rotate(ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE)
         input("비밀번호", "ValidPass123!")
         openKeyboard("비밀번호")
@@ -285,9 +212,5 @@ class AuthFlowQaTest {
         openKeyboard("닉네임 설정")
         assertAboveKeyboard(compose.onNodeWithContentDescription("닉네임 설정"))
         assertAboveKeyboard(compose.onNodeWithText("회원가입 완료하기"))
-        compose.onNodeWithContentDescription("닉네임 설정").performImeAction()
-        waitForText("회원가입이 완료되었습니다!")
-        click("든든이 시작하기 (홈으로)")
-        waitForText("빠른 검사")
     }
 }

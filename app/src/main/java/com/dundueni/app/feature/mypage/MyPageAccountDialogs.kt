@@ -65,6 +65,7 @@ internal fun MyPageAccountActions(
     onLogoutConfirmed: () -> Unit,
     onWithdrawalConfirmed: () -> Unit,
     modifier: Modifier = Modifier,
+    loggingOut: Boolean = false,
 ) {
     var pendingAction by rememberSaveable { mutableStateOf<AccountAction?>(null) }
     Row(
@@ -72,8 +73,8 @@ internal fun MyPageAccountActions(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        TextButton(onClick = { pendingAction = AccountAction.LOGOUT }) {
-            Text("로그아웃", color = SecondaryInk)
+        TextButton(onClick = { pendingAction = AccountAction.LOGOUT }, enabled = !loggingOut) {
+            Text(if (loggingOut) "로그아웃 중" else "로그아웃", color = SecondaryInk)
         }
         VerticalDivider(Modifier.height(12.dp), color = DisabledSurface)
         TextButton(onClick = { pendingAction = AccountAction.WITHDRAWAL }) {

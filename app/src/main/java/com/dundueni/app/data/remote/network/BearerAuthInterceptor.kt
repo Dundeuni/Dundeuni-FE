@@ -38,9 +38,11 @@ class BearerAuthInterceptor(
     }.getOrDefault(false)
 
     private fun invalidate(token: String) {
-        if (sessionStore.read()?.accessToken != token) return
+        val session = sessionStore.read()?.takeIf { it.accessToken == token } ?: return
+        val now = nowEpochSeconds()
+        if (!session.isValid(now) && session.canRefresh(now * 1_000L)) return
         onUnauthorized(token)
-        if (sessionStore.read()?.accessToken == token) sessionStore.clear()
+        sessionStore.clearIfAccessToken(token)
     }
 
     companion object {

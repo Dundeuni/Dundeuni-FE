@@ -4,7 +4,6 @@ import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
-import com.dundueni.app.BuildConfig
 import org.json.JSONObject
 import java.security.KeyStore
 import javax.crypto.Cipher
@@ -29,12 +28,18 @@ class AndroidEncryptedAuthSessionStore(context: Context) : AuthSessionStore {
             val json = JSONObject(String(cipher.doFinal(ciphertext), Charsets.UTF_8))
             val source = AuthSessionSource.valueOf(json.getString("source"))
             val token = json.getString("accessToken")
-            require(source != AuthSessionSource.MOCK || BuildConfig.DEBUG)
+            require(source == AuthSessionSource.BACKEND)
             AuthSession(token, source,
                 if (json.has("serverExpiresAt")) json.getLong("serverExpiresAt") else null,
                 if (json.has("onboardingCompleted")) json.getBoolean("onboardingCompleted") else null,
                 email = json.optString("email", "").takeIf { it.isNotBlank() },
                 nickname = json.optString("nickname", "").takeIf { it.isNotBlank() },
+                refreshToken = json.optString("refreshToken", "").takeIf { it.isNotBlank() },
+                refreshExpiresAtEpochMillis = if (json.has("refreshExpiresAtEpochMillis")) {
+                    json.getLong("refreshExpiresAtEpochMillis")
+                } else null,
+                userId = json.optString("userId", "").takeIf { it.isNotBlank() },
+                userCreatedAt = json.optString("userCreatedAt", "").takeIf { it.isNotBlank() },
             ).takeIf { it.expiresAtEpochSeconds() != null }
         }.getOrElse {
             preferences.edit().remove(SESSION_KEY).commit()
@@ -45,7 +50,7 @@ class AndroidEncryptedAuthSessionStore(context: Context) : AuthSessionStore {
     @Synchronized
     override fun save(session: AuthSession) {
         require(session.accessToken.isNotBlank() && session.isValid()) { "A non-expired JWT access token is required" }
-        require(session.source != AuthSessionSource.MOCK || BuildConfig.DEBUG) { "Mock sessions are debug-only" }
+        require(session.source == AuthSessionSource.BACKEND) { "A backend session is required" }
         val plaintext = JSONObject()
             .put("accessToken", session.accessToken)
             .put("source", session.source.name)
@@ -53,6 +58,10 @@ class AndroidEncryptedAuthSessionStore(context: Context) : AuthSessionStore {
             .put("onboardingCompleted", session.onboardingCompleted)
             .put("email", session.email)
             .put("nickname", session.nickname)
+            .put("refreshToken", session.refreshToken)
+            .put("refreshExpiresAtEpochMillis", session.refreshExpiresAtEpochMillis)
+            .put("userId", session.userId)
+            .put("userCreatedAt", session.userCreatedAt)
             .toString()
             .toByteArray(Charsets.UTF_8)
         val cipher = Cipher.getInstance(TRANSFORMATION)
@@ -60,7 +69,12 @@ class AndroidEncryptedAuthSessionStore(context: Context) : AuthSessionStore {
         val ciphertext = cipher.doFinal(plaintext)
         val value = Base64.encodeToString(cipher.iv, Base64.NO_WRAP) + ":" +
             Base64.encodeToString(ciphertext, Base64.NO_WRAP)
-        check(preferences.edit().putString(SESSION_KEY, value).commit()) { "Unable to persist auth session" }
+        val previous = preferences.getString(SESSION_KEY, null)
+        if (!preferences.edit().putString(SESSION_KEY, value).commit()) {
+            // SharedPreferences updates the in-memory value before attempting the disk write.
+            preferences.edit().putString(SESSION_KEY, previous).commit()
+            error("Unable to persist auth session")
+        }
     }
 
     @Synchronized

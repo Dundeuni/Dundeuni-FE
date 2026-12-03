@@ -10,13 +10,29 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import com.dundueni.app.feature.floatingbutton.FloatingButtonManager
 import com.dundueni.app.feature.auth.LoginActivity
 import com.dundueni.app.data.auth.AuthSessionRuntime
+import com.dundueni.app.data.auth.SessionRestoreResult
 import com.dundueni.app.feature.capture.MediaProjectionService
 import com.dundueni.app.feature.familyshare.FamilyShareResult
 import com.dundueni.app.feature.familyshare.FamilyShareRoute
@@ -34,6 +50,10 @@ import com.dundueni.app.feature.onboarding.OnboardingScreen
 import com.dundueni.app.feature.payment.showLimitIfExhausted
 import com.dundueni.app.ui.theme.LocalEasyMode
 import com.dundueni.app.ui.theme.DundueniFETheme
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 class MainActivity : ComponentActivity() {
     companion object {
@@ -55,6 +75,10 @@ class MainActivity : ComponentActivity() {
     private val mainHandler = Handler(Looper.getMainLooper())
     private var lastUnauthorizedRevision = 0L
     private var redirectingToLogin = false
+    private var sessionCheck by mutableStateOf(SessionCheck.RESTORING)
+    private var sessionInitialized = false
+    private var nextSessionCheckAt: Long? = null
+    private val retrySession = Channel<Unit>(Channel.CONFLATED)
 
     private val overlayPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult(),
@@ -81,21 +105,16 @@ class MainActivity : ComponentActivity() {
         currentDestination = savedInstanceState?.getString(STATE_DESTINATION)?.let { HomeDestination.valueOf(it) }
             ?: requestedDestination(intent) ?: HomeDestination.HOME
         lastUnauthorizedRevision = AuthSessionRuntime.unauthorizedRevision.value
-        val session = AuthSessionRuntime.store(applicationContext).read()
-        if (session != null && !session.isValid()) {
-            AuthSessionRuntime.onExpired(session)
-            redirectToLogin()
-            return
-        }
-        val onboardingCompleted = session?.onboardingCompleted
-            ?: getSharedPreferences(ONBOARDING_PREFERENCES, MODE_PRIVATE)
-                .getBoolean(ONBOARDING_COMPLETED, false)
-        showingOnboarding = !onboardingCompleted
         onboardingPage = savedInstanceState?.getInt(STATE_ONBOARDING_PAGE, 1) ?: 1
-        syncFloatingButtonState()
 
         setContent {
             DundueniFETheme {
+                if (sessionCheck != SessionCheck.READY) {
+                    SessionRestoreContent(sessionCheck == SessionCheck.RESTORING) {
+                        retrySession.trySend(Unit)
+                    }
+                    return@DundueniFETheme
+                }
                 val easy = LocalEasyMode.current
                 val navigate: (HomeDestination) -> Unit = { destination ->
                     when (destination) {
@@ -147,6 +166,7 @@ class MainActivity : ComponentActivity() {
                         onLogin = { startActivity(Intent(this@MainActivity, LoginActivity::class.java)) },
                         onUpgrade = { startActivity(PaymentActivity.createIntent(this@MainActivity)) },
                         onNavigationSelected = navigate,
+                        onSignedOut = ::redirectToLogin,
                     )
                 } else HomeScreen(
                     floatingButtonEnabled = floatingButtonEnabled,
@@ -163,22 +183,66 @@ class MainActivity : ComponentActivity() {
                 )
             }
         }
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                launch {
+                    AuthSessionRuntime.unauthorizedRevision.collect { revision ->
+                        if (revision > lastUnauthorizedRevision) {
+                            lastUnauthorizedRevision = revision
+                            if (AuthSessionRuntime.store(applicationContext).read() == null) redirectToLogin()
+                        }
+                    }
+                }
+                monitorSession()
+            }
+        }
     }
 
-    override fun onResume() {
-        super.onResume()
-        val unauthorizedRevision = AuthSessionRuntime.unauthorizedRevision.value
-        if (unauthorizedRevision > lastUnauthorizedRevision) {
-            lastUnauthorizedRevision = unauthorizedRevision
-            redirectToLogin()
-            return
+    private suspend fun monitorSession() {
+        var restoreOverlayOnResume = true
+        while (!redirectingToLogin) {
+            if (sessionCheck != SessionCheck.READY || nextSessionCheckAt?.let { it <= System.currentTimeMillis() } == true) {
+                sessionCheck = SessionCheck.RESTORING
+            }
+            when (val result = AuthSessionRuntime.restore(applicationContext)) {
+                is SessionRestoreResult.Ready -> {
+                    if (!sessionInitialized) {
+                        val onboardingCompleted = result.session?.onboardingCompleted
+                            ?: getSharedPreferences(ONBOARDING_PREFERENCES, MODE_PRIVATE)
+                                .getBoolean(ONBOARDING_COMPLETED, false)
+                        showingOnboarding = !onboardingCompleted
+                        sessionInitialized = true
+                    }
+                    sessionCheck = SessionCheck.READY
+                    if (restoreOverlayOnResume) {
+                        restoreOverlayOnResume = false
+                        restoreFloatingButton()
+                    }
+                    val nextCheck = result.session?.nextCheckAtEpochMillis()
+                    nextSessionCheckAt = nextCheck
+                    if (nextCheck == null) return
+                    delay((nextCheck - System.currentTimeMillis()).coerceAtLeast(1L))
+                }
+                is SessionRestoreResult.Retry -> {
+                    sessionCheck = SessionCheck.RETRY
+                    val expiresAt = result.expiresAtEpochMillis
+                    if (expiresAt == null) {
+                        retrySession.receive()
+                    } else {
+                        withTimeoutOrNull((expiresAt - System.currentTimeMillis()).coerceAtLeast(1L)) {
+                            retrySession.receive()
+                        }
+                    }
+                }
+                SessionRestoreResult.SignInRequired -> {
+                    redirectToLogin()
+                    return
+                }
+            }
         }
-        AuthSessionRuntime.store(applicationContext).read()?.takeIf { !it.isValid() }?.let {
-            AuthSessionRuntime.onExpired(it)
-            lastUnauthorizedRevision = AuthSessionRuntime.unauthorizedRevision.value
-            redirectToLogin()
-            return
-        }
+    }
+
+    private fun restoreFloatingButton() {
         if (pendingOverlayAction == null) {
             syncFloatingButtonState()
             if (floatingButtonEnabled) FloatingButtonManager.restoreIfEnabled(this)
@@ -220,10 +284,12 @@ class MainActivity : ComponentActivity() {
     private fun completeOnboarding() {
         // TODO(BE_CONTRACT): onboarding completion API is outside PB-09; retain locally for this session.
         val authStore = AuthSessionRuntime.store(applicationContext)
-        authStore.read()?.takeIf { it.onboardingCompleted == false && it.isValid() }?.let {
-            runCatching { authStore.save(it.copy(onboardingCompleted = true)) }.onFailure {
-                showMessage("설정을 저장하지 못했습니다. 다시 시도해 주세요.")
-                return
+        synchronized(authStore) {
+            authStore.read()?.takeIf { it.onboardingCompleted == false && it.isValid() }?.let {
+                runCatching { authStore.save(it.copy(onboardingCompleted = true)) }.onFailure {
+                    showMessage("설정을 저장하지 못했습니다. 다시 시도해 주세요.")
+                    return
+                }
             }
         }
         getSharedPreferences(ONBOARDING_PREFERENCES, MODE_PRIVATE)
@@ -327,4 +393,20 @@ class MainActivity : ComponentActivity() {
     }
 
     private enum class OverlayAction { ENABLE, SCREEN_SCAN }
+    private enum class SessionCheck { RESTORING, READY, RETRY }
+}
+
+@Composable
+private fun SessionRestoreContent(restoring: Boolean, onRetry: () -> Unit) {
+    Box(Modifier.fillMaxSize().safeDrawingPadding(), contentAlignment = Alignment.Center) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            if (restoring) {
+                CircularProgressIndicator()
+                Text("로그인 세션을 확인하고 있어요.")
+            } else {
+                Text("로그인 세션을 확인하지 못했어요.")
+                Button(onClick = onRetry) { Text("다시 시도") }
+            }
+        }
+    }
 }

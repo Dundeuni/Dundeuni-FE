@@ -1,6 +1,8 @@
 package com.dundueni.app.feature.auth
 
 import androidx.lifecycle.ViewModelStore
+import com.dundueni.app.data.auth.AuthSession
+import com.dundueni.app.data.auth.AuthSessionSource
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -16,7 +18,9 @@ class SignUpCredentialsViewModelTest {
     private val store = ViewModelStore()
     @Before fun setUp() { Dispatchers.setMain(dispatcher) }
     @After fun tearDown() { store.clear(); Dispatchers.resetMain() }
-    private fun model(submitter: SignUpSubmitter) = SignUpCredentialsViewModel("example@kau.kr", false, submitter).also { store.put("credentials", it) }
+    private fun model(policy: AuthInputPolicy = AuthInputPolicy.PREVIEW_RESET, submitter: SignUpSubmitter) =
+        SignUpCredentialsViewModel("example@kau.kr", false, submitter, policy, saveSession = {})
+            .also { store.put("credentials", it) }
 
     @Test fun passwordLengthCombinationAndMatchingAreRequiredButSpecialCharacterIsOptional() {
         val valid = SignUpCredentialsUiState(password = "ValidPass123", confirmation = "ValidPass123", nickname = "든든한지킴이")
@@ -41,21 +45,30 @@ class SignUpCredentialsViewModelTest {
     @Test fun pendingRegistrationBlocksDuplicateCallsAndCompletionClearsPasswords() = runTest {
         val response = CompletableDeferred<SignUpOutcome>()
         var calls = 0
-        val vm = model { email, password, nickname, marketing ->
+        val vm = model(AuthInputPolicy.LOCAL) { email, password, nickname, marketing ->
             calls++
             assertEquals("example@kau.kr", email)
-            assertEquals("ValidPass123!", password)
+            assertEquals(" ValidPass123! ", password)
             assertEquals("tester", nickname)
             assertFalse(marketing)
             response.await()
         }
-        vm.changePassword("ValidPass123!"); vm.changeConfirmation("ValidPass123!"); vm.changeNickname("tester")
+        vm.changeEmail("  EXAMPLE@KAU.KR ")
+        vm.changePassword(" ValidPass123! ")
+        vm.changeConfirmation(" ValidPass123! ")
+        vm.changeNickname(" tester ")
         vm.submit(); vm.submit(); runCurrent()
         assertEquals(1, calls)
         vm.changeNickname("replacement")
-        assertEquals("tester", vm.uiState.value.nickname)
-        response.complete(SignUpOutcome.Registered); runCurrent()
+        assertEquals(" tester ", vm.uiState.value.nickname)
+        response.complete(SignUpOutcome.Authenticated(AuthSession(
+            "test.jwt.value", AuthSessionSource.BACKEND,
+            email = "registered@kau.kr", nickname = "registered",
+        )))
+        runCurrent()
         assertTrue(vm.uiState.value.completed)
+        assertEquals("registered@kau.kr", vm.uiState.value.email)
+        assertEquals("registered", vm.uiState.value.nickname)
         assertEquals("", vm.uiState.value.password)
         assertEquals("", vm.uiState.value.confirmation)
         vm.submit(); runCurrent()

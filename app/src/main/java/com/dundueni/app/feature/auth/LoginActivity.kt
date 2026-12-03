@@ -36,9 +36,7 @@ class LoginActivity : ComponentActivity() {
                         ))
                     },
                     onSignUp = {
-                        startActivity(Intent(this, SignUpTermsActivity::class.java).apply {
-                            putExtra(EmailVerificationActivity.EXTRA_DEMO, AuthDependencies.defaultDebugMock)
-                        })
+                        startActivity(Intent(this, SignUpTermsActivity::class.java))
                     },
                     onResetPassword = { startActivity(Intent(this, PasswordResetActivity::class.java)) },
                     onKakaoLogin = { pending("카카오 로그인") },

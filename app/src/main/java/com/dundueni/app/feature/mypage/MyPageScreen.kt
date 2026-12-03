@@ -34,6 +34,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -94,6 +95,11 @@ internal fun MyPageScreen(
     onWithdrawalConfirmed: () -> Unit,
     onUpgrade: () -> Unit,
     onNavigationSelected: (HomeDestination) -> Unit,
+    profileLoading: Boolean = false,
+    profileFailed: Boolean = false,
+    onRetryProfile: () -> Unit = {},
+    loggingOut: Boolean = false,
+    logoutFailed: Boolean = false,
 ) {
     val easy = LocalEasyMode.current
     Scaffold(
@@ -119,7 +125,7 @@ internal fun MyPageScreen(
                 .padding(horizontal = 20.dp).padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(if (easy) 20.dp else 16.dp),
         ) {
-            ProfileCard(signedIn, nickname, email, onLogin, easy)
+            ProfileCard(signedIn, nickname, email, onLogin, easy, profileLoading, profileFailed, onRetryProfile)
             MonthlyInspectionsCard(
                 "${firstDate.format(DateFormat)} ~ ${today.format(DateFormat)}", inspections, familyCount, easy,
             )
@@ -141,7 +147,12 @@ internal fun MyPageScreen(
                         onLogoutConfirmed = onLogoutConfirmed,
                         onWithdrawalConfirmed = onWithdrawalConfirmed,
                         modifier = Modifier.align(Alignment.CenterHorizontally),
+                        loggingOut = loggingOut,
                     )
+                    if (logoutFailed) {
+                        Text("로그아웃을 완료하지 못했어요.", color = Danger)
+                        TextButton(onClick = onLogoutConfirmed, enabled = !loggingOut) { Text("다시 시도") }
+                    }
                 }
             }
         }
@@ -155,6 +166,9 @@ private fun ProfileCard(
     email: String?,
     onLogin: () -> Unit,
     easy: Boolean,
+    profileLoading: Boolean,
+    profileFailed: Boolean,
+    onRetryProfile: () -> Unit,
 ) {
     val typography = MaterialTheme.typography
     MyPageCard(easy) {
@@ -189,6 +203,12 @@ private fun ProfileCard(
                     )
                 }
             }
+        }
+        if (signedIn && profileLoading) {
+            Text("사용자 정보를 불러오고 있어요.", color = SecondaryInk)
+        } else if (signedIn && profileFailed) {
+            Text("사용자 정보를 확인하지 못했어요.", color = Danger)
+            TextButton(onClick = onRetryProfile) { Text("다시 시도") }
         }
         if (!signedIn) {
             if (easy) {

@@ -109,6 +109,21 @@ class BearerAuthInterceptorTest {
         assertNull(sessions.read())
     }
 
+    @Test fun expiredAccessTokenWithValidRefreshIsKeptForSessionRestoration() = runTest {
+        val expired = session(AuthSessionSource.BACKEND, System.currentTimeMillis() / 1_000L - 1L).copy(
+            refreshToken = "a".repeat(64),
+            refreshExpiresAtEpochMillis = System.currentTimeMillis() + 60_000L,
+        )
+        sessions.forceSet(expired)
+        server.enqueue(MockResponse().setResponseCode(401).setBody("""{"code":"AUTH401"}"""))
+
+        api.protectedCall().errorBody()?.close()
+
+        assertNull(server.takeRequest().getHeader("Authorization"))
+        assertEquals(0, invalidations)
+        assertEquals(expired, sessions.read())
+    }
+
     @Test fun late401CannotClearNewlySavedSession() = runTest {
         val original = session(AuthSessionSource.BACKEND)
         val replacement = session(AuthSessionSource.BACKEND, System.currentTimeMillis() / 1000 + 1200)

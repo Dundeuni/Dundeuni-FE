@@ -66,9 +66,9 @@ fun SignUpTermsScreen(
                             color = Color.White, fontSize = 14.sp, lineHeight = 20.sp)
                         Text("약관 동의", Modifier.padding(start = 6.dp), color = TermsColors.Body, fontSize = 14.sp)
                         Spacer(Modifier.weight(1f))
-                        Row(Modifier.semantics { contentDescription = "회원가입 3단계 중 1단계" }, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Row(Modifier.semantics { contentDescription = "회원가입 2단계 중 1단계" }, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             Box(Modifier.size(24.dp, 6.dp).background(TermsColors.Link, CircleShape))
-                            repeat(2) { Box(Modifier.size(6.dp).background(TermsColors.Disabled, CircleShape)) }
+                            Box(Modifier.size(6.dp).background(TermsColors.Disabled, CircleShape))
                         }
                     }
                     Spacer(Modifier.height(24.dp))
@@ -247,7 +247,7 @@ private fun TermsFooter(enabled: Boolean, onNext: () -> Unit) {
                 Image(painterResource(R.drawable.auth_terms_next), null, Modifier.size(14.dp), colorFilter = ColorFilter.tint(if (enabled) Color.White else TermsColors.Muted))
             }
             Spacer(Modifier.height(16.dp))
-            Text("모든 필수 약관에 동의해야 본인인증으로 진행할 수 있습니다.",
+            Text("모든 필수 약관에 동의하면 가입 정보를 입력할 수 있습니다.",
                 color = TermsColors.Body, fontSize = 14.sp, lineHeight = 20.sp)
         }
     }
