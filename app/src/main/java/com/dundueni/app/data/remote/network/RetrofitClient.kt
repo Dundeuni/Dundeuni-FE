@@ -9,6 +9,7 @@ import com.dundueni.app.data.remote.api.TextAnalysisApiService
 import com.dundueni.app.data.remote.api.AuthApiService
 import com.dundueni.app.data.remote.api.PhoneAnalysisApiService
 import com.dundueni.app.data.remote.api.PhotoSelectionApiService
+import com.dundueni.app.data.remote.api.FamilyApiService
 import com.dundueni.app.data.remote.api.HistoryApiService
 import com.dundueni.app.data.remote.api.ServerHistoryApiService
 import okhttp3.OkHttpClient
@@ -75,6 +76,10 @@ class RetrofitClient internal constructor(
 
     internal val analysisSupportApiService: AnalysisSupportApiService by lazy {
         retrofit.create(AnalysisSupportApiService::class.java)
+    }
+
+    internal val familyApiService: FamilyApiService by lazy {
+        retrofit.create(FamilyApiService::class.java)
     }
 
     val historyApiService: HistoryApiService by lazy {

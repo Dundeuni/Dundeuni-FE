@@ -10,6 +10,7 @@ class PreparedApiHttpException(
     val httpStatus: Int,
     val apiCode: String?,
     val serverMessage: String?,
+    val retryAfterSeconds: Long? = null,
 ) : IOException(serverMessage ?: "Request failed with HTTP $httpStatus")
 
 class PreparedApiProtocolException(message: String) : IOException(message)
@@ -41,5 +42,6 @@ internal fun Response<*>.failure(): PreparedApiHttpException {
     val error = try {
         errorBody()?.use { Gson().fromJson(it.charStream(), PreparedApiEnvelope::class.java) }
     } catch (_: RuntimeException) { null }
-    return PreparedApiHttpException(code(), error?.code, error?.message)
+    val retryAfterSeconds = headers()["Retry-After"]?.toLongOrNull()?.takeIf { it > 0 }
+    return PreparedApiHttpException(code(), error?.code, error?.message, retryAfterSeconds)
 }

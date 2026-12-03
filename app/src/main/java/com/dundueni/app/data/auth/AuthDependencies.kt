@@ -14,11 +14,12 @@ import java.io.IOException
 object AuthDependencies {
     private const val LOCAL_AUTH_ORIGIN = "http://10.0.2.2:3000/"
 
-    private val authApi by lazy {
+    internal val backendOrigin: String? by lazy {
         val baseUrl = BuildConfig.AUTH_API_BASE_URL.ifEmpty { if (BuildConfig.DEBUG) LOCAL_AUTH_ORIGIN else "" }
-        baseUrl.toHttpUrlOrNull()?.takeIf { it.isOrigin() && (it.isHttps || BuildConfig.DEBUG) }
-            ?.let { RetrofitClient(it.toString()).authApiService }
+        baseUrl.toHttpUrlOrNull()?.takeIf { it.isOrigin() && (it.isHttps || BuildConfig.DEBUG) }?.toString()
     }
+
+    private val authApi by lazy { backendOrigin?.let { RetrofitClient(it).authApiService } }
     internal val authRepository by lazy { authApi?.let(::AuthRepository) }
 
     val http: HttpAuthGateway? by lazy {
