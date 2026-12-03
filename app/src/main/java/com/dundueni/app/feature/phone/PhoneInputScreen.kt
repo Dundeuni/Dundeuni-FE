@@ -22,6 +22,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.sp
 import com.dundueni.app.ui.theme.BrandInk
 import com.dundueni.app.ui.theme.DundueniDimens
+import com.dundueni.app.ui.theme.DundueniFont
 import com.dundueni.app.ui.theme.DundueniPillShape
 import com.dundueni.app.ui.theme.PageBackground
 import com.dundueni.app.ui.theme.ProtectiveBlue
@@ -135,7 +136,12 @@ fun PhoneInputScreen(
                                 errorBorderColor = Color.Transparent,
                                 cursorColor = ProtectiveBlue,
                             ),
-                            textStyle = TextStyle(color = BrandInk, fontSize = 20.sp, textAlign = TextAlign.Center),
+                            textStyle = TextStyle(
+                                color = BrandInk,
+                                fontSize = 20.sp,
+                                fontFamily = DundueniFont,
+                                textAlign = TextAlign.Center,
+                            ),
                             placeholder = {
                                 Text(
                                     "번호를 입력해 주세요", modifier = Modifier.fillMaxWidth(),

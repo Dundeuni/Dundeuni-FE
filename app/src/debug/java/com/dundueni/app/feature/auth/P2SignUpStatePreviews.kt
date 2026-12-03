@@ -1,8 +1,10 @@
 package com.dundueni.app.feature.auth
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.tooling.preview.Preview
 import com.dundueni.app.ui.theme.DundueniFETheme
+import com.dundueni.app.ui.theme.LocalEasyMode
 
 private val previewTerms = listOf(
     SignUpTermsDocument(
@@ -16,16 +18,18 @@ private val previewTerms = listOf(
 )
 
 @Composable
-private fun TermsPreview(loadState: SignUpTermsLoadState) {
+private fun TermsPreview(loadState: SignUpTermsLoadState, easy: Boolean = false) {
     DundueniFETheme {
-        SignUpTermsScreen(
-            state = loadState.selection,
-            onTermChange = { _, _ -> }, onAllChange = {}, onShowTerm = {},
-            onBack = {}, onNext = {}, documents = loadState.terms,
-            ready = loadState.ready && !loadState.loading,
-            message = if (loadState.loading) "약관을 불러오고 있습니다." else loadState.message,
-            onRetry = if (loadState.loading) null else ({}),
-        )
+        CompositionLocalProvider(LocalEasyMode provides easy) {
+            SignUpTermsScreen(
+                state = loadState.selection,
+                onTermChange = { _, _ -> }, onAllChange = {}, onShowTerm = {},
+                onBack = {}, onNext = {}, documents = loadState.terms,
+                ready = loadState.ready && !loadState.loading,
+                message = if (loadState.loading) "약관을 불러오고 있습니다." else loadState.message,
+                onRetry = if (loadState.loading) null else ({}),
+            )
+        }
     }
 }
 
@@ -44,12 +48,14 @@ private fun TermsLoadErrorPreview() = TermsPreview(
 private fun TermsLoadedPreview() = TermsPreview(SignUpTermsLoadState(terms = previewTerms))
 
 @Composable
-private fun VerificationPreview(state: EmailVerificationUiState) {
+private fun VerificationPreview(state: EmailVerificationUiState, easy: Boolean = false, passwordReset: Boolean = false) {
     DundueniFETheme {
-        EmailVerificationScreen(
-            state = state, onEmailChange = {}, onCodeChange = {},
-            onSendCode = {}, onCheckCode = {}, onBack = {},
-        )
+        CompositionLocalProvider(LocalEasyMode provides easy) {
+            EmailVerificationScreen(
+                state = state, onEmailChange = {}, onCodeChange = {},
+                onSendCode = {}, onCheckCode = {}, onBack = {}, passwordReset = passwordReset,
+            )
+        }
     }
 }
 
@@ -104,13 +110,15 @@ private fun VerificationCompletedPreview() = VerificationPreview(
 )
 
 @Composable
-private fun CredentialsPreview(state: SignUpCredentialsUiState) {
+private fun CredentialsPreview(state: SignUpCredentialsUiState, easy: Boolean = false) {
     DundueniFETheme {
-        SignUpCredentialsScreen(
-            state = state,
-            onPasswordChange = {}, onConfirmationChange = {}, onNicknameChange = {},
-            onTogglePassword = {}, onSubmit = {}, onBack = {}, onHome = {}, onProfile = {},
-        )
+        CompositionLocalProvider(LocalEasyMode provides easy) {
+            SignUpCredentialsScreen(
+                state = state,
+                onPasswordChange = {}, onConfirmationChange = {}, onNicknameChange = {},
+                onTogglePassword = {}, onSubmit = {}, onBack = {}, onHome = {}, onProfile = {},
+            )
+        }
     }
 }
 
@@ -143,3 +151,103 @@ private fun SignUpFailedPreview() = CredentialsPreview(
 private fun SignUpCompletedPreview() = CredentialsPreview(
     validCredentialsState().copy(password = "", confirmation = "", completed = true),
 )
+
+@Preview(name = "쉬운 모드 · 약관 동의 · 조회 중", widthDp = 390, heightDp = 844, showBackground = true)
+@Composable
+private fun EasyTermsLoadingPreview() = TermsPreview(SignUpTermsLoadState(loading = true), easy = true)
+
+@Preview(name = "쉬운 모드 · 약관 동의 · 조회 실패", widthDp = 390, heightDp = 844, showBackground = true)
+@Composable
+private fun EasyTermsLoadErrorPreview() = TermsPreview(
+    SignUpTermsLoadState(message = AuthFailure.NETWORK.message),
+    easy = true,
+)
+
+@Preview(name = "쉬운 모드 · 약관 동의 · 조회 성공", widthDp = 390, heightDp = 844, showBackground = true)
+@Composable
+private fun EasyTermsLoadedPreview() = TermsPreview(SignUpTermsLoadState(terms = previewTerms), easy = true)
+
+@Preview(name = "쉬운 모드 · 이메일 인증 · 번호 발송 중", widthDp = 390, heightDp = 844, showBackground = true)
+@Composable
+private fun EasyVerificationSendingPreview() = VerificationPreview(
+    EmailVerificationUiState(email = "preview@example.com", busy = true),
+    easy = true,
+)
+
+@Preview(name = "쉬운 모드 · 이메일 인증 · 번호 발송 성공", widthDp = 390, heightDp = 844, showBackground = true)
+@Composable
+private fun EasyVerificationSentPreview() = VerificationPreview(sentCodeState(), easy = true)
+
+@Preview(name = "쉬운 모드 · 이메일 인증 · 번호 확인 중", widthDp = 390, heightDp = 844, showBackground = true)
+@Composable
+private fun EasyVerificationCheckingPreview() = VerificationPreview(
+    sentCodeState().copy(code = "123456", busy = true),
+    easy = true,
+)
+
+@Preview(name = "쉬운 모드 · 이메일 인증 · 번호 불일치", widthDp = 390, heightDp = 844, showBackground = true)
+@Composable
+private fun EasyVerificationMismatchPreview() = VerificationPreview(
+    sentCodeState().copy(code = "123456", codeError = "인증번호가 일치하지 않습니다."),
+    easy = true,
+)
+
+@Preview(name = "쉬운 모드 · 이메일 인증 · 번호 만료", widthDp = 390, heightDp = 844, showBackground = true)
+@Composable
+private fun EasyVerificationExpiredPreview() = VerificationPreview(
+    sentCodeState().copy(
+        remainingSeconds = 0,
+        codeError = "인증 시간이 만료되었습니다. 새 번호를 받아 주세요.",
+    ),
+    easy = true,
+)
+
+@Preview(name = "쉬운 모드 · 이메일 인증 · 재전송 제한", widthDp = 390, heightDp = 844, showBackground = true)
+@Composable
+private fun EasyVerificationResendLimitPreview() = VerificationPreview(
+    sentCodeState().copy(resendRemainingSeconds = 30),
+    easy = true,
+)
+
+@Preview(name = "쉬운 모드 · 이메일 인증 · 완료", widthDp = 390, heightDp = 844, showBackground = true)
+@Composable
+private fun EasyVerificationCompletedPreview() = VerificationPreview(
+    sentCodeState().copy(
+        remainingSeconds = 0, verified = true, navigationPending = true,
+        notice = "이메일 인증을 완료했습니다.",
+    ),
+    easy = true,
+)
+
+@Preview(name = "P2 회원가입 · 가입 정보 입력 완료", widthDp = 390, heightDp = 844, showBackground = true)
+@Composable
+private fun SignUpReadyPreview() = CredentialsPreview(validCredentialsState())
+
+@Preview(name = "쉬운 모드 · 가입 정보 입력 완료", widthDp = 390, heightDp = 844, showBackground = true)
+@Composable
+private fun EasySignUpReadyPreview() = CredentialsPreview(validCredentialsState(), easy = true)
+
+@Preview(name = "쉬운 모드 · 가입 정보 입력 · 처리 중", widthDp = 390, heightDp = 844, showBackground = true)
+@Composable
+private fun EasySignUpSubmittingPreview() = CredentialsPreview(
+    validCredentialsState().copy(submitting = true),
+    easy = true,
+)
+
+@Preview(name = "쉬운 모드 · 가입 정보 입력 · 닉네임 중복", widthDp = 390, heightDp = 844, showBackground = true)
+@Composable
+private fun EasySignUpNicknameTakenPreview() = CredentialsPreview(
+    validCredentialsState().copy(serverNicknameError = "이미 사용 중인 닉네임입니다."),
+    easy = true,
+)
+
+@Preview(name = "쉬운 모드 · 가입 정보 입력 · 가입 실패", widthDp = 390, heightDp = 844, showBackground = true)
+@Composable
+private fun EasySignUpFailedPreview() = CredentialsPreview(
+    validCredentialsState().copy(message = "회원가입을 완료하지 못했습니다. 다시 시도해 주세요."),
+    easy = true,
+)
+
+@Preview(name = "쉬운 모드 · 비밀번호 재설정 이메일 인증", widthDp = 390, heightDp = 844, showBackground = true)
+@Composable
+private fun EasyResetVerificationPreview() = VerificationPreview(sentCodeState(), easy = true, passwordReset = true)

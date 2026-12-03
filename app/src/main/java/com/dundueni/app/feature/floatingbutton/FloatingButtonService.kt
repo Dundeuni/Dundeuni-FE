@@ -3,6 +3,7 @@ package com.dundueni.app.feature.floatingbutton
 import android.animation.Animator
 import android.content.Context
 import androidx.core.content.ContextCompat
+import androidx.core.content.res.ResourcesCompat
 import androidx.compose.ui.platform.ComposeView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
@@ -863,6 +864,7 @@ class FloatingButtonService : Service() {
         val density = resources.displayMetrics.density
         val view = TextView(this).apply {
             text = message
+            typeface = ResourcesCompat.getFont(context, R.font.pretendard_medium)
             setTextColor(Color.WHITE)
             textSize = 14f * FloatingButtonPreferences.read(this@FloatingButtonService).menuTextScale
             gravity = Gravity.CENTER

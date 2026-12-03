@@ -18,6 +18,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import com.dundueni.app.ui.theme.DundueniFETheme
+import com.dundueni.app.ui.theme.LocalEasyMode
 import kotlinx.coroutines.delay
 
 /** 샘플 상태는 debug에만 포함한다. 실제 계정을 사용하지 않는다. */
@@ -79,7 +80,23 @@ private fun LoginFilledPreview() = PreviewScreen(1)
 @Composable
 private fun LoginErrorPreview() = PreviewScreen(2)
 
+@Preview(name = "로그인 · 쉬운 모드 · 입력 전", widthDp = 390, heightDp = 854, showBackground = true)
 @Composable
-private fun PreviewScreen(scenario: Int) {
-    DundueniFETheme { LoginScreen(sampleState(scenario), {}, {}, {}, {}, {}, {}, {}, {}) }
+private fun EasyLoginEmptyPreview() = PreviewScreen(0, easy = true)
+
+@Preview(name = "로그인 · 쉬운 모드 · 입력 완료", widthDp = 390, heightDp = 854, showBackground = true)
+@Composable
+private fun EasyLoginFilledPreview() = PreviewScreen(1, easy = true)
+
+@Preview(name = "로그인 · 쉬운 모드 · 인증 오류", widthDp = 390, heightDp = 854, showBackground = true)
+@Composable
+private fun EasyLoginErrorPreview() = PreviewScreen(2, easy = true)
+
+@Composable
+private fun PreviewScreen(scenario: Int, easy: Boolean = false) {
+    DundueniFETheme {
+        CompositionLocalProvider(LocalEasyMode provides easy) {
+            LoginScreen(sampleState(scenario), {}, {}, {}, {}, {}, {}, {}, {})
+        }
+    }
 }

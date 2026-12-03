@@ -8,12 +8,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import com.dundueni.app.R
 
-private val DundueniFont = FontFamily(Font(R.font.pretendard_medium))
+internal val DundueniFont = FontFamily(Font(R.font.pretendard_medium))
 
 val Typography = Typography(
     headlineSmall = TextStyle(fontFamily = DundueniFont, fontWeight = FontWeight.Bold, fontSize = 24.sp, lineHeight = 32.sp),
     titleLarge = TextStyle(fontFamily = DundueniFont, fontWeight = FontWeight.SemiBold, fontSize = 22.sp, lineHeight = 30.sp),
     titleMedium = TextStyle(fontFamily = DundueniFont, fontWeight = FontWeight.SemiBold, fontSize = 18.sp, lineHeight = 26.sp),
+    titleSmall = Typography().titleSmall.copy(fontFamily = DundueniFont),
     bodyLarge = TextStyle(fontFamily = DundueniFont, fontWeight = FontWeight.Normal, fontSize = 16.sp, lineHeight = 24.sp),
     bodyMedium = TextStyle(fontFamily = DundueniFont, fontWeight = FontWeight.Normal, fontSize = 14.sp, lineHeight = 21.sp),
     bodySmall = TextStyle(fontFamily = DundueniFont, fontWeight = FontWeight.Normal, fontSize = 12.sp, lineHeight = 18.sp),

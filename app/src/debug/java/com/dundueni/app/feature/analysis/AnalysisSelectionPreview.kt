@@ -5,6 +5,7 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -16,6 +17,7 @@ import com.dundueni.app.data.remote.api.PhotoImage
 import com.dundueni.app.data.remote.api.PhotoUpload
 import com.dundueni.app.feature.history.HistoryType
 import com.dundueni.app.ui.theme.DundueniFETheme
+import com.dundueni.app.ui.theme.LocalEasyMode
 
 private const val PREVIEW_ORIGINAL_ID = "whole-image"
 private const val PREVIEW_FIRST_PHOTO_ID = "photo-1"
@@ -44,11 +46,58 @@ private fun ScreenPhotoRegionSelectionPreview() = SelectionPreview(
     initialSelectionElementId = PREVIEW_FIRST_PHOTO_ID,
 )
 
+@Preview(name = "AI 화면 검사 · 쉬운 모드 · 전체 이미지 선택", widthDp = 390, heightDp = 1200, showBackground = true)
+@Composable
+private fun EasyWholeScreenSelectionPreview() = SelectionPreview(
+    withCandidates = true,
+    historyType = HistoryType.SCREEN,
+    initialSelectionElementId = PREVIEW_ORIGINAL_ID,
+    easyMode = true,
+)
+
+@Preview(name = "AI 화면 검사 · 쉬운 모드 · 사진 부분 선택", widthDp = 390, heightDp = 1200, showBackground = true)
+@Composable
+private fun EasyScreenPhotoRegionSelectionPreview() = SelectionPreview(
+    withCandidates = true,
+    historyType = HistoryType.SCREEN,
+    initialSelectionElementId = PREVIEW_FIRST_PHOTO_ID,
+    easyMode = true,
+)
+
+@Preview(name = "AI 화면 검사 · 쉬운 모드 · 사진 후보 없음", widthDp = 390, heightDp = 1200, showBackground = true)
+@Composable
+private fun EasyScreenNoPhotoCandidatesPreview() = SelectionPreview(
+    withCandidates = false,
+    historyType = HistoryType.SCREEN,
+    easyMode = true,
+)
+
+@Preview(name = "사진 검사 · 쉬운 모드 · 전체 이미지 선택", widthDp = 390, heightDp = 1200, showBackground = true)
+@Composable
+private fun EasyWholeImageSelectionPreview() = SelectionPreview(
+    withCandidates = true,
+    initialSelectionElementId = PREVIEW_ORIGINAL_ID,
+    easyMode = true,
+)
+
+@Preview(name = "사진 검사 · 쉬운 모드 · 사진 부분 선택", widthDp = 390, heightDp = 1200, showBackground = true)
+@Composable
+private fun EasyPhotoRegionSelectionPreview() = SelectionPreview(
+    withCandidates = true,
+    initialSelectionElementId = PREVIEW_FIRST_PHOTO_ID,
+    easyMode = true,
+)
+
+@Preview(name = "사진 검사 · 쉬운 모드 · 사진 후보 없음", widthDp = 390, heightDp = 1200, showBackground = true)
+@Composable
+private fun EasyPhotoNoCandidatesPreview() = SelectionPreview(withCandidates = false, easyMode = true)
+
 @Composable
 private fun SelectionPreview(
     withCandidates: Boolean,
     historyType: HistoryType = HistoryType.IMAGE,
     initialSelectionElementId: String? = null,
+    easyMode: Boolean = false,
 ) {
     val preview = remember { samplePreviewBitmap() }
     val upload = remember(withCandidates) {
@@ -64,21 +113,23 @@ private fun SelectionPreview(
     }
     var result by remember { mutableStateOf<AnalysisUiState.ScreenSuccess?>(null) }
     DundueniFETheme {
-        AnalysisFlowScreen(
-            state = result ?: AnalysisUiState.Selection(upload, preview),
-            onRetry = {},
-            onClose = { result = null },
-            onHome = { result = null },
-            historyType = historyType,
-            initialSelectionElementId = initialSelectionElementId,
-            onChoosePhoto = { _, resultType ->
-                result = when (resultType) {
-                    ScreenResultType.IMAGE -> screenState(text = null, resultType = resultType)
-                    ScreenResultType.TEXT -> screenState(image = null, resultType = resultType)
-                    null -> null
-                }
-            },
-        )
+        CompositionLocalProvider(LocalEasyMode provides easyMode) {
+            AnalysisFlowScreen(
+                state = result ?: AnalysisUiState.Selection(upload, preview),
+                onRetry = {},
+                onClose = { result = null },
+                onHome = { result = null },
+                historyType = historyType,
+                initialSelectionElementId = initialSelectionElementId,
+                onChoosePhoto = { _, resultType ->
+                    result = when (resultType) {
+                        ScreenResultType.IMAGE -> screenState(text = null, resultType = resultType)
+                        ScreenResultType.TEXT -> screenState(image = null, resultType = resultType)
+                        null -> null
+                    }
+                },
+            )
+        }
     }
 }
 
