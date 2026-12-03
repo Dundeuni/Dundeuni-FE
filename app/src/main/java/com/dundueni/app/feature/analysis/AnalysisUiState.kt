@@ -3,7 +3,9 @@ package com.dundueni.app.feature.analysis
 import com.dundueni.app.data.model.AnalysisResult
 import com.dundueni.app.data.model.TextAnalysisPhoneNumbers
 import com.dundueni.app.data.repository.AnalysisExecutionStatus
+import com.dundueni.app.data.remote.api.AnalysisSessionFailure
 import com.dundueni.app.data.remote.api.PhotoUpload
+import com.dundueni.app.data.remote.api.inspectionAuthMessage
 import android.graphics.Bitmap
 
 /**
@@ -36,9 +38,8 @@ sealed interface AnalysisUiState {
         val message: String
             get() = if (reuploadRequired) "업로드가 만료되었거나 서버 재시작으로 사라졌습니다. 이미지를 다시 업로드해 주세요."
             else if (kind == AnalysisErrorKind.HTTP) {
-                when (httpStatus) {
+                httpStatus?.let(::inspectionAuthMessage) ?: when (httpStatus) {
                     400 -> "잘못된 분석 요청입니다."
-                    401 -> "로그인이 필요합니다."
                     404 -> "분석 결과를 찾을 수 없거나 만료되었습니다."
                     500 -> "분석 서버 오류가 발생했습니다."
                     409 -> "분석 요청이 충돌했습니다."
@@ -60,6 +61,8 @@ enum class AnalysisErrorKind(val message: String) {
     RESOLUTION("이미지는 가로·세로 각각 32~8,192px, 전체 1,600만 픽셀 이하여야 합니다."),
     INPUT("이미지를 읽거나 변환하지 못했습니다. 다시 시도하거나 이미지를 다시 선택해 주세요."),
     CONFIGURATION("분석 서버 연결 설정을 확인해 주세요."),
+    SESSION_CHECK(AnalysisSessionFailure.CHECK_FAILED.userMessage),
+    SESSION_RENEWED(AnalysisSessionFailure.RESUBMIT_REQUIRED.userMessage),
     CONNECTION("분석 서버에 연결하지 못했습니다. 네트워크와 서버 실행 상태를 확인해 주세요."),
     HTTP("분석 서버가 요청을 정상 처리하지 못했습니다."),
     TIMEOUT("분석 서버 응답 시간이 초과되었습니다. 다시 시도해 주세요."),

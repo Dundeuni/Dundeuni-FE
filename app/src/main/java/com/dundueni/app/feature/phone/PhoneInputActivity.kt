@@ -17,6 +17,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.dundueni.app.feature.analysisresult.AnalysisResultActivity
+import com.dundueni.app.feature.analysis.redirectOnInvalidInspectionSession
 import com.dundueni.app.feature.floatingbutton.FloatingButtonManager
 import com.dundueni.app.ui.theme.DundueniFETheme
 import com.dundueni.app.ui.component.InspectionErrorDialog
@@ -46,6 +47,7 @@ class PhoneInputActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        redirectOnInvalidInspectionSession()
         enableEdgeToEdge()
         viewModel = ViewModelProvider(this)[PhoneInspectionViewModel::class.java]
         setContent {

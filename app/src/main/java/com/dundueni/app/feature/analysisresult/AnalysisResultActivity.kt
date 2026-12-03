@@ -31,6 +31,7 @@ import com.dundueni.app.feature.analysis.toPresentedResult
 import com.dundueni.app.feature.history.HistoryType
 import com.dundueni.app.ui.theme.DundueniFETheme
 import com.dundueni.app.feature.home.returnToHome
+import com.dundueni.app.feature.analysis.redirectOnInvalidInspectionSession
 import com.dundueni.app.feature.floatingbutton.FloatingButtonManager
 import com.google.gson.Gson
 import java.io.IOException
@@ -112,6 +113,7 @@ class AnalysisResultActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (!intent.getBooleanExtra(EXTRA_IS_DEMO, false)) redirectOnInvalidInspectionSession()
         enableEdgeToEdge()
         lifecycleScope.launch { loadResult() }
         val isDemo = intent.getBooleanExtra(EXTRA_IS_DEMO, false)

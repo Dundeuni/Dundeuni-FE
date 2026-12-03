@@ -26,17 +26,19 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowContentResolver
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28], manifest = Config.NONE)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
 class AnalysisApiServiceTest {
     private val resolver = RuntimeEnvironment.getApplication().contentResolver
     private val processor = AnalysisInputProcessor(resolver, RuntimeEnvironment.getApplication().cacheDir)
 
     @Test
     fun photoPickerPreservesJpegAndPngMetadataAndBytes() = runBlocking {
-        val bitmap = Bitmap.createBitmap(2, 2, Bitmap.Config.ARGB_8888)
+        val bitmap = Bitmap.createBitmap(32, 32, Bitmap.Config.ARGB_8888)
         try {
             for ((format, mime, filename) in listOf(
                 Triple(Bitmap.CompressFormat.JPEG, "image/jpeg", "original.jpeg"),
@@ -58,7 +60,7 @@ class AnalysisApiServiceTest {
 
     @Test
     fun screenCaptureUsesImageTypeAndPngFile() = runBlocking {
-        val bitmap = Bitmap.createBitmap(2, 2, Bitmap.Config.ARGB_8888)
+        val bitmap = Bitmap.createBitmap(32, 32, Bitmap.Config.ARGB_8888)
         try {
             val bytes = encode(bitmap, Bitmap.CompressFormat.PNG)
             val part = processor.prepare(ImageInput.ScreenCapture(bitmap))
@@ -70,7 +72,7 @@ class AnalysisApiServiceTest {
 
     @Test
     fun savedCaptureUsesSameContractAndPreservesHttpError() = runBlocking {
-        val bitmap = Bitmap.createBitmap(2, 2, Bitmap.Config.ARGB_8888)
+        val bitmap = Bitmap.createBitmap(32, 32, Bitmap.Config.ARGB_8888)
         val file = File.createTempFile("capture_", ".png", RuntimeEnvironment.getApplication().cacheDir)
         try {
             val bytes = encode(bitmap, Bitmap.CompressFormat.PNG)

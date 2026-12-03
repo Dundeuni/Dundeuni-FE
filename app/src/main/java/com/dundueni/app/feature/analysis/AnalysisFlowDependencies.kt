@@ -1,6 +1,7 @@
 package com.dundueni.app.feature.analysis
 
 import android.content.Context
+import com.dundueni.app.data.auth.AuthSession
 import com.dundueni.app.data.auth.AuthSessionRuntime
 import com.dundueni.app.data.auth.AuthSessionStore
 import com.dundueni.app.BuildConfig
@@ -31,13 +32,22 @@ object AnalysisFlowDependencies {
         BuildConfig.ANALYSIS_API_BASE_URL,
         AuthSessionRuntime.store(context),
         AuthSessionRuntime::onUnauthorized,
+        inspectionSessionResolver(context),
     )
 
-    fun createTextApiService(context: Context): TextAnalysisApiService = RetrofitClient(
+    private fun inspectionSessionResolver(context: Context): (AuthSession?, Boolean) -> AuthSession {
+        val application = context.applicationContext
+        return { session, rejected -> AuthSessionRuntime.inspectionSession(application, session, rejected) }
+    }
+
+    private fun inspectionClient(context: Context) = RetrofitClient(
         validateBaseUrl(BuildConfig.ANALYSIS_API_BASE_URL),
         AuthSessionRuntime.store(context),
         AuthSessionRuntime::onUnauthorized,
-    ).textAnalysisApiService
+        inspectionSessionResolver(context),
+    )
+
+    fun createTextApiService(context: Context): TextAnalysisApiService = inspectionClient(context).textAnalysisApiService
 
     fun createHistoryRepository(context: Context): HistoryApiRepository = HistoryApiRepository(RetrofitClient(
         validateBaseUrl(BuildConfig.ANALYSIS_API_BASE_URL),
@@ -45,24 +55,13 @@ object AnalysisFlowDependencies {
         AuthSessionRuntime::onUnauthorized,
     ).historyApiService)
 
-    internal fun createDemoPhoneResultRepository(context: Context): ServerHistoryRepository = ServerHistoryRepository(RetrofitClient(
-        validateBaseUrl(BuildConfig.ANALYSIS_API_BASE_URL),
-        AuthSessionRuntime.store(context),
-        AuthSessionRuntime::onUnauthorized,
-    ).demoPhoneResultApiService)
+    internal fun createDemoPhoneResultRepository(context: Context): ServerHistoryRepository =
+        ServerHistoryRepository(inspectionClient(context).demoPhoneResultApiService)
 
-    fun createPhoneApiService(context: Context): PhoneAnalysisApiService = RetrofitClient(
-        validateBaseUrl(BuildConfig.ANALYSIS_API_BASE_URL),
-        AuthSessionRuntime.store(context),
-        AuthSessionRuntime::onUnauthorized,
-    ).phoneAnalysisApiService
+    fun createPhoneApiService(context: Context): PhoneAnalysisApiService = inspectionClient(context).phoneAnalysisApiService
 
     fun createPhotoSelectionRepository(context: Context, results: AnalysisResultRepository): PhotoSelectionRepository =
-        PhotoSelectionRepository(RetrofitClient(
-            validateBaseUrl(BuildConfig.ANALYSIS_API_BASE_URL),
-            AuthSessionRuntime.store(context),
-            AuthSessionRuntime::onUnauthorized,
-        ).photoSelectionApiService, results)
+        PhotoSelectionRepository(inspectionClient(context).photoSelectionApiService, results)
 
     /** Exposed for deterministic tests and explicit local composition. */
     fun createRepository(
@@ -70,10 +69,13 @@ object AnalysisFlowDependencies {
         baseUrl: String? = null,
         sessionStore: AuthSessionStore? = null,
         onUnauthorized: (String) -> Unit = {},
+        resolveInspectionSession: ((AuthSession?, Boolean) -> AuthSession)? = null,
     ): AnalysisResultRepository {
         return try {
             when (mode.trim().uppercase()) {
-                REAL_MODE -> RetrofitClient(validateBaseUrl(baseUrl), sessionStore, onUnauthorized).let { client ->
+                REAL_MODE -> RetrofitClient(
+                    validateBaseUrl(baseUrl), sessionStore, onUnauthorized, resolveInspectionSession,
+                ).let { client ->
                     AnalysisRepository(client.analysisApiService, client.analysisQueryApiService)
                 }
                 else -> throw AnalysisApiConfigurationException(

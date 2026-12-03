@@ -1,5 +1,6 @@
 package com.dundueni.app.data.remote.network
 
+import com.dundueni.app.data.auth.AuthSession
 import com.dundueni.app.data.auth.AuthSessionStore
 import com.dundueni.app.data.remote.api.AnalysisSupportApiService
 import com.dundueni.app.data.remote.api.HistoryApiService
@@ -11,11 +12,18 @@ import retrofit2.converter.gson.GsonConverterFactory
 import java.util.concurrent.TimeUnit
 
 /** Explicitly constructed only after a BE base URL and authenticated session are available. */
-class PreparedApiClient(
+class PreparedApiClient internal constructor(
     baseUrl: String,
     sessionStore: AuthSessionStore,
-    onUnauthorized: (String) -> Unit = {},
+    onUnauthorized: (String) -> Unit,
+    resolveInspectionSession: ((AuthSession?, Boolean) -> AuthSession)?,
 ) {
+    constructor(
+        baseUrl: String,
+        sessionStore: AuthSessionStore,
+        onUnauthorized: (String) -> Unit = {},
+    ) : this(baseUrl, sessionStore, onUnauthorized, null)
+
     private val retrofit = Retrofit.Builder()
         .baseUrl(baseUrl)
         .client(OkHttpClient.Builder()
@@ -31,5 +39,8 @@ class PreparedApiClient(
     val history: HistoryApiService by lazy { retrofit.create(HistoryApiService::class.java) }
     val userSettings: UserSettingsApiService by lazy { retrofit.create(UserSettingsApiService::class.java) }
     val home: HomeDraftApiService by lazy { retrofit.create(HomeDraftApiService::class.java) }
-    val analysisSupport: AnalysisSupportApiService by lazy { retrofit.create(AnalysisSupportApiService::class.java) }
+    val analysisSupport: AnalysisSupportApiService by lazy {
+        if (resolveInspectionSession == null) retrofit.create(AnalysisSupportApiService::class.java)
+        else RetrofitClient(baseUrl, sessionStore, onUnauthorized, resolveInspectionSession).analysisSupportApiService
+    }
 }

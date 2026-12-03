@@ -10,6 +10,12 @@ internal enum class AnalysisSessionFailure(val userMessage: String) {
 
 internal class AnalysisSessionException(val reason: AnalysisSessionFailure) : IOException(reason.userMessage)
 
+internal fun inspectionAuthMessage(status: Int): String? = when (status) {
+    401 -> AnalysisSessionFailure.SIGN_IN_REQUIRED.userMessage
+    403 -> "검사에 접근할 권한이 없습니다."
+    else -> null
+}
+
 /** HTTP failure with the HTTP status and any structured BE error fields preserved. */
 class AnalysisHttpException(
     val httpStatus: Int,
