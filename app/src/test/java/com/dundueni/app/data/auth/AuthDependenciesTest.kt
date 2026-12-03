@@ -18,7 +18,7 @@ class AuthDependenciesTest {
             assertEquals(LoginOutcome.Unavailable, AuthDependencies.loginSubmitter().submit("user@example.com", "password"))
             assertEquals(SendCodeOutcome.Unavailable, AuthDependencies.emailGateway().sendCode("user@example.com"))
             assertEquals(VerifyCodeOutcome.Unavailable, AuthDependencies.emailGateway().verifyCode("id", "123456"))
-            assertEquals(SignUpOutcome.Unavailable, AuthDependencies.signUpSubmitter(null).submit("user@example.com", "password", "name", false))
+            assertEquals(SignUpOutcome.Unavailable, AuthDependencies.signUpSubmitter().submit("user@example.com", "password", "name", false))
             assertEquals(TermsOutcome.Unavailable, AuthDependencies.termsGateway().loadTerms())
         }
     }

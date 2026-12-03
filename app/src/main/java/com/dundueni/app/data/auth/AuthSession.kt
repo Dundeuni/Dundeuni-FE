@@ -14,6 +14,8 @@ data class AuthSession(
     val nickname: String? = null,
     val refreshToken: String? = null,
     val refreshExpiresAtEpochMillis: Long? = null,
+    val userId: String? = null,
+    val userCreatedAt: String? = null,
 ) {
     init {
         require(

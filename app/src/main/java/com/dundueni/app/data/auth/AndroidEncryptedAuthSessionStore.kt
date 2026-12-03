@@ -39,6 +39,8 @@ class AndroidEncryptedAuthSessionStore(context: Context) : AuthSessionStore {
                 refreshExpiresAtEpochMillis = if (json.has("refreshExpiresAtEpochMillis")) {
                     json.getLong("refreshExpiresAtEpochMillis")
                 } else null,
+                userId = json.optString("userId", "").takeIf { it.isNotBlank() },
+                userCreatedAt = json.optString("userCreatedAt", "").takeIf { it.isNotBlank() },
             ).takeIf { it.expiresAtEpochSeconds() != null }
         }.getOrElse {
             preferences.edit().remove(SESSION_KEY).commit()
@@ -59,6 +61,8 @@ class AndroidEncryptedAuthSessionStore(context: Context) : AuthSessionStore {
             .put("nickname", session.nickname)
             .put("refreshToken", session.refreshToken)
             .put("refreshExpiresAtEpochMillis", session.refreshExpiresAtEpochMillis)
+            .put("userId", session.userId)
+            .put("userCreatedAt", session.userCreatedAt)
             .toString()
             .toByteArray(Charsets.UTF_8)
         val cipher = Cipher.getInstance(TRANSFORMATION)
@@ -66,7 +70,12 @@ class AndroidEncryptedAuthSessionStore(context: Context) : AuthSessionStore {
         val ciphertext = cipher.doFinal(plaintext)
         val value = Base64.encodeToString(cipher.iv, Base64.NO_WRAP) + ":" +
             Base64.encodeToString(ciphertext, Base64.NO_WRAP)
-        check(preferences.edit().putString(SESSION_KEY, value).commit()) { "Unable to persist auth session" }
+        val previous = preferences.getString(SESSION_KEY, null)
+        if (!preferences.edit().putString(SESSION_KEY, value).commit()) {
+            // SharedPreferences updates the in-memory value before attempting the disk write.
+            preferences.edit().putString(SESSION_KEY, previous).commit()
+            error("Unable to persist auth session")
+        }
     }
 
     @Synchronized

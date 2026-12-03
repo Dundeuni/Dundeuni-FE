@@ -1,5 +1,7 @@
 package com.dundueni.app.feature.auth
 
+import com.dundueni.app.data.auth.AuthSession
+
 data class SignUpCredentialsUiState(
     val email: String = "",
     val password: String = "",
@@ -15,16 +17,23 @@ data class SignUpCredentialsUiState(
     val serverNicknameError: String? = null,
     val policy: AuthInputPolicy = AuthInputPolicy.PREVIEW_RESET,
     val savingSession: Boolean = false,
+    val emailTouched: Boolean = false,
 ) {
-    val lengthSatisfied get() = password.length in 8..policy.passwordMax
+    private val isLocalSignUp get() = policy == AuthInputPolicy.LOCAL
+    val normalizedEmail get() = if (isLocalSignUp) email.trimForSignup().lowercase() else email
+    val normalizedNickname get() = if (isLocalSignUp) nickname.trimForSignup() else nickname.trim()
+    val lengthSatisfied get() = (if (isLocalSignUp) password.signupLength() else password.length) in policy.passwordMin..policy.passwordMax
     val combinationSatisfied get() = !policy.requiresCombination || (password.any { it in 'a'..'z' || it in 'A'..'Z' } && password.any { it in '0'..'9' })
     val specialSatisfied get() = password.any { !it.isLetterOrDigit() && !it.isWhitespace() }
     val passwordsMatch get() = password.isNotEmpty() && password == confirmation
-    val nicknameLength get() = nickname.codePointCount(0, nickname.length)
+    val nicknameLength get() = if (isLocalSignUp) normalizedNickname.signupLength() else nickname.codePointCount(0, nickname.length)
+
+    private val emailValidationError: String? get() = if (isLocalSignUp) LoginInputValidator.emailError(normalizedEmail) else null
+    val emailError: String? get() = if (emailTouched) emailValidationError else null
     val passwordError: String? get() = when {
         !passwordTouched -> null
         password.isEmpty() -> "비밀번호를 입력해 주세요."
-        !lengthSatisfied -> "비밀번호는 8~${policy.passwordMax}자로 입력해 주세요."
+        !lengthSatisfied -> "비밀번호는 ${policy.passwordMin}~${policy.passwordMax}자로 입력해 주세요."
         !combinationSatisfied -> "영문과 숫자를 함께 입력해 주세요."
         else -> null
     }
@@ -34,21 +43,35 @@ data class SignUpCredentialsUiState(
         !passwordsMatch -> "비밀번호가 일치하지 않습니다."
         else -> null
     }
-    val nicknameError: String? get() = serverNicknameError ?: when {
-        !nicknameTouched -> null
-        nickname.isBlank() -> "닉네임을 입력해 주세요."
+    val nicknameValidationError: String? get() = serverNicknameError ?: when {
+        normalizedNickname.isEmpty() -> "닉네임을 입력해 주세요."
+        nicknameLength < policy.nicknameMin -> "닉네임은 ${policy.nicknameMin}자 이상 입력해 주세요."
         nicknameLength > policy.nicknameMax -> "글자 제한수를 초과하였습니다."
+        isLocalSignUp && normalizedNickname.any { it <= '\u001f' || it == '\u007f' } -> "닉네임에 제어문자를 사용할 수 없습니다."
         else -> null
     }
-    val canSubmit get() = (savingSession || (lengthSatisfied && combinationSatisfied && passwordsMatch && nickname.isNotBlank() && nicknameLength <= policy.nicknameMax && nicknameError == null)) && !submitting && !completed
+    val nicknameError get() = if (nicknameTouched) nicknameValidationError else serverNicknameError
+
+    val canSubmit get() = !submitting && !completed && (
+        savingSession || (emailValidationError == null && lengthSatisfied && combinationSatisfied &&
+            passwordsMatch && nicknameValidationError == null)
+        )
+
+    override fun toString() = "SignUpCredentialsUiState(submitting=$submitting, completed=$completed, savingSession=$savingSession)"
 }
 
+private fun String.trimForSignup() = trim { it in '\t'..'\r' || it == '\uFEFF' || Character.isSpaceChar(it) }
+
+// Match the backend's validator.js length for surrogate pairs and emoji presentation selectors.
+private fun String.signupLength() = codePointCount(0, length) - presentationSequence.findAll(this).count()
+
+private val presentationSequence = Regex("[^\\uFE0E\\uFE0F][\\uFE0E\\uFE0F]")
+
 sealed interface SignUpOutcome {
-    data object Registered : SignUpOutcome
     data object Unavailable : SignUpOutcome
     data object NicknameTaken : SignUpOutcome
     data object Failed : SignUpOutcome
-    data class Authenticated(val session: com.dundueni.app.data.auth.AuthSession) : SignUpOutcome
+    data class Authenticated(val session: AuthSession) : SignUpOutcome
     data class Rejected(val reason: AuthFailure) : SignUpOutcome
 }
 

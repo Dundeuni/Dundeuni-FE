@@ -34,8 +34,14 @@ class SignUpAuthorization(
 )
 
 /** Draft policy is isolated from the older preview/reset design. */
-enum class AuthInputPolicy(val passwordMax: Int, val nicknameMax: Int, val requiresCombination: Boolean) {
-    // TODO(BE_CONTRACT): confirm 8..64 password policy and Unicode length rules.
+enum class AuthInputPolicy(
+    val passwordMax: Int,
+    val nicknameMax: Int,
+    val requiresCombination: Boolean,
+    val passwordMin: Int = 8,
+    val nicknameMin: Int = 1,
+) {
     DRAFT(64, 50, false),
     PREVIEW_RESET(20, 10, true),
+    LOCAL(128, 30, false, passwordMin = 10, nicknameMin = 2),
 }
