@@ -48,6 +48,9 @@ object AuthDependencies {
         }
     }
 
+    internal suspend fun refreshSession(refreshToken: String): AuthSession? =
+        authRepository?.refresh(refreshToken)?.session
+
     fun emailGateway(): EmailVerificationGateway = http ?: UnconnectedEmailGateway
     fun termsGateway(): TermsGateway = http ?: TermsGateway { TermsOutcome.Unavailable }
 

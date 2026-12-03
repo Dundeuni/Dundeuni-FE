@@ -28,6 +28,13 @@ data class AuthSession(
         minOf(it, serverExpiresAtEpochSeconds ?: it)
     }
 
+    fun canRefresh(nowEpochMillis: Long = System.currentTimeMillis()): Boolean =
+        refreshExpiresAtEpochMillis?.let { it > nowEpochMillis } == true
+
+    fun nextCheckAtEpochMillis(): Long? = expiresAtEpochSeconds()?.let { seconds ->
+        minOf(seconds * 1_000L, refreshExpiresAtEpochMillis ?: Long.MAX_VALUE)
+    }
+
     override fun toString() = "AuthSession(source=$source, accessToken=[REDACTED])"
 
     fun isValid(nowEpochSeconds: Long = System.currentTimeMillis() / 1_000L): Boolean =
@@ -38,6 +45,12 @@ interface AuthSessionStore {
     fun read(): AuthSession?
     fun save(session: AuthSession)
     fun clear()
+
+    fun clearIfAccessToken(accessToken: String): Boolean = synchronized(this) {
+        if (read()?.accessToken != accessToken) return@synchronized false
+        clear()
+        true
+    }
 }
 
 object JwtAccessToken {
