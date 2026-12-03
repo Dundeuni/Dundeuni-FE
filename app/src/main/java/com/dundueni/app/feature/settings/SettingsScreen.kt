@@ -28,6 +28,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.dundueni.app.BuildConfig
@@ -336,19 +337,14 @@ fun SettingsScreen(onNavigationSelected: (HomeDestination) -> Unit) {
         onDismissRequest = { dialog = null }, title = { Text(title) }, text = { Text(message) },
         confirmButton = { TextButton(onClick = { dialog = null }) { Text("확인") } },
     ) }
-    if (familyDialog) AlertDialog(
-        onDismissRequest = { familyDialog = false },
-        title = { Text(if (editingFamily < 0) "보호자 등록" else "보호자 정보") },
-        text = {
-            Column {
-                OutlinedTextField(familyName, { familyName = it }, label = { Text("이름 및 관계") }, singleLine = true,
-                    shape = RoundedCornerShape(12.dp), colors = dundueniOutlinedTextFieldColors())
-                OutlinedTextField(familyPhone, { familyPhone = it }, label = { Text("전화번호") }, singleLine = true,
-                    shape = RoundedCornerShape(12.dp), colors = dundueniOutlinedTextFieldColors())
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = {
+    if (familyDialog) {
+        GuardianContactDialog(
+            name = familyName,
+            phone = familyPhone,
+            onNameChange = { familyName = it },
+            onPhoneChange = { familyPhone = it },
+            onDismissRequest = { familyDialog = false },
+            onConfirm = {
                 if (familyName.isNotBlank() && familyPhone.isNotBlank()) {
                     val updated = family.toMutableList()
                     val row = familyName to familyPhone
@@ -356,15 +352,62 @@ fun SettingsScreen(onNavigationSelected: (HomeDestination) -> Unit) {
                     family = updated
                 }
                 familyDialog = false
-            }) { Text("완료") }
+            },
+            onDelete = if (editingFamily >= 0) {
+                {
+                    val updated = family.filterIndexed { i, _ -> i != editingFamily }
+                    family = updated
+                    familyDialog = false
+                }
+            } else null,
+        )
+    }
+}
+
+@Composable
+internal fun GuardianContactDialog(
+    name: String,
+    phone: String,
+    onNameChange: (String) -> Unit,
+    onPhoneChange: (String) -> Unit,
+    onDismissRequest: () -> Unit,
+    onConfirm: () -> Unit,
+    onDelete: (() -> Unit)? = null,
+) {
+    val easy = LocalEasyMode.current
+    val buttonModifier = if (easy) Modifier.sizeIn(minWidth = 72.dp, minHeight = 52.dp) else Modifier
+    val controlFontSize = if (easy) 16.sp else TextUnit.Unspecified
+    AlertDialog(
+        onDismissRequest = onDismissRequest,
+        title = { Text(if (onDelete == null) "보호자 등록" else "보호자 정보") },
+        text = {
+            val fieldModifier = if (easy) Modifier.fillMaxWidth() else Modifier
+            val fieldStyle = if (easy) {
+                MaterialTheme.typography.bodyLarge.copy(fontSize = 18.sp, lineHeight = 26.sp)
+            } else LocalTextStyle.current
+            Column(verticalArrangement = if (easy) Arrangement.spacedBy(12.dp) else Arrangement.Top) {
+                OutlinedTextField(
+                    name, onNameChange, modifier = fieldModifier, textStyle = fieldStyle,
+                    label = { Text("이름 및 관계", fontSize = controlFontSize) }, singleLine = true,
+                    shape = RoundedCornerShape(12.dp), colors = dundueniOutlinedTextFieldColors(),
+                )
+                OutlinedTextField(
+                    phone, onPhoneChange, modifier = fieldModifier, textStyle = fieldStyle,
+                    label = { Text("전화번호", fontSize = controlFontSize) }, singleLine = true,
+                    shape = RoundedCornerShape(12.dp), colors = dundueniOutlinedTextFieldColors(),
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onConfirm, modifier = buttonModifier) {
+                Text("완료", fontSize = controlFontSize)
+            }
         },
         dismissButton = {
-            if (editingFamily >= 0) TextButton(onClick = {
-                val updated = family.filterIndexed { i, _ -> i != editingFamily }
-                family = updated
-                familyDialog = false
-            }) { Text("삭제", color = Color.Red) }
-            else TextButton(onClick = { familyDialog = false }) { Text("취소") }
+            if (onDelete != null) TextButton(onClick = onDelete) { Text("삭제", color = Color.Red) }
+            else TextButton(onClick = onDismissRequest, modifier = buttonModifier) {
+                Text("취소", fontSize = controlFontSize)
+            }
         },
     )
 }

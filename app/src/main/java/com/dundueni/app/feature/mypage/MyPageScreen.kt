@@ -25,6 +25,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.KeyboardArrowRight
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -58,9 +61,11 @@ import com.dundueni.app.feature.payment.BasicInspectionQuota
 import com.dundueni.app.ui.component.DundueniButton
 import com.dundueni.app.ui.component.DundueniButtonType
 import com.dundueni.app.ui.theme.BrandInk
+import com.dundueni.app.ui.theme.CanvasSubLayer
 import com.dundueni.app.ui.theme.Danger
 import com.dundueni.app.ui.theme.DundueniDefaultShape
 import com.dundueni.app.ui.theme.DundueniPillShape
+import com.dundueni.app.ui.theme.LocalEasyMode
 import com.dundueni.app.ui.theme.PageBackground
 import com.dundueni.app.ui.theme.PrimaryMidnight
 import com.dundueni.app.ui.theme.ProtectiveBlue
@@ -90,6 +95,7 @@ internal fun MyPageScreen(
     onUpgrade: () -> Unit,
     onNavigationSelected: (HomeDestination) -> Unit,
 ) {
+    val easy = LocalEasyMode.current
     Scaffold(
         containerColor = PageBackground,
         topBar = {
@@ -111,26 +117,47 @@ internal fun MyPageScreen(
         Column(
             Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp).padding(bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
+            verticalArrangement = Arrangement.spacedBy(if (easy) 20.dp else 16.dp),
         ) {
-            ProfileCard(signedIn, nickname, email, onLogin)
-            MonthlyInspectionsCard("${firstDate.format(DateFormat)} ~ ${today.format(DateFormat)}", inspections, familyCount)
-            PlanCard(quotaUsage, onUpgrade)
-            SupportCard()
+            ProfileCard(signedIn, nickname, email, onLogin, easy)
+            MonthlyInspectionsCard(
+                "${firstDate.format(DateFormat)} ~ ${today.format(DateFormat)}", inspections, familyCount, easy,
+            )
+            PlanCard(quotaUsage, onUpgrade, easy)
+            SupportCard(easy)
             if (signedIn) {
-                MyPageAccountActions(
-                    onLogoutConfirmed = onLogoutConfirmed,
-                    onWithdrawalConfirmed = onWithdrawalConfirmed,
-                    modifier = Modifier.align(Alignment.CenterHorizontally),
-                )
+                Column(
+                    modifier = if (easy) {
+                        Modifier.fillMaxWidth().background(Color.White, MaterialTheme.shapes.large).padding(20.dp)
+                    } else {
+                        Modifier.align(Alignment.CenterHorizontally)
+                    },
+                    verticalArrangement = if (easy) Arrangement.spacedBy(8.dp) else Arrangement.Top,
+                ) {
+                    if (easy) {
+                        Text("계정 관리", color = BrandInk, style = MaterialTheme.typography.titleLarge)
+                    }
+                    MyPageAccountActions(
+                        onLogoutConfirmed = onLogoutConfirmed,
+                        onWithdrawalConfirmed = onWithdrawalConfirmed,
+                        modifier = Modifier.align(Alignment.CenterHorizontally),
+                    )
+                }
             }
         }
     }
 }
 
 @Composable
-private fun ProfileCard(signedIn: Boolean, nickname: String?, email: String?, onLogin: () -> Unit) {
-    MyPageCard {
+private fun ProfileCard(
+    signedIn: Boolean,
+    nickname: String?,
+    email: String?,
+    onLogin: () -> Unit,
+    easy: Boolean,
+) {
+    val typography = MaterialTheme.typography
+    MyPageCard(easy) {
         Row(
             horizontalArrangement = Arrangement.spacedBy(14.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -138,11 +165,11 @@ private fun ProfileCard(signedIn: Boolean, nickname: String?, email: String?, on
             Box(Modifier.size(56.dp).background(SoftBlue, CircleShape), contentAlignment = Alignment.Center) {
                 ResultGlyph(ResultIcon.SHIELD, ProtectiveBlue, 28.dp)
             }
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(if (easy) 6.dp else 4.dp)) {
                 Text(
                     if (signedIn) nickname ?: email ?: "내 계정" else "로그인이 필요해요",
                     color = BrandInk,
-                    style = MaterialTheme.typography.titleMedium,
+                    style = if (easy) typography.titleLarge else typography.titleMedium,
                 )
                 val description = when {
                     !signedIn -> "로그인하면 프로필을 확인할 수 있어요."
@@ -150,88 +177,161 @@ private fun ProfileCard(signedIn: Boolean, nickname: String?, email: String?, on
                     email == null -> "저장된 프로필 정보가 없어요."
                     else -> null
                 }
-                description?.let { Text(it, color = SecondaryInk, style = MaterialTheme.typography.bodySmall) }
+                description?.let {
+                    Text(it, color = SecondaryInk, style = if (easy) typography.bodyLarge else typography.bodySmall)
+                }
                 if (signedIn) {
                     Text(
                         "Basic",
                         Modifier.background(SoftBlue, DundueniPillShape).padding(horizontal = 8.dp, vertical = 2.dp),
                         color = ProtectiveBlue,
-                        style = MaterialTheme.typography.labelSmall,
+                        style = if (easy) typography.labelLarge else typography.labelSmall,
                     )
                 }
             }
         }
         if (!signedIn) {
-            DundueniButton("로그인", onLogin, Modifier.fillMaxWidth(), DundueniButtonType.SECONDARY)
+            if (easy) {
+                Button(
+                    onClick = onLogin,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp),
+                    shape = DundueniPillShape,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.secondary,
+                        contentColor = MaterialTheme.colorScheme.onSecondary,
+                    ),
+                ) {
+                    Text("로그인", style = typography.titleMedium)
+                }
+            } else {
+                DundueniButton("로그인", onLogin, Modifier.fillMaxWidth(), DundueniButtonType.SECONDARY)
+            }
         }
     }
 }
 
 @Composable
-private fun MonthlyInspectionsCard(period: String, inspections: Int?, familyCount: Int?) {
-    MyPageCard {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(
-                "이번 달 든든이 검사 현황", Modifier.weight(1f), color = BrandInk,
-                style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold,
-            )
-            Text(period, color = SecondaryInk, style = MaterialTheme.typography.labelSmall)
+private fun MonthlyInspectionsCard(period: String, inspections: Int?, familyCount: Int?, easy: Boolean) {
+    val typography = MaterialTheme.typography
+    val title: @Composable (Modifier) -> Unit = { modifier ->
+        Text(
+            "이번 달 든든이 검사 현황", modifier, color = BrandInk,
+            style = if (easy) typography.titleLarge else typography.labelLarge, fontWeight = FontWeight.Bold,
+        )
+    }
+    val stats: @Composable (Modifier) -> Unit = { tile ->
+        StatTile("검사 횟수", inspections?.let { "${it}회" } ?: "—", tile, easy)
+        StatTile("사기 차단/예방", "—", tile, easy)
+        StatTile("가족 연결", familyCount?.let { "${it}명" } ?: "—", tile, easy)
+    }
+    MyPageCard(easy) {
+        if (easy) {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                title(Modifier)
+                Text(period, color = SecondaryInk, style = typography.bodyMedium)
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                stats(Modifier.fillMaxWidth())
+            }
+        } else {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                title(Modifier.weight(1f))
+                Text(period, color = SecondaryInk, style = typography.labelSmall)
+            }
+            Row(
+                Modifier.fillMaxWidth().height(IntrinsicSize.Min),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                stats(Modifier.weight(1f).fillMaxHeight())
+            }
         }
+        Text(
+            "검사는 저장 기록, 가족은 기기 등록 기준",
+            color = SecondaryInk,
+            style = if (easy) typography.bodyMedium else typography.labelSmall,
+        )
+    }
+}
+
+@Composable
+private fun StatTile(label: String, value: String, modifier: Modifier, easy: Boolean) {
+    val typography = MaterialTheme.typography
+    val tile = modifier.background(SoftBlue, DundueniDefaultShape)
+    if (easy) {
         Row(
-            Modifier.fillMaxWidth().height(IntrinsicSize.Min),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            val tile = Modifier.weight(1f).fillMaxHeight()
-            StatTile("검사 횟수", inspections?.let { "${it}회" } ?: "—", tile)
-            StatTile("사기 차단/예방", "—", tile)
-            StatTile("가족 연결", familyCount?.let { "${it}명" } ?: "—", tile)
-        }
-        Text("검사는 저장 기록, 가족은 기기 등록 기준", color = SecondaryInk, style = MaterialTheme.typography.labelSmall)
-    }
-}
-
-@Composable
-private fun StatTile(label: String, value: String, modifier: Modifier) {
-    Column(
-        modifier.background(SoftBlue, DundueniDefaultShape).padding(horizontal = 6.dp, vertical = 14.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically),
-    ) {
-        Text(label, color = SecondaryInk, textAlign = TextAlign.Center, style = MaterialTheme.typography.labelSmall)
-        Text(value, color = BrandInk, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-    }
-}
-
-@Composable
-private fun PlanCard(usage: BasicInspectionQuota.Usage?, onUpgrade: () -> Unit) {
-    MyPageCard {
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            tile.padding(horizontal = 14.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Column(Modifier.weight(1f)) {
-                Text("현재 이용 중인 요금제", color = SecondaryInk, style = MaterialTheme.typography.labelSmall)
-                Text(BASIC_PLAN, color = BrandInk, style = MaterialTheme.typography.titleMedium)
-            }
-            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                val used = usage?.usedInPeriod?.let { "${it}회" } ?: "—"
-                val remaining = usage?.let { "${it.remaining}/${BasicInspectionQuota.LIMIT}회" } ?: "—"
-                Text("이번 달 AI 검사 $used", color = SecondaryInk, style = MaterialTheme.typography.labelSmall)
-                Text("남은 검사 $remaining", color = ProtectiveBlue, style = MaterialTheme.typography.labelLarge)
+            Text(label, Modifier.weight(1f), color = BrandInk, style = typography.bodyLarge)
+            Text(value, color = BrandInk, style = typography.titleLarge, fontWeight = FontWeight.Bold)
+        }
+    } else {
+        Column(
+            tile.padding(horizontal = 6.dp, vertical = 14.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically),
+        ) {
+            Text(label, color = SecondaryInk, textAlign = TextAlign.Center, style = typography.labelSmall)
+            Text(value, color = BrandInk, style = typography.titleMedium, fontWeight = FontWeight.Bold)
+        }
+    }
+}
+
+@Composable
+private fun PlanCard(usage: BasicInspectionQuota.Usage?, onUpgrade: () -> Unit, easy: Boolean) {
+    val typography = MaterialTheme.typography
+    val plan: @Composable (Modifier) -> Unit = { modifier ->
+        Column(modifier) {
+            Text("현재 이용 중인 요금제", color = SecondaryInk, style = if (easy) typography.bodyMedium else typography.labelSmall)
+            Text(BASIC_PLAN, color = BrandInk, style = if (easy) typography.titleLarge else typography.titleMedium)
+        }
+    }
+    val quota: @Composable (Modifier, Alignment.Horizontal) -> Unit = { modifier, alignment ->
+        Column(
+            modifier = modifier,
+            horizontalAlignment = alignment,
+            verticalArrangement = Arrangement.spacedBy(if (easy) 4.dp else 2.dp),
+        ) {
+            val used = usage?.usedInPeriod?.let { "${it}회" } ?: "—"
+            val remaining = usage?.let { "${it.remaining}/${BasicInspectionQuota.LIMIT}회" } ?: "—"
+            Text("이번 달 AI 검사 $used", color = SecondaryInk, style = if (easy) typography.bodyMedium else typography.labelSmall)
+            Text("남은 검사 $remaining", color = ProtectiveBlue, style = if (easy) typography.titleMedium else typography.labelLarge)
+        }
+    }
+    MyPageCard(easy) {
+        if (easy) {
+            plan(Modifier)
+            quota(
+                Modifier.fillMaxWidth().background(SoftBlue, DundueniDefaultShape).padding(horizontal = 14.dp, vertical = 10.dp),
+                Alignment.Start,
+            )
+        } else {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                plan(Modifier.weight(1f))
+                quota(Modifier, Alignment.End)
             }
         }
         Row(
             Modifier.fillMaxWidth().clip(DundueniDefaultShape)
                 .background(Brush.horizontalGradient(listOf(PrimaryMidnight, Color(0xFF0050CC))))
-                .clickable(role = Role.Button, onClick = onUpgrade).padding(16.dp),
+                .clickable(role = Role.Button, onClick = onUpgrade)
+                .then(if (easy) Modifier.heightIn(min = 76.dp) else Modifier)
+                .padding(16.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Column(Modifier.weight(1f)) {
-                Text("업그레이드", color = Color.White, style = MaterialTheme.typography.labelLarge)
-                Text("든든이 요금제 보기", color = SoftBlue, style = MaterialTheme.typography.bodySmall)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(if (easy) 4.dp else 0.dp)) {
+                Text("업그레이드", color = Color.White, style = if (easy) typography.titleMedium else typography.labelLarge)
+                Text("든든이 요금제 보기", color = SoftBlue, style = if (easy) typography.bodyMedium else typography.bodySmall)
             }
-            Box(Modifier.size(36.dp).background(Color.White, CircleShape), contentAlignment = Alignment.Center) {
+            Box(
+                Modifier.size(if (easy) 40.dp else 36.dp).background(Color.White, CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
                 Icon(Icons.Filled.KeyboardArrowRight, contentDescription = null, tint = BrandInk)
             }
         }
@@ -239,20 +339,24 @@ private fun PlanCard(usage: BasicInspectionQuota.Usage?, onUpgrade: () -> Unit) 
 }
 
 @Composable
-private fun SupportCard() {
-    MyPageCard(contentPadding = PaddingValues(top = 16.dp)) {
+private fun SupportCard(easy: Boolean) {
+    MyPageCard(easy, contentPadding = PaddingValues(top = if (easy) 20.dp else 16.dp)) {
         Text(
             "안내 및 지원",
             modifier = Modifier.padding(horizontal = 20.dp),
-            color = SecondaryInk,
-            style = MaterialTheme.typography.labelMedium,
+            color = if (easy) BrandInk else SecondaryInk,
+            style = if (easy) MaterialTheme.typography.titleLarge else MaterialTheme.typography.labelMedium,
             fontWeight = FontWeight.SemiBold,
         )
         Column {
-            SupportRow("공지사항 & 신종 사기 수법 알림", SupportIcon.NOTICE, showNewBadge = true)
-            SupportRow("고객센터 및 오탐지 제보", SupportIcon.HEADSET)
-            SupportRow("서비스 이용약관 및 개인정보 처리방침", SupportIcon.PRIVACY)
-            SupportRow("앱 버전", SupportIcon.INFO, versionLabel = "v${BuildConfig.VERSION_NAME} 최신 버전")
+            val divider = Modifier.padding(horizontal = 20.dp)
+            SupportRow("공지사항 & 신종 사기 수법 알림", SupportIcon.NOTICE, easy, showNewBadge = true)
+            if (easy) HorizontalDivider(divider, color = CanvasSubLayer)
+            SupportRow("고객센터 및 오탐지 제보", SupportIcon.HEADSET, easy)
+            if (easy) HorizontalDivider(divider, color = CanvasSubLayer)
+            SupportRow("서비스 이용약관 및 개인정보 처리방침", SupportIcon.PRIVACY, easy)
+            if (easy) HorizontalDivider(divider, color = CanvasSubLayer)
+            SupportRow("앱 버전", SupportIcon.INFO, easy, versionLabel = "v${BuildConfig.VERSION_NAME} 최신 버전")
         }
     }
 }
@@ -261,31 +365,40 @@ private fun SupportCard() {
 private fun SupportRow(
     label: String,
     icon: SupportIcon,
+    easy: Boolean,
     showNewBadge: Boolean = false,
     versionLabel: String? = null,
 ) {
+    val typography = MaterialTheme.typography
     Row(
         modifier = Modifier.fillMaxWidth()
             .clickable(role = Role.Button, onClick = {})
-            .heightIn(min = 48.dp)
-            .padding(horizontal = 20.dp, vertical = 6.dp),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+            .heightIn(min = if (easy) 64.dp else 48.dp)
+            .padding(horizontal = 20.dp, vertical = if (easy) 10.dp else 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(if (easy) 12.dp else 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        SupportGlyph(icon)
-        Text(
-            label,
-            modifier = Modifier.weight(1f),
-            color = BrandInk,
-            style = MaterialTheme.typography.bodyMedium,
-        )
+        SupportGlyph(icon, easy)
+        if (easy && versionLabel != null) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(label, color = BrandInk, style = typography.bodyLarge)
+                Text(versionLabel, color = ProtectiveBlue, style = typography.bodyMedium)
+            }
+        } else {
+            Text(
+                label,
+                modifier = Modifier.weight(1f),
+                color = BrandInk,
+                style = if (easy) typography.bodyLarge else typography.bodyMedium,
+            )
+        }
         if (showNewBadge) {
             Text(
                 "NEW",
                 modifier = Modifier.background(SoftDanger, MaterialTheme.shapes.extraSmall)
                     .padding(horizontal = 6.dp, vertical = 2.dp),
                 color = Danger,
-                style = MaterialTheme.typography.labelSmall,
+                style = if (easy) typography.labelMedium else typography.labelSmall,
                 fontWeight = FontWeight.Bold,
             )
         }
@@ -293,11 +406,11 @@ private fun SupportRow(
             Icon(
                 Icons.AutoMirrored.Filled.KeyboardArrowRight,
                 contentDescription = null,
-                modifier = Modifier.size(18.dp),
+                modifier = Modifier.size(if (easy) 22.dp else 18.dp),
                 tint = SecondaryInk,
             )
-        } else {
-            Text(versionLabel, color = ProtectiveBlue, style = MaterialTheme.typography.labelMedium)
+        } else if (!easy) {
+            Text(versionLabel, color = ProtectiveBlue, style = typography.labelMedium)
         }
     }
 }
@@ -305,8 +418,8 @@ private fun SupportRow(
 private enum class SupportIcon { NOTICE, HEADSET, PRIVACY, INFO }
 
 @Composable
-private fun SupportGlyph(icon: SupportIcon) {
-    Canvas(Modifier.size(18.dp)) {
+private fun SupportGlyph(icon: SupportIcon, easy: Boolean) {
+    Canvas(Modifier.size(if (easy) 22.dp else 18.dp)) {
         scale(size.width / 24f, size.height / 24f, pivot = Offset.Zero) {
             val stroke = Stroke(width = 2f, cap = StrokeCap.Round, join = StrokeJoin.Round)
             fun line(x1: Float, y1: Float, x2: Float, y2: Float) {
@@ -373,8 +486,9 @@ private fun SupportGlyph(icon: SupportIcon) {
 
 @Composable
 private fun MyPageCard(
+    easy: Boolean,
     color: Color = Color.White,
-    contentPadding: PaddingValues = PaddingValues(16.dp),
+    contentPadding: PaddingValues = PaddingValues(if (easy) 20.dp else 16.dp),
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Surface(
@@ -385,7 +499,7 @@ private fun MyPageCard(
     ) {
         Column(
             Modifier.fillMaxWidth().padding(contentPadding),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(if (easy) 16.dp else 12.dp),
             content = content,
         )
     }

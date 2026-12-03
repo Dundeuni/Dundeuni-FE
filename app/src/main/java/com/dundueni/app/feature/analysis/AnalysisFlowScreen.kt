@@ -16,12 +16,15 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -62,8 +65,10 @@ import com.dundueni.app.ui.component.DundueniButtonType
 import com.dundueni.app.ui.theme.BrandInk
 import com.dundueni.app.ui.theme.CanvasSubLayer
 import com.dundueni.app.ui.theme.Caution
+import com.dundueni.app.ui.theme.DisabledSurface
 import com.dundueni.app.ui.theme.DundueniDimens
 import com.dundueni.app.ui.theme.DundueniPillShape
+import com.dundueni.app.ui.theme.LocalEasyMode
 import com.dundueni.app.ui.theme.PageBackground
 import com.dundueni.app.ui.theme.ProtectiveBlue
 import com.dundueni.app.ui.theme.SecondaryInk
@@ -235,6 +240,10 @@ private fun AnalysisSelectionScreen(
     fromScreen: Boolean,
     initialSelectionElementId: String?,
 ) {
+    val easy = LocalEasyMode.current
+    val typography = MaterialTheme.typography
+    val sectionTitleStyle = if (easy) typography.titleLarge else typography.titleMedium
+    val guidanceStyle = if (easy) typography.bodyLarge else typography.bodyMedium
     val upload = state.upload
     val image = checkNotNull(upload.image)
     val originalElementId = checkNotNull(upload.original?.elementId)
@@ -259,12 +268,15 @@ private fun AnalysisSelectionScreen(
                     Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    IconButton(onClick = onClose) {
+                    IconButton(
+                        onClick = onClose,
+                        modifier = if (easy) Modifier.size(56.dp) else Modifier,
+                    ) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "뒤로가기", tint = BrandInk)
                     }
                     Text(
                         if (fromScreen) "AI 화면 검사" else "이미지 검사",
-                        style = MaterialTheme.typography.titleLarge,
+                        style = if (easy) typography.headlineSmall else typography.titleLarge,
                         color = BrandInk,
                     )
                 }
@@ -274,22 +286,45 @@ private fun AnalysisSelectionScreen(
             Surface(color = SurfaceLight, border = BorderStroke(1.dp, CanvasSubLayer)) {
                 Column(
                     Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 20.dp, vertical = 12.dp),
+                    verticalArrangement = if (easy) Arrangement.spacedBy(10.dp) else Arrangement.Top,
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    DundueniButton(
-                        text = if (selectingPart) "선택한 부분 검사하기" else "전체 이미지 검사하기",
-                        onClick = {
-                            selectedElementId?.let { onChoosePhoto(it, ScreenResultType.IMAGE.takeIf { fromScreen }) }
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                        enabled = selectedElementId != null,
-                    )
+                    val inspectImageLabel = if (selectingPart) "선택한 부분 검사하기" else "전체 이미지 검사하기"
+                    val inspectImage: () -> Unit = {
+                        selectedElementId?.let { onChoosePhoto(it, ScreenResultType.IMAGE.takeIf { fromScreen }) }
+                    }
+                    if (easy) {
+                        Button(
+                            onClick = inspectImage,
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp),
+                            enabled = selectedElementId != null,
+                            shape = DundueniPillShape,
+                            colors = ButtonDefaults.buttonColors(disabledContainerColor = DisabledSurface),
+                        ) {
+                            Text(inspectImageLabel, style = typography.titleMedium, textAlign = TextAlign.Center)
+                        }
+                    } else {
+                        DundueniButton(
+                            text = inspectImageLabel,
+                            onClick = inspectImage,
+                            modifier = Modifier.fillMaxWidth(),
+                            enabled = selectedElementId != null,
+                        )
+                    }
                     if (fromScreen && !selectingPart) {
                         TextButton(
                             onClick = { onChoosePhoto(originalElementId, ScreenResultType.TEXT) },
-                            modifier = Modifier.heightIn(min = DundueniDimens.MinTouchSize),
+                            modifier = if (easy) {
+                                Modifier.fillMaxWidth().heightIn(min = 56.dp).background(SoftBlue, DundueniPillShape)
+                            } else {
+                                Modifier.heightIn(min = DundueniDimens.MinTouchSize)
+                            },
                         ) {
-                            Text("화면 내 텍스트 검사하기", style = MaterialTheme.typography.bodyMedium)
+                            Text(
+                                "화면 내 텍스트 검사하기",
+                                style = if (easy) typography.titleMedium else typography.bodyMedium,
+                                textAlign = if (easy) TextAlign.Center else TextAlign.Unspecified,
+                            )
                         }
                     }
                 }
@@ -299,14 +334,21 @@ private fun AnalysisSelectionScreen(
         Column(
             Modifier.fillMaxSize().padding(contentPadding).verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp, vertical = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
+            verticalArrangement = Arrangement.spacedBy(if (easy) 20.dp else 16.dp),
         ) {
             Surface(color = SoftBlue, shape = MaterialTheme.shapes.large) {
-                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("검사할 대상을 골라 주세요", style = MaterialTheme.typography.titleMedium, color = BrandInk)
+                Column(
+                    Modifier.fillMaxWidth().padding(if (easy) 20.dp else 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(if (easy) 8.dp else 4.dp),
+                ) {
+                    Text(
+                        "검사할 대상을 골라 주세요",
+                        style = if (easy) typography.headlineSmall else typography.titleMedium,
+                        color = BrandInk,
+                    )
                     Text(
                         "이미지 전체를 검사하거나, 표시된 사진 영역을 하나 선택할 수 있어요.",
-                        style = MaterialTheme.typography.bodyLarge,
+                        style = if (easy) typography.titleMedium else typography.bodyLarge,
                         color = SecondaryInk,
                     )
                     if (isDemo) Text("Mock 검사 — 실제 이미지 분석 결과가 아닙니다.")
@@ -314,12 +356,16 @@ private fun AnalysisSelectionScreen(
             }
 
             Row(
-                Modifier.fillMaxWidth().selectableGroup().background(CanvasSubLayer, DundueniPillShape).padding(4.dp),
+                Modifier.fillMaxWidth().selectableGroup().then(
+                    if (easy) Modifier else Modifier.background(CanvasSubLayer, DundueniPillShape).padding(4.dp),
+                ),
+                horizontalArrangement = if (easy) Arrangement.spacedBy(12.dp) else Arrangement.Start,
             ) {
                 SelectionMode(
                     title = "이미지 부분 검사",
                     selected = selectingPart,
                     enabled = candidates.isNotEmpty(),
+                    easy = easy,
                     modifier = Modifier.weight(1f),
                     onClick = { selectingPart = true },
                 )
@@ -327,6 +373,7 @@ private fun AnalysisSelectionScreen(
                     title = "전체 이미지 검사",
                     selected = !selectingPart,
                     enabled = true,
+                    easy = easy,
                     modifier = Modifier.weight(1f),
                     onClick = { selectingPart = false },
                 )
@@ -334,7 +381,7 @@ private fun AnalysisSelectionScreen(
 
             Surface(color = SurfaceLight, shape = MaterialTheme.shapes.large) {
                 Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text("이미지 미리보기", style = MaterialTheme.typography.titleMedium, color = BrandInk)
+                    Text("이미지 미리보기", style = sectionTitleStyle, color = BrandInk)
                     val previewShape = MaterialTheme.shapes.medium
                     Box(
                         Modifier.fillMaxWidth()
@@ -380,7 +427,7 @@ private fun AnalysisSelectionScreen(
                     if (selectingPart) {
                         Text(
                             "이미지의 테두리 안이나 아래 목록에서 사진 영역을 눌러 주세요.",
-                            style = MaterialTheme.typography.bodyMedium,
+                            style = guidanceStyle,
                             color = SecondaryInk,
                         )
                     }
@@ -389,15 +436,18 @@ private fun AnalysisSelectionScreen(
 
             Surface(color = SurfaceLight, shape = MaterialTheme.shapes.large) {
                 Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text("검사 영역", style = MaterialTheme.typography.titleMedium, color = BrandInk)
+                    Text("검사 영역", style = sectionTitleStyle, color = BrandInk)
                     if (candidates.isEmpty()) {
                         Text(
                             "선택할 사진 영역을 찾지 못했어요. 전체 이미지는 검사할 수 있어요.",
-                            style = MaterialTheme.typography.bodyMedium,
+                            style = guidanceStyle,
                             color = SecondaryInk,
                         )
                     } else {
-                        Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Column(
+                            Modifier.selectableGroup(),
+                            verticalArrangement = Arrangement.spacedBy(if (easy) 12.dp else 8.dp),
+                        ) {
                             candidates.forEachIndexed { index, candidate ->
                                 val elementId = checkNotNull(candidate.elementId)
                                 val selected = selectingPart && selectedRegionId == elementId
@@ -405,17 +455,25 @@ private fun AnalysisSelectionScreen(
                                     modifier = Modifier.fillMaxWidth(),
                                     shape = MaterialTheme.shapes.medium,
                                     color = if (selected) SoftBlue else PageBackground,
-                                    border = BorderStroke(1.dp, if (selected) ProtectiveBlue else CanvasSubLayer),
+                                    border = BorderStroke(
+                                        if (easy && selected) 2.dp else 1.dp,
+                                        if (selected) ProtectiveBlue else CanvasSubLayer,
+                                    ),
                                 ) {
                                     Row(
                                         Modifier.fillMaxWidth()
                                             .selectable(selected, role = Role.RadioButton, onClick = { selectRegion(elementId) })
-                                            .heightIn(min = 56.dp).padding(horizontal = 12.dp, vertical = 8.dp),
+                                            .heightIn(min = if (easy) 68.dp else 56.dp)
+                                            .padding(horizontal = if (easy) 16.dp else 12.dp, vertical = 8.dp),
                                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                                         verticalAlignment = Alignment.CenterVertically,
                                     ) {
                                         RadioButton(selected = selected, onClick = null)
-                                        Text("사진 영역 ${index + 1}", style = MaterialTheme.typography.bodyLarge, color = BrandInk)
+                                        Text(
+                                            "사진 영역 ${index + 1}",
+                                            style = if (easy) typography.titleMedium else typography.bodyLarge,
+                                            color = BrandInk,
+                                        )
                                     }
                                 }
                             }
@@ -428,8 +486,12 @@ private fun AnalysisSelectionScreen(
                         border = BorderStroke(1.dp, CanvasSubLayer),
                     ) {
                         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text("텍스트 부분 검사", style = MaterialTheme.typography.bodyLarge, color = SecondaryInk)
-                            Text("이 화면에서는 문자 영역을 선택할 수 없어요.", style = MaterialTheme.typography.bodyMedium, color = SecondaryInk)
+                            Text(
+                                "텍스트 부분 검사",
+                                style = if (easy) typography.titleMedium else typography.bodyLarge,
+                                color = SecondaryInk,
+                            )
+                            Text("이 화면에서는 문자 영역을 선택할 수 없어요.", style = guidanceStyle, color = SecondaryInk)
                         }
                     }
                 }
@@ -437,7 +499,7 @@ private fun AnalysisSelectionScreen(
 
             Text(
                 "업로드는 10분 후 만료됩니다. 만료되면 이미지를 다시 업로드해 주세요.",
-                style = MaterialTheme.typography.bodyMedium,
+                style = guidanceStyle,
                 color = SecondaryInk,
             )
         }
@@ -449,20 +511,37 @@ private fun SelectionMode(
     title: String,
     selected: Boolean,
     enabled: Boolean,
+    easy: Boolean,
     modifier: Modifier,
     onClick: () -> Unit,
 ) {
+    val shape = if (easy) MaterialTheme.shapes.large else DundueniPillShape
+    val background = when {
+        easy && selected -> SoftBlue
+        easy && enabled -> SurfaceLight
+        easy -> PageBackground
+        selected -> SurfaceLight
+        else -> Color.Transparent
+    }
+    val outline = if (easy) {
+        Modifier.border(
+            if (selected) 2.dp else 1.dp,
+            if (selected) ProtectiveBlue else CanvasSubLayer,
+            shape,
+        )
+    } else Modifier
     Box(
-        modifier.clip(DundueniPillShape)
-            .background(if (selected) SurfaceLight else Color.Transparent)
+        modifier.clip(shape)
+            .background(background)
+            .then(outline)
             .selectable(selected, enabled = enabled, role = Role.RadioButton, onClick = onClick)
-            .heightIn(min = DundueniDimens.MinTouchSize)
-            .padding(horizontal = 8.dp, vertical = 6.dp),
+            .heightIn(min = if (easy) 64.dp else DundueniDimens.MinTouchSize)
+            .padding(horizontal = 8.dp, vertical = if (easy) 12.dp else 6.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(
             title,
-            style = MaterialTheme.typography.titleSmall,
+            style = if (easy) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleSmall,
             color = when {
                 selected -> ProtectiveBlue
                 enabled -> BrandInk

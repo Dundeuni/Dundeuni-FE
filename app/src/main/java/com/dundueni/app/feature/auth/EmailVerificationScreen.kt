@@ -25,12 +25,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -59,17 +59,22 @@ fun EmailVerificationScreen(
             modifier = Modifier.fillMaxSize().background(TermsColors.Background).safeDrawingPadding().imePadding(),
             containerColor = TermsColors.Background,
             topBar = { TermsHeader(onBack, if (passwordReset) "로그인으로 돌아가기" else "약관 동의로 돌아가기",
-                compact = keyboardVisible, title = if (passwordReset) "비밀번호 재설정" else "회원가입") },
+                compact = keyboardVisible, title = if (passwordReset) "비밀번호 재설정" else "회원가입", easy = true) },
             bottomBar = {
                 Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                     Column(Modifier.widthIn(max = 480.dp).fillMaxWidth().padding(horizontal = 20.dp)
                         .padding(top = if (keyboardVisible) 8.dp else 16.dp, bottom = if (keyboardVisible) 8.dp else 40.dp)) {
                         Row(Modifier.fillMaxWidth().heightIn(min = if (keyboardVisible) 48.dp else 56.dp).clip(CircleShape)
                             .background(if (state.canContinue && !state.busy) TermsColors.Blue else TermsColors.Disabled)
-                            .clickable(enabled = state.canContinue && !state.busy, role = Role.Button, onClick = check),
+                            .clickable(enabled = state.canContinue && !state.busy, role = Role.Button, onClick = check)
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
                             horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically) {
-                            Text(if (state.busy) "처리 중" else "다음 단계로", fontSize = 16.sp,
-                                color = if (state.canContinue && !state.busy) Color.White else TermsColors.Muted)
+                            Text(
+                                if (state.busy) "처리 중" else "다음 단계로",
+                                fontSize = 18.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (state.canContinue && !state.busy) Color.White else TermsColors.Muted,
+                            )
                             Image(painterResource(R.drawable.auth_terms_next), null, Modifier.size(14.dp),
                                 colorFilter = ColorFilter.tint(if (state.canContinue && !state.busy) Color.White else TermsColors.Muted))
                         }
@@ -83,12 +88,13 @@ fun EmailVerificationScreen(
         ) { padding ->
             Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.TopCenter) {
                 Column(Modifier.widthIn(max = 480.dp).fillMaxWidth().verticalScroll(rememberScrollState())
-                    .padding(horizontal = 20.dp).padding(top = if (passwordReset) 40.dp else 48.dp, bottom = 24.dp)) {
+                    .padding(horizontal = 20.dp)
+                    .padding(top = 24.dp, bottom = 24.dp)) {
                     if (!passwordReset) {
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                             Text("2단계", Modifier.background(TermsColors.Link, CircleShape).padding(horizontal = 10.dp, vertical = 2.dp),
-                                color = Color.White, fontSize = 12.sp, lineHeight = 16.sp)
-                            Text("본인 인증", Modifier.padding(start = 6.dp), fontSize = 12.sp, color = TermsColors.Body)
+                                color = Color.White, fontSize = 14.sp, lineHeight = 20.sp)
+                            Text("본인 인증", Modifier.padding(start = 6.dp), fontSize = 14.sp, color = TermsColors.Body)
                             Spacer(Modifier.weight(1f))
                             Row(Modifier.semantics { contentDescription = "회원가입 3단계 중 2단계" }, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Box(Modifier.size(6.dp).background(TermsColors.Disabled, CircleShape))
@@ -103,62 +109,77 @@ fun EmailVerificationScreen(
                         }
                         Spacer(Modifier.height(16.dp))
                     }
-                    Text(if (passwordReset) "가입한 이메일로\n본인 인증을 진행해 주세요" else "가입할 이메일로\n본인 인증을 진행해 주세요", fontSize = 24.sp, lineHeight = 33.sp, color = TermsColors.Ink)
+                    Text(
+                        if (passwordReset) "가입한 이메일로\n본인 인증을 진행해 주세요" else "가입할 이메일로\n본인 인증을 진행해 주세요",
+                        fontSize = 26.sp, lineHeight = 34.sp,
+                        color = TermsColors.Ink, fontWeight = FontWeight.Bold,
+                    )
                     Spacer(Modifier.height(8.dp))
-                    Text(if (passwordReset) "안전한 계정 보호를 위해\n회원가입 시 사용했던 이메일을 입력해 주세요." else "실시간 탐지 서비스 제공을 위해 필수 단계입니다.", fontSize = 14.sp, lineHeight = 20.sp, color = TermsColors.Body)
-                    Spacer(Modifier.height(50.dp))
-                    Text("이메일 주소", fontSize = 12.sp, color = TermsColors.Ink)
+                    Text(
+                        if (passwordReset) "안전한 계정 보호를 위해\n회원가입 시 사용했던 이메일을 입력해 주세요." else "실시간 탐지 서비스 제공을 위해 필수 단계입니다.",
+                        fontSize = 16.sp, lineHeight = 24.sp, color = TermsColors.Body,
+                    )
+                    Spacer(Modifier.height(24.dp))
+                    Text("이메일 주소", fontSize = 16.sp, color = TermsColors.Ink,
+                        fontWeight = FontWeight.SemiBold)
                     Spacer(Modifier.height(10.dp))
-                    val largeText = LocalDensity.current.fontScale > 1.3f
                     val sendEnabled = !state.active && state.canSendCode
                     val emailField: @Composable (Modifier) -> Unit = { modifier ->
                         VerificationField(state.email, "이메일 입력", "이메일 주소", onEmailChange,
                             modifier, !state.verified && !state.busy, state.emailError,
                             KeyboardType.Email, font, if (state.active) ImeAction.Next else ImeAction.Done,
-                            { focus.clearFocus(); onSendCode() }, fieldFontSize = 12)
+                            { focus.clearFocus(); onSendCode() }, fieldFontSize = 18)
                     }
                     val sendButton: @Composable (Modifier) -> Unit = { modifier ->
                         Box(modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(12.dp))
                             .background(if (sendEnabled) TermsColors.Blue else TermsColors.Disabled)
                             .clickable(enabled = sendEnabled, role = Role.Button) { focus.clearFocus(); onSendCode() }
                             .padding(horizontal = 12.dp, vertical = 8.dp), contentAlignment = Alignment.Center) {
-                            Text("인증번호 받기", fontSize = 12.sp, color = if (sendEnabled) Color.White else TermsColors.Muted)
+                            Text(
+                                "인증번호 받기", fontSize = 16.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (sendEnabled) Color.White else TermsColors.Muted,
+                            )
                         }
                     }
-                    if (largeText) {
-                        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            emailField(Modifier.fillMaxWidth())
-                            sendButton(Modifier.fillMaxWidth())
-                        }
-                    } else {
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                            emailField(Modifier.weight(1f))
-                            sendButton(Modifier.width(122.dp))
-                        }
+                    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        emailField(Modifier.fillMaxWidth())
+                        sendButton(Modifier.fillMaxWidth())
                     }
                     state.emailError?.let { VerificationMessage(it, true) }
                     if (state.resendRemainingSeconds > 0) VerificationMessage("재발송까지 ${state.resendRemainingSeconds}초", false)
                     if (state.verifyRetryRemainingSeconds > 0) VerificationMessage("다시 확인까지 ${state.verifyRetryRemainingSeconds}초", false)
                     Spacer(Modifier.height(24.dp))
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Text("인증번호 6자리", fontSize = 12.sp, color = TermsColors.Ink)
+                        Text("인증번호 6자리", fontSize = 16.sp, color = TermsColors.Ink,
+                            fontWeight = FontWeight.SemiBold)
                         Spacer(Modifier.weight(1f))
                         if (state.hasSentCode && !state.verified) {
                             TermsIcon(R.drawable.auth_timer, 14, 16)
                             Text(state.timerText, Modifier.padding(start = 4.dp).semantics { contentDescription = "인증 남은 시간 ${state.timerText}" },
-                                fontSize = 14.sp, color = if (state.active) TermsColors.Ink else Danger)
+                                fontSize = 16.sp, color = if (state.active) TermsColors.Ink else Danger,
+                                fontWeight = FontWeight.SemiBold)
                         }
                     }
                     Spacer(Modifier.height(10.dp))
                     VerificationField(state.code, "", "인증번호 6자리", onCodeChange, Modifier.fillMaxWidth(),
                         state.active && !state.busy && !state.verified, state.codeError, KeyboardType.NumberPassword,
                         font, ImeAction.Done, check, code = true)
+                    state.codeError?.let { VerificationMessage(it, true) }
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
-                        Box(Modifier.weight(1f)) { state.codeError?.let { VerificationMessage(it, true) } }
+                        Box(Modifier.weight(1f)) { }
                         if ((state.hasSentCode || passwordReset) && !state.verified) {
-                            Row(Modifier.heightIn(min = 48.dp).clickable(enabled = state.hasSentCode && state.canSendCode, role = Role.Button, onClick = onSendCode),
-                                horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Text("새 번호 발송", fontSize = 12.sp, color = if (state.hasSentCode) TermsColors.Ink else TermsColors.Muted)
+                            val resendSurface = Modifier.padding(top = 8.dp)
+                                .clip(RoundedCornerShape(8.dp)).background(TermsColors.LightBlue)
+                            Row(
+                                resendSurface.heightIn(min = 48.dp)
+                                    .clickable(enabled = state.hasSentCode && state.canSendCode, role = Role.Button, onClick = onSendCode)
+                                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text("새 번호 발송", fontSize = 16.sp,
+                                    color = if (state.hasSentCode) TermsColors.Ink else TermsColors.Muted)
                                 TermsIcon(R.drawable.auth_resend, 12, 12)
                             }
                         }
@@ -180,7 +201,7 @@ private fun VerificationField(
     val shape = RoundedCornerShape(12.dp)
     BasicTextField(value, onChange, modifier.heightIn(min = if (code) 56.dp else 52.dp).clip(shape)
         .background(if (errorMessage != null) Color(0xFFFAF0F3) else Color.White)
-        .then(if (errorMessage != null) Modifier.border(1.dp, Danger, shape) else Modifier)
+        .border(1.dp, if (errorMessage != null) Danger else TermsColors.Disabled, shape)
         .semantics { contentDescription = label; errorMessage?.let { error(it) } },
         enabled = enabled, singleLine = true,
         textStyle = TextStyle(fontFamily = font, color = TermsColors.Ink, fontSize = if (code) 22.sp else fieldFontSize.sp, letterSpacing = if (code) 3.sp else 0.sp),
@@ -190,7 +211,8 @@ private fun VerificationField(
         decorationBox = { input ->
             Row(Modifier.fillMaxWidth().padding(start = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.weight(1f)) {
-                    if (value.isEmpty()) Text(placeholder, fontSize = fieldFontSize.sp, color = Color(0xFF999BA2))
+                    if (value.isEmpty()) Text(placeholder, fontSize = fieldFontSize.sp,
+                        color = TermsColors.Muted)
                     input()
                 }
                 Box(Modifier.size(48.dp).clickable(enabled = enabled, role = Role.Button) { onChange("") }
@@ -204,8 +226,12 @@ private fun VerificationField(
 
 @Composable
 private fun VerificationMessage(message: String, error: Boolean) {
-    Row(Modifier.padding(top = 10.dp, end = 6.dp).semantics { liveRegion = LiveRegionMode.Polite }, verticalAlignment = Alignment.CenterVertically) {
-        TermsIcon(if (error) R.drawable.auth_error else R.drawable.auth_terms_badge, 11, 11)
-        Text(message, Modifier.padding(start = 6.dp), fontSize = 12.sp, lineHeight = 18.sp, color = if (error) Danger else TermsColors.Link)
+    val messageModifier = Modifier.fillMaxWidth().padding(top = 10.dp)
+        .background(if (error) Color(0xFFFAF0F3) else TermsColors.LightBlue, RoundedCornerShape(8.dp))
+        .padding(12.dp)
+    Row(messageModifier.semantics { liveRegion = LiveRegionMode.Polite }, verticalAlignment = Alignment.CenterVertically) {
+        TermsIcon(if (error) R.drawable.auth_error else R.drawable.auth_terms_badge, 14, 14)
+        Text(message, Modifier.padding(start = 8.dp), fontSize = 16.sp,
+            lineHeight = 24.sp, color = if (error) Danger else TermsColors.Link)
     }
 }

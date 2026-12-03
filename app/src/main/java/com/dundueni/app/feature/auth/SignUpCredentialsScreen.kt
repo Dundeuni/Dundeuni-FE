@@ -27,6 +27,7 @@ import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.*
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -58,21 +59,25 @@ fun SignUpCredentialsScreen(
     val enabled = !state.submitting && !state.completed
     CompositionLocalProvider(LocalTextStyle provides MaterialTheme.typography.bodyMedium.copy(fontFamily = font, letterSpacing = 0.sp)) {
         Scaffold(Modifier.fillMaxSize().safeDrawingPadding().imePadding(), containerColor = TermsColors.Background,
-            topBar = { TermsHeader(onBack, "이메일 인증으로 돌아가기", compact = keyboardVisible) },
+            topBar = { TermsHeader(onBack, "이메일 인증으로 돌아가기", compact = keyboardVisible, easy = true) },
             bottomBar = {
                 Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp)
                     .padding(top = if (keyboardVisible) 8.dp else 16.dp, bottom = if (keyboardVisible) 8.dp else 40.dp)) {
-                    CredentialsButton(if (state.submitting) "가입 처리 중" else if (state.savingSession) "로그인 정보 저장 재시도" else "회원가입 완료하기", state.canSubmit, submit, compact = keyboardVisible)
+                    CredentialsButton(
+                        if (state.submitting) "가입 처리 중" else if (state.savingSession) "로그인 정보 저장 재시도" else "회원가입 완료하기",
+                        state.canSubmit, submit, compact = keyboardVisible, easy = true,
+                    )
                     if (demo && !keyboardVisible) Text("UI 테스트 · 실제 계정 생성 없음", Modifier.padding(top = 8.dp), color = TermsColors.Muted, fontSize = 11.sp)
                 }
             },
         ) { padding ->
             Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.TopCenter) {
                 Column(Modifier.widthIn(max = 480.dp).fillMaxWidth().verticalScroll(rememberScrollState())
-                    .padding(horizontal = 20.dp).padding(top = 48.dp, bottom = 24.dp)) {
+                    .padding(horizontal = 20.dp).padding(top = 24.dp, bottom = 24.dp)) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Text("3단계", Modifier.background(TermsColors.Link, CircleShape).padding(horizontal = 10.dp, vertical = 2.dp), color = Color.White, fontSize = 12.sp)
-                        Text("닉네임 / 비밀번호 설정", Modifier.padding(start = 6.dp), fontSize = 12.sp, color = TermsColors.Body)
+                        Text("3단계", Modifier.background(TermsColors.Link, CircleShape).padding(horizontal = 10.dp, vertical = 2.dp),
+                            color = Color.White, fontSize = 14.sp)
+                        Text("닉네임 / 비밀번호 설정", Modifier.padding(start = 6.dp), fontSize = 14.sp, color = TermsColors.Body)
                         Spacer(Modifier.weight(1f))
                         Row(Modifier.semantics { contentDescription = "회원가입 3단계 중 3단계" }, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             repeat(2) { Box(Modifier.size(6.dp).background(TermsColors.Disabled, CircleShape)) }
@@ -85,10 +90,15 @@ fun SignUpCredentialsScreen(
                         Text("안전한 일상 지킴이, 든든이", Modifier.padding(start = 6.dp), fontSize = 12.sp, color = TermsColors.Link)
                     }
                     Spacer(Modifier.height(16.dp))
-                    Text("안전한 활동을 위해\n비밀번호와 닉네임을 설정해주세요", color = TermsColors.Ink, fontSize = 24.sp, lineHeight = 33.sp)
+                    Text(
+                        "안전한 활동을 위해\n비밀번호와 닉네임을 설정해주세요", color = TermsColors.Ink,
+                        fontSize = 26.sp, lineHeight = 34.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
                     Spacer(Modifier.height(8.dp))
-                    Text("에브리데이 쉴드가 안전하게 암호화하여 보호합니다.", fontSize = 14.sp, lineHeight = 23.sp, color = TermsColors.Body)
-                    Spacer(Modifier.height(30.dp))
+                    Text("에브리데이 쉴드가 안전하게 암호화하여 보호합니다.",
+                        fontSize = 16.sp, lineHeight = 24.sp, color = TermsColors.Body)
+                    Spacer(Modifier.height(24.dp))
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         RequiredLabel("비밀번호")
                         Spacer(Modifier.weight(1f))
@@ -100,37 +110,43 @@ fun SignUpCredentialsScreen(
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Image(painterResource(R.drawable.auth_reset_strength), null, Modifier.size(10.5.dp, 11.667.dp),
                                 colorFilter = ColorFilter.tint(if (strength == "높음") TermsColors.Link else Color(0xFFCC8B00)))
-                            Text("보안 강도: $strength", Modifier.padding(start = 6.dp), fontSize = 11.sp,
-                                color = if (strength == "높음") TermsColors.Link else Color(0xFFCC8B00))
+                            Text("보안 강도: $strength", Modifier.padding(start = 6.dp), fontSize = 14.sp,
+                                color = if (strength == "높음") TermsColors.Link else TermsColors.Ink)
                         }
                     }
                     Spacer(Modifier.height(12.dp))
                     CredentialsField(state.password, "비밀번호 입력", "비밀번호", onPasswordChange, state.passwordError,
-                        enabled, font, state.passwordVisible, onTogglePassword)
-                    Spacer(Modifier.height(6.dp))
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        ValidationChip("8~${state.policy.passwordMax}자 이내", state.lengthSatisfied, filled = true)
-                        ValidationChip("특수문자 포함", state.specialSatisfied, filled = true)
-                        if (state.policy.requiresCombination) ValidationChip("영문/숫자 조합", state.combinationSatisfied, filled = true)
+                        enabled, font, state.passwordVisible, onTogglePassword, easy = true)
+                    val ruleSpacing = 8.dp
+                    Spacer(Modifier.height(ruleSpacing))
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(ruleSpacing), verticalArrangement = Arrangement.spacedBy(ruleSpacing)) {
+                        ValidationChip("8~${state.policy.passwordMax}자 이내", state.lengthSatisfied, filled = true, easy = true)
+                        ValidationChip("특수문자 포함", state.specialSatisfied, filled = true, easy = true)
+                        if (state.policy.requiresCombination) {
+                            ValidationChip("영문/숫자 조합", state.combinationSatisfied, filled = true, easy = true)
+                        }
                     }
-                    state.passwordError?.let { CredentialsMessage(it, true) }
-                    Spacer(Modifier.height(12.dp))
+                    state.passwordError?.let { CredentialsMessage(it, true, easy = true) }
+                    Spacer(Modifier.height(20.dp))
+                    RequiredLabel("비밀번호 확인")
+                    Spacer(Modifier.height(8.dp))
                     CredentialsField(state.confirmation, "비밀번호 확인", "비밀번호 확인", onConfirmationChange, state.confirmationError,
-                        enabled, font, state.passwordVisible, valid = state.passwordsMatch)
-                    if (state.confirmationError != null) CredentialsMessage(state.confirmationError!!, true)
-                    else if (state.passwordsMatch) CredentialsMessage("비밀번호가 안전하게 일치합니다", false)
-                    Spacer(Modifier.height(36.dp))
+                        enabled, font, state.passwordVisible, valid = state.passwordsMatch, easy = true)
+                    if (state.confirmationError != null) CredentialsMessage(state.confirmationError!!, true, easy = true)
+                    else if (state.passwordsMatch) CredentialsMessage("비밀번호가 안전하게 일치합니다", false, easy = true)
+                    Spacer(Modifier.height(24.dp))
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         RequiredLabel("닉네임 설정")
                         Spacer(Modifier.weight(1f))
-                        Text("${state.nicknameLength} / ${state.policy.nicknameMax}자", fontSize = 12.sp, color = if (state.nicknameLength > state.policy.nicknameMax) Danger else TermsColors.Link)
+                        Text("${state.nicknameLength} / ${state.policy.nicknameMax}자", fontSize = 14.sp,
+                            color = if (state.nicknameLength > state.policy.nicknameMax) Danger else TermsColors.Link)
                     }
                     Spacer(Modifier.height(12.dp))
                     CredentialsField(state.nickname, "닉네임 입력", "닉네임 설정", onNicknameChange, state.nicknameError,
                         enabled, font, null, valid = state.nickname.isNotBlank() && state.nicknameLength <= state.policy.nicknameMax && state.nicknameError == null,
-                        onDone = submit)
-                    state.nicknameError?.let { CredentialsMessage(it, true) }
-                    state.message?.let { CredentialsMessage(it, true) }
+                        onDone = submit, easy = true)
+                    state.nicknameError?.let { CredentialsMessage(it, true, easy = true) }
+                    state.message?.let { CredentialsMessage(it, true, easy = true) }
                 }
             }
         }
@@ -141,20 +157,23 @@ fun SignUpCredentialsScreen(
 @Composable
 private fun RequiredLabel(label: String) {
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(label, color = TermsColors.Ink, fontSize = 14.sp)
+        Text(label, color = TermsColors.Ink, fontSize = 16.sp,
+            fontWeight = FontWeight.SemiBold)
         Box(Modifier.padding(start = 6.dp).size(4.dp).background(TermsColors.Link, CircleShape))
     }
 }
 
 @Composable
-internal fun ValidationChip(label: String, satisfied: Boolean, filled: Boolean = false) {
-    Row(Modifier.background(TermsColors.LightBlue, CircleShape).padding(horizontal = 10.dp, vertical = 4.dp)
+internal fun ValidationChip(label: String, satisfied: Boolean, filled: Boolean = false, easy: Boolean = false) {
+    Row(Modifier.background(if (easy && !satisfied) TermsColors.Disabled else TermsColors.LightBlue, CircleShape)
+        .padding(horizontal = 10.dp, vertical = if (easy) 6.dp else 4.dp)
         .semantics { contentDescription = "$label ${if (satisfied) "충족" else "미충족"}" }, verticalAlignment = Alignment.CenterVertically) {
         Image(painterResource(if (filled) {
             if (satisfied) R.drawable.auth_reset_chip else R.drawable.auth_reset_chip_muted
         } else R.drawable.auth_terms_badge), null, Modifier.size(if (filled) 11.667.dp else 12.dp),
             colorFilter = if (filled) null else ColorFilter.tint(if (satisfied) TermsColors.Link else TermsColors.Muted))
-        Text(label, Modifier.padding(start = 4.dp), fontSize = 12.sp, color = if (satisfied) TermsColors.Link else TermsColors.Muted)
+        Text(label, Modifier.padding(start = 4.dp), fontSize = if (easy) 14.sp else 12.sp,
+            color = if (satisfied) TermsColors.Link else TermsColors.Muted)
     }
 }
 
@@ -164,14 +183,19 @@ internal fun CredentialsField(
     enabled: Boolean, font: FontFamily, visible: Boolean?, onToggle: (() -> Unit)? = null,
     valid: Boolean = false, onDone: () -> Unit = {},
     imeAction: ImeAction = if (visible == null) ImeAction.Done else ImeAction.Next,
+    easy: Boolean = false,
 ) {
     val focus = LocalFocusManager.current
     val shape = RoundedCornerShape(12.dp)
     BasicTextField(value, onChange, Modifier.fillMaxWidth().heightIn(min = 52.dp).clip(shape)
         .background(if (errorMessage == null) Color.White else Color(0xFFFAF0F3))
-        .then(if (errorMessage == null) Modifier else Modifier.border(1.dp, Danger, shape))
+        .then(when {
+            errorMessage != null -> Modifier.border(1.dp, Danger, shape)
+            easy -> Modifier.border(1.dp, TermsColors.Disabled, shape)
+            else -> Modifier
+        })
         .semantics { contentDescription = label; errorMessage?.let { error(it) } }, enabled = enabled, singleLine = true,
-        textStyle = TextStyle(fontFamily = font, fontSize = 16.sp, color = TermsColors.Ink),
+        textStyle = TextStyle(fontFamily = font, fontSize = if (easy) 18.sp else 16.sp, color = TermsColors.Ink),
         cursorBrush = SolidColor(TermsColors.Link),
         visualTransformation = if (visible == false) PasswordVisualTransformation() else VisualTransformation.None,
         keyboardOptions = KeyboardOptions(keyboardType = if (visible == null) KeyboardType.Text else KeyboardType.Password,
@@ -179,8 +203,8 @@ internal fun CredentialsField(
         keyboardActions = KeyboardActions(onNext = { focus.moveFocus(androidx.compose.ui.focus.FocusDirection.Down) }, onDone = { onDone() }),
         decorationBox = { input ->
             Row(Modifier.fillMaxWidth().padding(start = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.weight(1f)) {
-                    if (value.isEmpty()) Text(placeholder, fontSize = 16.sp, color = TermsColors.Muted)
+                Box(Modifier.weight(1f).then(if (easy) Modifier.padding(vertical = 8.dp) else Modifier)) {
+                    if (value.isEmpty()) Text(placeholder, fontSize = if (easy) 18.sp else 16.sp, color = TermsColors.Muted)
                     input()
                 }
                 if (onToggle != null) {
@@ -200,20 +224,30 @@ internal fun CredentialsField(
 }
 
 @Composable
-internal fun CredentialsMessage(message: String, isError: Boolean) {
-    Row(Modifier.padding(top = 6.dp).semantics { liveRegion = LiveRegionMode.Polite }, verticalAlignment = Alignment.CenterVertically) {
+internal fun CredentialsMessage(message: String, isError: Boolean, easy: Boolean = false) {
+    val messageModifier = if (easy) {
+        Modifier.fillMaxWidth().padding(top = 8.dp)
+            .background(if (isError) Color(0xFFFAF0F3) else TermsColors.LightBlue, RoundedCornerShape(8.dp))
+            .padding(12.dp)
+    } else Modifier.padding(top = 6.dp)
+    Row(messageModifier.semantics { liveRegion = LiveRegionMode.Polite }, verticalAlignment = Alignment.CenterVertically) {
         TermsIcon(if (isError) R.drawable.auth_error else R.drawable.auth_reset_match, 14, 14)
-        Text(message, Modifier.padding(start = 6.dp), fontSize = 12.sp, lineHeight = 20.sp, color = if (isError) Danger else TermsColors.Link)
+        Text(message, Modifier.padding(start = if (easy) 8.dp else 6.dp), fontSize = if (easy) 16.sp else 12.sp,
+            lineHeight = if (easy) 24.sp else 20.sp, color = if (isError) Danger else TermsColors.Link)
     }
 }
 
 @Composable
-internal fun CredentialsButton(label: String, enabled: Boolean, onClick: () -> Unit, compact: Boolean = false, showArrow: Boolean = false) {
+internal fun CredentialsButton(
+    label: String, enabled: Boolean, onClick: () -> Unit, compact: Boolean = false,
+    showArrow: Boolean = false, easy: Boolean = false,
+) {
     Box(Modifier.fillMaxWidth().heightIn(min = if (compact) 48.dp else 56.dp).clip(CircleShape)
         .background(if (enabled) TermsColors.Blue else TermsColors.Disabled)
         .clickable(enabled = enabled, role = Role.Button, onClick = onClick).padding(vertical = 12.dp, horizontal = 12.dp), contentAlignment = Alignment.Center) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(label, fontSize = 16.sp, color = if (enabled) Color.White else TermsColors.Muted)
+            Text(label, fontSize = if (easy) 18.sp else 16.sp, color = if (enabled) Color.White else TermsColors.Muted,
+                fontWeight = if (easy) FontWeight.SemiBold else null)
             if (showArrow) Image(painterResource(R.drawable.auth_terms_next), null, Modifier.size(13.333.dp),
                 colorFilter = ColorFilter.tint(if (enabled) Color.White else TermsColors.Muted))
         }
