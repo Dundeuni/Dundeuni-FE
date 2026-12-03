@@ -56,6 +56,15 @@ internal class AuthSessionRefresher(
         return attempt.await()
     }
 
+    suspend fun restoreForInspection(expected: AuthSession, rejected: Boolean): SessionRestoreResult = scope.async {
+        sessionOperations.withLock {
+            val saved = store.read() ?: return@withLock SessionRestoreResult.SignInRequired
+            if (!saved.hasSameSession(expected)) return@withLock SessionRestoreResult.Retry(null)
+            restore(saved, forceRefresh = rejected && saved.hasSameTokens(expected))
+                ?: SessionRestoreResult.Retry(null)
+        }
+    }.await()
+
     suspend fun me(session: AuthSession, request: suspend (String) -> AuthUser): SessionRequestResult<AuthUser> =
         authorizedRequest(session, request) { active, user ->
             if (active.userId != null && active.userId != user.id) SessionRequestResult.Retry

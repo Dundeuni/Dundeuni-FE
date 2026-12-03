@@ -173,6 +173,28 @@ class AuthSessionRefresherTest {
         assertNull(store.read())
     }
 
+    @Test fun concurrentInspectionRejectionsReuseTheSameRotation() = runTest {
+        store.save(fresh)
+        val replacement = session(now + 960_000L, "c")
+        val response = CompletableDeferred<AuthSession>()
+        var requests = 0
+        val coordinator = AuthSessionRefresher(store, backgroundScope, {
+            assertEquals(fresh.refreshToken, it)
+            requests++
+            response.await()
+        }, {}, { now })
+
+        val first = async { coordinator.restoreForInspection(fresh, rejected = true) }
+        val second = async { coordinator.restoreForInspection(fresh, rejected = true) }
+        runCurrent()
+        assertEquals(1, requests)
+        response.complete(replacement)
+
+        assertEquals(SessionRestoreResult.Ready(replacement), first.await())
+        assertEquals(SessionRestoreResult.Ready(replacement), second.await())
+        assertEquals(1, requests)
+    }
+
     private fun session(accessExpiry: Long, refreshMarker: String): AuthSession {
         fun encode(value: String) = Base64.getUrlEncoder().withoutPadding().encodeToString(value.toByteArray())
         return AuthSession(

@@ -2,6 +2,14 @@ package com.dundueni.app.data.remote.api
 
 import java.io.IOException
 
+internal enum class AnalysisSessionFailure(val userMessage: String) {
+    SIGN_IN_REQUIRED("로그인이 필요합니다."),
+    CHECK_FAILED("로그인 상태를 확인하지 못했어요. 잠시 후 다시 시도해 주세요."),
+    RESUBMIT_REQUIRED("로그인 상태를 갱신했어요. 검사를 다시 요청해 주세요."),
+}
+
+internal class AnalysisSessionException(val reason: AnalysisSessionFailure) : IOException(reason.userMessage)
+
 /** HTTP failure with the HTTP status and any structured BE error fields preserved. */
 class AnalysisHttpException(
     val httpStatus: Int,
