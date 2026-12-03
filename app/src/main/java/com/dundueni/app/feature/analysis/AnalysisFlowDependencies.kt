@@ -49,11 +49,8 @@ object AnalysisFlowDependencies {
 
     fun createTextApiService(context: Context): TextAnalysisApiService = inspectionClient(context).textAnalysisApiService
 
-    fun createHistoryRepository(context: Context): HistoryApiRepository = HistoryApiRepository(RetrofitClient(
-        validateBaseUrl(BuildConfig.ANALYSIS_API_BASE_URL),
-        AuthSessionRuntime.store(context),
-        AuthSessionRuntime::onUnauthorized,
-    ).historyApiService)
+    fun createHistoryRepository(context: Context): HistoryApiRepository =
+        HistoryApiRepository(inspectionClient(context).historyApiService)
 
     internal fun createDemoPhoneResultRepository(context: Context): ServerHistoryRepository =
         ServerHistoryRepository(inspectionClient(context).demoPhoneResultApiService)
