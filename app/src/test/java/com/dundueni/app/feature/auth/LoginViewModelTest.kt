@@ -34,7 +34,7 @@ class LoginViewModelTest {
         assertEquals("이메일 형식을 확인해 주세요.", vm.uiState.value.emailError)
     }
 
-    @Test fun duplicateSubmissionsAreBlockedAndPasswordIsNotTrimmed() = runTest {
+    @Test fun duplicateSubmissionsAreBlockedAndOnlyEmailIsNormalized() = runTest {
         val response = CompletableDeferred<LoginOutcome>()
         var calls = 0
         val vm = model { email, password ->
@@ -43,7 +43,7 @@ class LoginViewModelTest {
             assertEquals(" secret ", password)
             response.await()
         }
-        vm.changeEmail(" example@kau.kr ")
+        vm.changeEmail(" EXAMPLE@KAU.KR ")
         vm.changePassword(" secret ")
         vm.login()
         vm.login()

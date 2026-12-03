@@ -7,14 +7,10 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class AuthDependenciesTest {
-    @Test fun defaultWiringNeverUsesSampleAuthenticationInRelease() = runBlocking {
+    @Test fun unconfiguredReleaseReturnsUnavailable() = runBlocking {
         assertEquals("UNCONNECTED", BuildConfig.AUTH_API_MODE)
         assertNull(AuthDependencies.http)
-        if (BuildConfig.DEBUG) {
-            assertTrue(AuthDependencies.defaultDebugMock)
-            assertEquals("DebugMockLoginSubmitter", AuthDependencies.loginSubmitter().javaClass.simpleName)
-        } else {
-            assertFalse(AuthDependencies.defaultDebugMock)
+        if (!BuildConfig.DEBUG) {
             assertEquals(LoginOutcome.Unavailable, AuthDependencies.loginSubmitter().submit("user@example.com", "password"))
             assertEquals(SendCodeOutcome.Unavailable, AuthDependencies.emailGateway().sendCode("user@example.com"))
             assertEquals(VerifyCodeOutcome.Unavailable, AuthDependencies.emailGateway().verifyCode("id", "123456"))

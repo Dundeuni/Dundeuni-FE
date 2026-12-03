@@ -27,12 +27,26 @@ object AuthDependencies {
         } else null
     }
 
-    // The default debug experience is preserved. An invalid explicit HTTP config never falls back to a mock.
-    val defaultDebugMock: Boolean get() = BuildConfig.DEBUG && BuildConfig.AUTH_API_MODE == "UNCONNECTED"
-    fun loginSubmitter(): LoginSubmitter = http ?: if (defaultDebugMock) {
-        Class.forName("com.dundueni.app.feature.auth.DebugMockLoginSubmitter")
-            .getDeclaredConstructor().newInstance() as LoginSubmitter
-    } else LoginSubmitter { _, _ -> LoginOutcome.Unavailable }
+    fun loginSubmitter(): LoginSubmitter = LoginSubmitter { email, password ->
+        val repository = authRepository ?: return@LoginSubmitter LoginOutcome.Unavailable
+        try {
+            LoginOutcome.Success(repository.login(email, password).session)
+        } catch (failure: PreparedApiHttpException) {
+            when (failure.httpStatus) {
+                400 -> LoginOutcome.Rejected(AuthFailure.INVALID_REQUEST)
+                401 -> LoginOutcome.InvalidCredentials
+                429 -> LoginOutcome.Rejected(AuthFailure.RATE_LIMITED)
+                in 500..599 -> LoginOutcome.Rejected(AuthFailure.SERVER)
+                else -> LoginOutcome.Rejected(AuthFailure.CONTRACT)
+            }
+        } catch (_: PreparedApiProtocolException) {
+            LoginOutcome.Rejected(AuthFailure.CONTRACT)
+        } catch (_: JsonParseException) {
+            LoginOutcome.Rejected(AuthFailure.CONTRACT)
+        } catch (_: IOException) {
+            LoginOutcome.ConnectionError
+        }
+    }
 
     fun emailGateway(): EmailVerificationGateway = http ?: UnconnectedEmailGateway
     fun termsGateway(): TermsGateway = http ?: TermsGateway { TermsOutcome.Unavailable }
@@ -41,11 +55,7 @@ object AuthDependencies {
         val repository = authRepository ?: return@SignUpSubmitter SignUpOutcome.Unavailable
         try {
             val result = repository.signUp(email, password, nickname)
-            SignUpOutcome.Authenticated(result.session.copy(
-                onboardingCompleted = false,
-                userId = result.user.id,
-                userCreatedAt = result.user.createdAt.toString(),
-            ))
+            SignUpOutcome.Authenticated(result.session.copy(onboardingCompleted = false))
         } catch (failure: PreparedApiHttpException) {
             val reason = when {
                 failure.httpStatus == 400 -> AuthFailure.INVALID_REQUEST

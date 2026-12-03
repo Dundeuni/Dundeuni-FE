@@ -41,7 +41,8 @@ class LoginViewModel(
     fun login() {
         if (state.value.submitting || state.value.navigationPending || submission?.isActive == true) return
         val input = state.value
-        val emailError = LoginInputValidator.emailError(input.email)
+        val email = input.email.trim().lowercase()
+        val emailError = LoginInputValidator.emailError(email)
         val passwordError = LoginInputValidator.passwordError(input.password)
         if (emailError != null || passwordError != null) {
             state.update { it.copy(emailError = emailError, passwordError = passwordError, message = null, credentialsRejected = false) }
@@ -50,7 +51,7 @@ class LoginViewModel(
         state.update { it.copy(submitting = true, message = null, credentialsRejected = false) }
         submission = viewModelScope.launch {
             val outcome = try {
-                submitter.submit(input.email.trim(), input.password)
+                submitter.submit(email, input.password)
             } catch (cancelled: CancellationException) {
                 state.update { it.copy(submitting = false) }
                 throw cancelled
@@ -62,7 +63,7 @@ class LoginViewModel(
                 is LoginOutcome.Success -> {
                     try {
                         saveSession(outcome.session)
-                        state.update { LoginUiState(email = it.email, navigationPending = true) }
+                        state.update { LoginUiState(email = outcome.session.email ?: email, navigationPending = true) }
                     } catch (_: Exception) {
                         state.update { it.copy(submitting = false, message = "로그인 정보를 저장하지 못했습니다. 다시 시도해 주세요.") }
                     }

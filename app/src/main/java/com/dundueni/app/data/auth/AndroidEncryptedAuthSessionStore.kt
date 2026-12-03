@@ -4,7 +4,6 @@ import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
-import com.dundueni.app.BuildConfig
 import org.json.JSONObject
 import java.security.KeyStore
 import javax.crypto.Cipher
@@ -29,7 +28,7 @@ class AndroidEncryptedAuthSessionStore(context: Context) : AuthSessionStore {
             val json = JSONObject(String(cipher.doFinal(ciphertext), Charsets.UTF_8))
             val source = AuthSessionSource.valueOf(json.getString("source"))
             val token = json.getString("accessToken")
-            require(source != AuthSessionSource.MOCK || BuildConfig.DEBUG)
+            require(source == AuthSessionSource.BACKEND)
             AuthSession(token, source,
                 if (json.has("serverExpiresAt")) json.getLong("serverExpiresAt") else null,
                 if (json.has("onboardingCompleted")) json.getBoolean("onboardingCompleted") else null,
@@ -51,7 +50,7 @@ class AndroidEncryptedAuthSessionStore(context: Context) : AuthSessionStore {
     @Synchronized
     override fun save(session: AuthSession) {
         require(session.accessToken.isNotBlank() && session.isValid()) { "A non-expired JWT access token is required" }
-        require(session.source != AuthSessionSource.MOCK || BuildConfig.DEBUG) { "Mock sessions are debug-only" }
+        require(session.source == AuthSessionSource.BACKEND) { "A backend session is required" }
         val plaintext = JSONObject()
             .put("accessToken", session.accessToken)
             .put("source", session.source.name)

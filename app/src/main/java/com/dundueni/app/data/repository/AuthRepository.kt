@@ -57,6 +57,8 @@ class AuthRepository(private val api: AuthApiService) {
                 serverExpiresAtEpochSeconds = accessExpiry,
                 email = publicUser.email,
                 nickname = publicUser.nickname,
+                userId = publicUser.id,
+                userCreatedAt = publicUser.createdAt.toString(),
                 refreshToken = refresh,
                 refreshExpiresAtEpochMillis = refreshExpiry,
             ),

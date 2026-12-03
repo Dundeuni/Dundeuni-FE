@@ -12,7 +12,9 @@ data class LoginUiState(
     val credentialsRejected: Boolean = false,
     val submitting: Boolean = false,
     val navigationPending: Boolean = false,
-)
+) {
+    override fun toString() = "LoginUiState(submitting=$submitting, navigationPending=$navigationPending)"
+}
 
 sealed interface LoginOutcome {
     data class Success(val session: AuthSession) : LoginOutcome

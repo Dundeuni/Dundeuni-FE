@@ -19,7 +19,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.Assert.assertTrue
 
-/** 실제 Activity 연결·회전 검증. 회원가입 폼을 확인하며 서버에 가입 요청을 보내지 않는다. */
+/** 실제 Activity 연결·회전 및 로그인·회원가입 폼 검증. */
 @SdkSuppress(minSdkVersion = 30)
 class AuthFlowQaTest {
     private val compose = createAndroidComposeRule<MainActivity>()
@@ -167,7 +167,8 @@ class AuthFlowQaTest {
 
     @Test fun loginKeyboardNextDoneAndButtonRemainAccessible() {
         click("My 쉼터")
-        waitForText("회원가입")
+        click("로그인")
+        waitForText("이메일로 로그인")
         input("이메일 계정", "qa@kau.kr")
         openKeyboard("이메일 계정")
         assertAboveKeyboard(compose.onNodeWithContentDescription("이메일 계정"))
@@ -179,8 +180,9 @@ class AuthFlowQaTest {
         openKeyboard("비밀번호")
         assertAboveKeyboard(compose.onNodeWithContentDescription("비밀번호"))
         assertAboveKeyboard(compose.onNodeWithText("로그인"))
+        input("비밀번호", "")
         compose.onNodeWithContentDescription("비밀번호").performImeAction()
-        waitForText("빠른 검사")
+        waitForText("비밀번호를 입력해 주세요.")
         rotate(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT)
     }
 
