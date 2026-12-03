@@ -1,16 +1,12 @@
 package com.dundueni.app.feature.familyshare
 
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -25,11 +21,11 @@ import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -47,22 +43,23 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.input.KeyboardCapitalization
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.dundueni.app.R
+import com.dundueni.app.data.remote.dto.FamilyMemberDto
+import com.dundueni.app.data.remote.dto.FamilyNotificationSettingsDto
+import com.dundueni.app.data.remote.dto.FamilyProtectionStatus
+import com.dundueni.app.data.remote.dto.FamilyRiskLevel
+import com.dundueni.app.data.remote.dto.FamilyRole
+import com.dundueni.app.data.remote.dto.FamilySafeCodeDto
+import com.dundueni.app.data.remote.dto.FamilySharingSettingsDto
+import com.dundueni.app.data.remote.dto.FamilySyncMode
+import com.dundueni.app.data.remote.dto.IssuedFamilyInvitationDto
 import com.dundueni.app.ui.component.DundueniButton
 import com.dundueni.app.ui.component.DundueniButtonType
 import com.dundueni.app.ui.component.dundueniOutlinedTextFieldColors
@@ -80,41 +77,6 @@ import com.dundueni.app.ui.theme.SoftCaution
 import com.dundueni.app.ui.theme.SoftDanger
 import com.dundueni.app.ui.theme.SoftSafe
 import com.dundueni.app.ui.theme.SurfaceLight
-import kotlin.math.roundToInt
-
-private const val MaxFamilyMembers = 4
-
-@Composable
-internal fun FamilySharePlan(onViewPlans: () -> Unit) {
-    FamilyCard(highlighted = true) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            FamilyBadge("패밀리 플랜", CanvasSubLayer, ProtectiveBlue)
-            Image(painterResource(R.drawable.dundeuni_mascot_love), null, Modifier.size(56.dp))
-        }
-        Text(
-            "온 가족의 스마트폰을\n든든하게",
-            style = MaterialTheme.typography.headlineSmall.copy(lineHeight = 30.sp),
-        )
-        FamilyDescription("가족 공유는 든든이 패밀리 플랜에서 이용할 수 있어요.")
-        DundueniButton(
-            text = "패밀리 요금제 보기",
-            onClick = onViewPlans,
-            modifier = Modifier.fillMaxWidth(),
-            type = DundueniButtonType.SECONDARY,
-        )
-    }
-    FamilyCard {
-        FamilyTitle("가족과 함께 이용할 수 있어요")
-        FamilyBenefit("최대 4명 가족 연결", "초대 코드로 가족을 연결하고 검사 현황을 확인해요.")
-        FamilyBenefit("위험 알림", "위험한 검사 결과를 가족에게 알릴 수 있어요.")
-        FamilyBenefit("가족 암구호", "가족끼리 정한 질문과 답으로 사칭 전화에 대비해요.")
-        FamilyBenefit("검사 기록 동기화", "가족의 검사 기록을 원하는 주기로 받아봐요.")
-    }
-}
 
 internal enum class InviteTab(val label: String) {
     SHARE("초대 코드 공유"),
@@ -124,20 +86,27 @@ internal enum class InviteTab(val label: String) {
 @Composable
 internal fun FamilyShareInvitations(
     group: FamilyGroup?,
+    issued: IssuedFamilyInvitationDto?,
+    verified: VerifiedFamilyCode?,
     submitting: Boolean,
-    onAction: (FamilyShareAction) -> Unit,
+    rateLimited: Boolean,
+    onViewPlans: () -> Unit,
+    onIssue: () -> Unit,
+    onVerify: (String) -> Unit,
+    onAccept: () -> Unit,
+    onCodeChange: () -> Unit,
     onPaste: () -> String?,
     onCopy: (String) -> Unit,
     onShare: (String) -> Unit,
-    initialTab: InviteTab = InviteTab.SHARE,
 ) {
+    val initialTab = if (group == null) InviteTab.JOIN else InviteTab.SHARE
     var tab by rememberSaveable { mutableStateOf(initialTab) }
     var input by remember { mutableStateOf("") }
     FamilyCard {
         FamilySectionHeading(
             icon = Icons.Filled.Person,
-            title = group?.name ?: "가족 연결하기",
-            description = if (group == null) "새 그룹을 만들거나 받은 초대 코드로 가족 그룹에 참여하세요."
+            title = group?.summary?.familyName ?: "가족 연결하기",
+            description = if (group == null) "받은 초대 코드로 가족 그룹에 참여하세요."
             else "가족에게 초대 코드를 보내 그룹에 초대하세요.",
         )
     }
@@ -153,7 +122,7 @@ internal fun FamilyShareInvitations(
             FamilyChoice(
                 label = choice.label,
                 selected = selected,
-                enabled = true,
+                enabled = !submitting,
                 role = Role.Tab,
                 background = if (selected) SurfaceLight else Color.Transparent,
                 foreground = if (selected) BrandInk else SecondaryInk,
@@ -162,58 +131,68 @@ internal fun FamilyShareInvitations(
             )
         }
     }
+
     FamilyCard {
         when (tab) {
             InviteTab.SHARE -> {
-                val code = group?.inviteCode?.takeIf { it.isNotBlank() }
                 FamilyTitle("우리 가족 초대 코드")
-                if (code == null) {
-                    FamilyDescription(
-                        if (group == null) "가족 그룹을 만들면 가족을 초대할 수 있어요."
-                        else "발급된 초대 코드가 없어요.",
-                    )
-                    DundueniButton(
-                        text = if (group == null) "가족 그룹 만들기" else "초대 코드 발급",
-                        onClick = {
-                            onAction(
-                                if (group == null) FamilyShareAction.CreateGroup else FamilyShareAction.IssueInviteCode,
-                            )
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                        enabled = !submitting,
-                    )
-                } else {
-                    Surface(
-                        modifier = Modifier.fillMaxWidth(),
-                        color = SoftBlue,
-                        shape = DundueniDefaultShape,
-                    ) {
-                        Text(
-                            code,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 20.dp),
-                            style = MaterialTheme.typography.titleLarge.copy(letterSpacing = 2.sp),
-                            textAlign = TextAlign.Center,
+                val code = issued?.code
+                when {
+                    group == null -> {
+                        FamilyDescription("가족 그룹을 만들면 가족을 초대할 수 있어요.")
+                        DundueniButton(
+                            text = "패밀리 요금제 보기",
+                            onClick = onViewPlans,
+                            modifier = Modifier.fillMaxWidth(),
+                            type = DundueniButtonType.SECONDARY,
                         )
                     }
-                    DundueniButton(
-                        text = "초대 코드 공유하기",
-                        onClick = { onShare(code) },
-                        modifier = Modifier.fillMaxWidth(),
-                        type = DundueniButtonType.SECONDARY,
-                    )
-                    FilledTonalButton(
-                        onClick = { onCopy(code) },
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-                        shape = DundueniPillShape,
-                        colors = ButtonDefaults.filledTonalButtonColors(
-                            containerColor = CanvasSubLayer,
-                            contentColor = BrandInk,
-                        ),
-                    ) {
-                        Text("초대 코드 복사", style = MaterialTheme.typography.labelLarge)
+                    !group.isAdmin -> FamilyDescription("가족 관리자만 초대 코드를 발급할 수 있어요.")
+                    group.remainingSlots == 0 -> FamilyDescription("가족 정원이 찼어요.")
+                    else -> {
+                        if (code != null) {
+                            Surface(
+                                modifier = Modifier.fillMaxWidth(),
+                                color = SoftBlue,
+                                shape = DundueniDefaultShape,
+                            ) {
+                                Text(
+                                    code,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 20.dp),
+                                    style = MaterialTheme.typography.titleLarge.copy(letterSpacing = 2.sp),
+                                    textAlign = TextAlign.Center,
+                                )
+                            }
+                            issued.expiresAt.toFamilyDateLabel()?.let { FamilyDescription("유효 기간 $it") }
+                            DundueniButton(
+                                text = "초대 코드 공유하기",
+                                onClick = { onShare(code) },
+                                modifier = Modifier.fillMaxWidth(),
+                                type = DundueniButtonType.SECONDARY,
+                                enabled = !submitting,
+                            )
+                            FilledTonalButton(
+                                onClick = { onCopy(code) },
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                                enabled = !submitting,
+                                shape = DundueniPillShape,
+                                colors = ButtonDefaults.filledTonalButtonColors(
+                                    containerColor = CanvasSubLayer,
+                                    contentColor = BrandInk,
+                                ),
+                            ) { Text("초대 코드 복사", style = MaterialTheme.typography.labelLarge) }
+                            FamilyDescription("새 코드를 발급하면 이전 코드는 사용할 수 없어요.")
+                        } else {
+                            FamilyDescription("발급된 초대 코드가 없어요.")
+                        }
+                        DundueniButton(
+                            text = if (code == null) "초대 코드 발급" else "새 초대 코드 발급",
+                            onClick = onIssue,
+                            modifier = Modifier.fillMaxWidth(),
+                            enabled = !submitting,
+                        )
                     }
                 }
-                FamilyDescription("초대받은 가족은 든든이 앱의 가족 공유에서 코드를 입력할 수 있어요.")
             }
             InviteTab.JOIN -> {
                 FamilyTitle("받은 초대 코드")
@@ -222,7 +201,10 @@ internal fun FamilyShareInvitations(
                 } else {
                     OutlinedTextField(
                         value = input,
-                        onValueChange = { input = it },
+                        onValueChange = {
+                            input = it
+                            onCodeChange()
+                        },
                         modifier = Modifier.fillMaxWidth(),
                         label = { Text("초대 코드") },
                         singleLine = true,
@@ -232,18 +214,40 @@ internal fun FamilyShareInvitations(
                         colors = dundueniOutlinedTextFieldColors(),
                     )
                     TextButton(
-                        onClick = { onPaste()?.let { input = it } },
+                        onClick = {
+                            onPaste()?.let {
+                                input = it
+                                onCodeChange()
+                            }
+                        },
                         modifier = Modifier.align(Alignment.End),
                         enabled = !submitting,
-                    ) {
-                        Text("클립보드에서 붙여넣기")
+                    ) { Text("클립보드에서 붙여넣기") }
+                    if (rateLimited) FamilyDescription("요청이 많아요. 제한이 풀리면 다시 시도해 주세요.")
+                    val confirmed = verified?.invitation
+                    if (confirmed == null) {
+                        DundueniButton(
+                            text = "초대 코드 확인",
+                            onClick = { onVerify(input) },
+                            modifier = Modifier.fillMaxWidth(),
+                            enabled = input.isNotBlank() && !submitting && !rateLimited,
+                        )
+                    } else {
+                        confirmed.familyName?.let { FamilyTitle(it) }
+                        FamilyDescription("현재 ${confirmed.memberCount}명 / 정원 ${confirmed.maxMembers}명")
+                        if ((confirmed.remainingSlots ?: 0) > 0) {
+                            confirmed.expiresAt.toFamilyDateLabel()?.let { FamilyDescription("유효 기간 $it") }
+                            FamilyDescription("가입 직후에는 내 검사 정보 공유가 꺼져 있어요.")
+                        } else {
+                            FamilyDescription("가족 정원이 찼어요.")
+                        }
+                        DundueniButton(
+                            text = "가족 그룹 참여하기",
+                            onClick = onAccept,
+                            modifier = Modifier.fillMaxWidth(),
+                            enabled = (confirmed.remainingSlots ?: 0) > 0 && !submitting && !rateLimited,
+                        )
                     }
-                    DundueniButton(
-                        text = "가족 그룹 참여하기",
-                        onClick = { onAction(FamilyShareAction.JoinGroup(input.trim())) },
-                        modifier = Modifier.fillMaxWidth(),
-                        enabled = input.isNotBlank() && !submitting,
-                    )
                 }
             }
         }
@@ -253,337 +257,267 @@ internal fun FamilyShareInvitations(
 @Composable
 internal fun FamilyShareDashboard(
     group: FamilyGroup,
+    details: FamilyDetails,
+    viewerId: String?,
     submitting: Boolean,
     onInvite: () -> Unit,
-    onEditPassphrase: () -> Unit,
-    onUpdateSettings: (FamilyShareSettings) -> Unit,
-    monthlyInspectionLimit: Int? = null,
-    hasCautionAlert: (FamilyMember) -> Boolean = { false },
+    onOpenPassphrase: () -> Unit,
+    onChangeSharing: (Boolean, String?) -> Unit,
+    onChangeSync: (FamilySyncMode) -> Unit,
+    onChangeNotifications: (FamilyNotificationSettingsDto) -> Unit,
 ) {
-    FamilyInspectionCard(group, monthlyInspectionLimit)
+    FamilyCard {
+        FamilyBadge(if (group.isAdmin) "관리자" else "구성원", SoftBlue, ProtectiveBlue)
+        FamilyTitle(group.summary.familyName ?: "우리 가족")
+        FamilyDescription("가족이 공개한 최근 검사 시각과 위험 단계를 확인할 수 있어요.")
+    }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        val memberCount = group.members.size
+        val count = group.members?.size ?: group.summary.memberCount
+        val max = group.summary.maxMembers
         Row(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text("연결된 구성원", style = MaterialTheme.typography.titleMedium, color = BrandInk)
-            FamilyBadge("$memberCount/$MaxFamilyMembers", CanvasSubLayer, ProtectiveBlue)
+            if (count != null && max != null) FamilyBadge("$count/$max", CanvasSubLayer, ProtectiveBlue)
         }
-        if (group.members.isEmpty()) {
+        val members = group.members
+        if (members.isNullOrEmpty()) {
             FamilyCard {
-                FamilyDescription("연결된 구성원이 없어요. 초대 코드를 보내 가족을 연결해 보세요.")
+                FamilyDescription(if (members == null) "구성원 정보를 불러오지 못했어요." else "연결된 구성원이 없어요.")
             }
         }
-        group.members.forEach { member ->
-            FamilyMemberCard(member, hasCautionAlert(member))
+        members?.forEach { member ->
+            FamilyMemberCard(member, viewerId != null && member.memberId == viewerId)
         }
-        DundueniButton(
-            text = "구성원 초대",
-            onClick = onInvite,
-            modifier = Modifier.fillMaxWidth(),
-            type = DundueniButtonType.SECONDARY,
-            enabled = memberCount < MaxFamilyMembers,
-            icon = { Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp)) },
-        )
+        if (group.isAdmin) {
+            DundueniButton(
+                text = "구성원 초대",
+                onClick = onInvite,
+                modifier = Modifier.fillMaxWidth(),
+                type = DundueniButtonType.SECONDARY,
+                enabled = group.remainingSlots > 0 && !submitting,
+                icon = { Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp)) },
+            )
+        }
     }
-    val settings = group.settings
+
     FamilyCard {
         FamilySectionHeading(
             icon = Icons.Filled.Refresh,
-            title = "검사 기록 동기화",
-            description = if (settings == null) "동기화 설정을 확인할 수 없어요."
-            else "가족과 검사 기록을 공유할 주기를 선택하세요.",
+            title = "검사 정보 공유 및 동기화",
+            description = if (group.isAdmin) "가족에게 검사 정보를 공개할 주기를 선택하세요."
+            else "가족 관리자가 검사 정보 공개 주기를 설정해요.",
         )
-        if (settings != null) {
+        val syncMode = details.syncMode
+        if (syncMode == null) {
+            FamilyDescription("동기화 설정을 확인할 수 없어요.")
+        } else {
             Row(
                 modifier = Modifier.fillMaxWidth().selectableGroup(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                FamilySyncInterval.entries.forEach { interval ->
-                    val selected = settings.syncInterval == interval
+                FamilySyncMode.entries.forEach { interval ->
+                    val selected = syncMode == interval
                     FamilyChoice(
                         label = interval.label,
                         selected = selected,
-                        enabled = !submitting,
+                        enabled = group.isAdmin && !submitting,
                         role = Role.RadioButton,
                         background = if (selected) ProtectiveBlue else SoftBlue,
                         foreground = if (selected) SurfaceLight else SecondaryInk,
                         modifier = Modifier.weight(1f),
-                        onClick = { if (!selected) onUpdateSettings(settings.copy(syncInterval = interval)) },
+                        onClick = { if (!selected) onChangeSync(interval) },
                     )
                 }
             }
-            HorizontalDivider(color = CanvasSubLayer)
-            FamilySwitch("개인정보를 가리고 공유", settings.maskSensitiveInfo, !submitting) {
-                onUpdateSettings(settings.copy(maskSensitiveInfo = it))
-            }
         }
+        HorizontalDivider(color = CanvasSubLayer)
+        FamilyConsentSwitch(details.sharing, submitting, onChangeSharing)
     }
     FamilyCard {
-        val question = group.passphraseQuestion
         FamilySectionHeading(
             icon = Icons.Filled.Lock,
             title = "우리 가족 세이프 암구호",
-            description = "사칭이 의심되는 통화에서 가족만 아는\n질문과 답으로 서로를 확인해요.",
+            description = "사칭이 의심되는 통화에서 가족만 아는 질문과 답으로 서로를 확인해요.",
         )
-        if (question != null) {
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = DundueniDefaultShape,
-                color = SoftBlue,
-                contentColor = BrandInk,
-            ) {
-                Column(
-                    modifier = Modifier.padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    Text("확인 질문", color = ProtectiveBlue, style = MaterialTheme.typography.labelLarge)
-                    Text(question, style = MaterialTheme.typography.bodyLarge)
-                }
-            }
-        }
+        SafeCodeQuestion(details.safeCode)
         FilledTonalButton(
-            onClick = onEditPassphrase,
+            onClick = onOpenPassphrase,
             modifier = Modifier.align(Alignment.End).heightIn(min = 48.dp),
             shape = DundueniPillShape,
+            enabled = details.safeCode?.configured != null,
             colors = ButtonDefaults.filledTonalButtonColors(
                 containerColor = SoftBlue,
                 contentColor = ProtectiveBlue,
             ),
-        ) {
-            Text(if (question == null) "암구호 설정" else "암구호 수정")
-        }
+        ) { Text("암구호 보기") }
     }
     FamilyCard {
         FamilySectionHeading(
             icon = Icons.Filled.Notifications,
             title = "가족 위험 알림",
+            description = "수신 설정을 저장할 수 있어요. 실제 알림 발송은 준비 중이에요.",
             iconBackground = SoftDanger,
             iconTint = Danger,
         )
-        if (settings == null) {
+        val settings = details.notifications
+        val danger = settings?.dangerNotificationsEnabled
+        val caution = settings?.cautionNotificationsEnabled
+        val sos = settings?.sosNotificationsEnabled
+        if (settings == null || danger == null || caution == null || sos == null) {
             FamilyDescription("위험 알림 설정을 확인할 수 없어요.")
         } else {
-            FamilySwitch(
-                label = "위험 결과 즉시 알림",
-                description = "가족 구성원의 검사에서 위험 결과가 확인되면\n알려드려요.",
-                checked = settings.dangerAlerts,
-                enabled = !submitting,
-            ) {
-                onUpdateSettings(settings.copy(dangerAlerts = it))
+            FamilySwitch("위험 결과 알림", danger, !submitting) {
+                onChangeNotifications(settings.copy(dangerNotificationsEnabled = it))
             }
             HorizontalDivider(color = CanvasSubLayer)
-            FamilySwitch(
-                label = "주의 결과 즉시 알림",
-                description = "가족 구성원의 검사에서 주의가 필요한 결과가\n나오면 알려드려요.",
-                checked = settings.cautionAlerts,
-                enabled = !submitting,
-            ) {
-                onUpdateSettings(settings.copy(cautionAlerts = it))
+            FamilySwitch("주의 결과 알림", caution, !submitting) {
+                onChangeNotifications(settings.copy(cautionNotificationsEnabled = it))
             }
             HorizontalDivider(color = CanvasSubLayer)
-            FamilySwitch(
-                label = "가족 도움 요청 알림",
-                description = "가족 구성원이 도움을 요청하면 알려드려요.",
-                checked = settings.sosAlerts,
-                enabled = !submitting,
-            ) {
-                onUpdateSettings(settings.copy(sosAlerts = it))
+            FamilySwitch("가족 도움 요청 알림", sos, !submitting) {
+                onChangeNotifications(settings.copy(sosNotificationsEnabled = it))
             }
         }
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun FamilyInspectionCard(group: FamilyGroup, monthlyInspectionLimit: Int?) {
-    val used = group.monthlyInspectionCount?.takeIf { it >= 0 }
-    val total = monthlyInspectionLimit?.takeIf { it > 0 }
-
-    FamilyCard {
-        FlowRow(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            FamilyBadge("패밀리 플랜 이용 중", SoftBlue, ProtectiveBlue, Icons.Filled.Check)
-            FamilyBadge("매월 1일 갱신", CanvasSubLayer, SecondaryInk)
-        }
-        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(group.name, color = SecondaryInk, style = MaterialTheme.typography.labelMedium)
-            FamilyTitle("이달의 가족 검사")
-        }
-        if (used != null && total != null) {
-            val remaining = (total - used).coerceAtLeast(0)
-            val progress = remaining.toFloat() / total
-            val remainingStyle = MaterialTheme.typography.headlineSmall.toSpanStyle().copy(color = BrandInk)
-            Text(
-                text = buildAnnotatedString {
-                    append("남은 검사 ")
-                    withStyle(remainingStyle) { append("${remaining}회") }
-                    append(" / 총 ${total}회 제공")
-                },
-                color = SecondaryInk,
-                style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 32.sp),
-            )
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                LinearProgressIndicator(
-                    progress = { progress },
-                    modifier = Modifier.weight(1f).height(8.dp),
-                    color = ProtectiveBlue,
-                    trackColor = CanvasSubLayer,
-                    strokeCap = StrokeCap.Round,
-                    gapSize = 0.dp,
-                    drawStopIndicator = {},
-                )
+private fun FamilyConsentSwitch(
+    sharing: FamilySharingSettingsDto?,
+    submitting: Boolean,
+    onChangeSharing: (Boolean, String?) -> Unit,
+) {
+    val enabled = sharing?.sharingEnabled
+    if (enabled == null) {
+        FamilyDescription("내 공유 설정을 확인할 수 없어요.")
+        return
+    }
+    val version = sharing.requiredConsentVersion?.takeIf { it.isNotBlank() }
+    var showingConsent by remember(version) { mutableStateOf(false) }
+    FamilySwitch(
+        label = "내 검사 정보 공유",
+        checked = enabled,
+        enabled = !submitting && (enabled || version != null),
+        description = if (!enabled && version == null) "서버의 공유 동의 안내가 준비 중이에요."
+        else "완료된 검사의 시각과 위험 단계를 가족에게 공개해요.",
+    ) { checked ->
+        if (checked) showingConsent = true else onChangeSharing(false, null)
+    }
+    if (enabled) sharing.consentedAt.toFamilyDateLabel()?.let { FamilyDescription("최초 동의 $it") }
+    if (showingConsent && version != null) {
+        AlertDialog(
+            onDismissRequest = { showingConsent = false },
+            title = { Text("검사 정보 공유에 동의할까요?") },
+            text = {
                 Text(
-                    "${(progress * 100).roundToInt()}% 잔여",
-                    color = ProtectiveBlue,
-                    style = MaterialTheme.typography.labelMedium,
+                    "가족에게 완료된 검사의 시각과 위험 단계가 공개돼요. 검사 원본과 상세 결과는 공유되지 않아요. " +
+                        "가족 공유 화면에서 언제든 공유를 끌 수 있어요.\n\n동의 안내 버전 $version",
                 )
-            }
-        } else {
-            FamilyDescription(
-                when {
-                    used != null -> "이달 사용 ${used}회 · 총 제공 횟수 미확인"
-                    total != null -> "총 ${total}회 제공 · 남은 횟수 미확인"
-                    else -> "가족 검사 횟수를 확인할 수 없어요."
-                },
-            )
-        }
-        Row(
-            modifier = Modifier.fillMaxWidth()
-                .background(SoftBlue, DundueniDefaultShape)
-                .padding(12.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Image(painterResource(R.drawable.dundeuni_mascot_default), null, Modifier.size(24.dp))
-            Text(
-                "가족 구성원 누구나 화면 속 든든이 플로팅 버튼을\n탭하여 실시간 검사를 자유롭게 공유할 수 있습니다",
-                color = SecondaryInk,
-                style = MaterialTheme.typography.bodySmall.copy(lineHeight = 19.sp),
-            )
-        }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = !submitting,
+                    onClick = {
+                        showingConsent = false
+                        onChangeSharing(true, version)
+                    },
+                ) { Text("동의하고 공유") }
+            },
+            dismissButton = { TextButton(onClick = { showingConsent = false }) { Text("취소") } },
+        )
     }
 }
 
+private val FamilySyncMode.label get() = when (this) {
+    FamilySyncMode.IMMEDIATE -> "실시간"
+    FamilySyncMode.HOURLY -> "1시간마다"
+    FamilySyncMode.DAILY -> "하루 1회"
+}
+
 @Composable
-private fun FamilyMemberCard(member: FamilyMember, hasCautionAlert: Boolean) {
-    val statusTint = if (hasCautionAlert) Danger else SafeInk
+private fun FamilyMemberCard(member: FamilyMemberDto, isViewer: Boolean) {
+    val role = when (member.role) {
+        FamilyRole.ADMIN -> "관리자"
+        FamilyRole.MEMBER -> "구성원"
+        null -> "역할 미확인"
+    }
+    val recent = member.recentAnalysisAt.toFamilyDateLabel()
+    val protection = if (recent == null) null else member.protectionStatus ?: when (member.recentRiskLevel) {
+        FamilyRiskLevel.DANGER -> FamilyProtectionStatus.DANGER
+        FamilyRiskLevel.CAUTION -> FamilyProtectionStatus.CAUTION
+        else -> null
+    }
     FamilyCard {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            FamilyIcon(
-                image = Icons.Filled.Person,
-                background = if (hasCautionAlert) SoftDanger else CanvasSubLayer,
-                foreground = if (hasCautionAlert) Danger else BrandInk,
-                modifier = Modifier.size(40.dp),
-            )
+            val iconTint = when (protection) {
+                FamilyProtectionStatus.DANGER -> Danger
+                FamilyProtectionStatus.CAUTION -> CautionInk
+                else -> BrandInk
+            }
+            FamilyIcon(Icons.Filled.Person, CanvasSubLayer, iconTint, Modifier.size(40.dp))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(member.name, style = MaterialTheme.typography.labelLarge)
+                Text(if (isViewer) "나 · $role" else role, style = MaterialTheme.typography.labelLarge)
                 Text(
-                    member.monthlyInspectionCount?.let { "이달 검사 ${it}회" } ?: "검사 횟수 미확인",
+                    recent?.let { "최근 공개 검사 $it" } ?: "공개된 검사 정보 없음",
                     color = SecondaryInk,
                     style = MaterialTheme.typography.bodySmall,
                 )
             }
-            FamilyBadge(
-                text = if (hasCautionAlert) "주의 알림" else "보호 중",
-                background = if (hasCautionAlert) SoftDanger else SoftSafe,
-                foreground = statusTint,
-                icon = if (hasCautionAlert) Icons.Filled.Warning else Icons.Filled.Check,
-            )
+            when (protection) {
+                FamilyProtectionStatus.DANGER -> FamilyBadge("위험", SoftDanger, Danger, Icons.Filled.Warning)
+                FamilyProtectionStatus.CAUTION -> FamilyBadge("주의", SoftCaution, CautionInk, Icons.Filled.Warning)
+                FamilyProtectionStatus.PROTECTED -> FamilyBadge("안전", SoftSafe, SafeInk, Icons.Filled.Check)
+                null -> Unit
+            }
         }
     }
 }
 
 @Composable
-internal fun FamilySharePassphrase(
-    question: String?,
-    submitting: Boolean,
-    onSave: (question: String, answer: String, notifyFamily: Boolean) -> Unit,
-    onCancel: () -> Unit,
-) {
-    var questionInput by remember(question) { mutableStateOf(question.orEmpty()) }
-    var answer by remember { mutableStateOf("") }
-    var showAnswer by remember { mutableStateOf(false) }
-    var notifyFamily by rememberSaveable { mutableStateOf(false) }
+internal fun FamilySharePassphrase(safeCode: FamilySafeCodeDto?, onBack: () -> Unit) {
     FamilyCard {
-        FamilySectionHeading(
-            icon = Icons.Filled.Lock,
-            title = if (question == null) "세이프 암구호 설정" else "세이프 암구호 수정",
-            description = "가족만 답을 알 수 있는 질문을 정해 주세요.",
-        )
-        OutlinedTextField(
-            value = questionInput,
-            onValueChange = { questionInput = it },
-            modifier = Modifier.fillMaxWidth(),
-            label = { Text("확인 질문") },
-            maxLines = 2,
-            enabled = !submitting,
-            shape = DundueniDefaultShape,
-            colors = dundueniOutlinedTextFieldColors(),
-        )
-        OutlinedTextField(
-            value = answer,
-            onValueChange = { answer = it },
-            modifier = Modifier.fillMaxWidth(),
-            label = { Text("암구호 정답") },
-            singleLine = true,
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-            enabled = !submitting,
-            visualTransformation = if (showAnswer) VisualTransformation.None else PasswordVisualTransformation(),
-            trailingIcon = {
-                TextButton(onClick = { showAnswer = !showAnswer }) {
-                    Text(if (showAnswer) "숨기기" else "보기")
+        FamilySectionHeading(icon = Icons.Filled.Lock, title = "우리 가족 세이프 암구호")
+        SafeCodeQuestion(safeCode)
+        safeCode?.updatedAt.toFamilyDateLabel()?.let { FamilyDescription("마지막 변경 $it") }
+        FamilyDescription("암구호 등록과 변경은 재인증 기능이 연결되면 이용할 수 있어요.")
+    }
+    TextButton(onClick = onBack, modifier = Modifier.fillMaxWidth()) { Text("돌아가기") }
+}
+
+@Composable
+private fun SafeCodeQuestion(safeCode: FamilySafeCodeDto?) {
+    when (safeCode?.configured) {
+        true -> {
+            val question = safeCode.questionText
+            if (question.isNullOrBlank()) {
+                FamilyDescription("확인 질문을 불러오지 못했어요.")
+            } else {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = DundueniDefaultShape,
+                    color = SoftBlue,
+                    contentColor = BrandInk,
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Text("확인 질문", color = ProtectiveBlue, style = MaterialTheme.typography.labelLarge)
+                        Text(question, style = MaterialTheme.typography.bodyLarge)
+                    }
                 }
-            },
-            shape = DundueniDefaultShape,
-            colors = dundueniOutlinedTextFieldColors(),
-        )
-        Surface(
-            modifier = Modifier.fillMaxWidth(),
-            shape = DundueniDefaultShape,
-            color = SoftCaution,
-            contentColor = CautionInk,
-        ) {
-            Text(
-                "긴 문장보다 가족이 바로 떠올릴 수 있는 짧은 답이 좋아요.",
-                modifier = Modifier.padding(12.dp),
-                style = MaterialTheme.typography.bodySmall,
-            )
+            }
         }
-    }
-    FamilyCard {
-        FamilySwitch(
-            label = "가족에게 암구호 변경 알림",
-            description = "암구호를 저장할 때 변경 사실을 가족에게 알려요.",
-            checked = notifyFamily,
-            enabled = !submitting,
-        ) {
-            notifyFamily = it
-        }
-    }
-    DundueniButton(
-        text = "암구호 저장",
-        onClick = { onSave(questionInput.trim(), answer.trim(), notifyFamily) },
-        modifier = Modifier.fillMaxWidth(),
-        type = DundueniButtonType.SECONDARY,
-        enabled = questionInput.isNotBlank() && answer.isNotBlank() && !submitting,
-    )
-    TextButton(onClick = onCancel, modifier = Modifier.fillMaxWidth()) {
-        Text("취소하고 돌아가기")
+        false -> FamilyDescription("등록된 암구호가 없어요.")
+        null -> FamilyDescription("암구호 정보를 불러오지 못했어요.")
     }
 }
 
