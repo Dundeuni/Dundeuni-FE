@@ -12,7 +12,16 @@ data class AuthSession(
     val onboardingCompleted: Boolean? = null,
     val email: String? = null,
     val nickname: String? = null,
+    val refreshToken: String? = null,
+    val refreshExpiresAtEpochMillis: Long? = null,
 ) {
+    init {
+        require(
+            (refreshToken == null && refreshExpiresAtEpochMillis == null) ||
+                (!refreshToken.isNullOrBlank() && refreshExpiresAtEpochMillis != null && refreshExpiresAtEpochMillis > 0),
+        ) { "Refresh token and expiry must be stored together" }
+    }
+
     fun expiresAtEpochSeconds(): Long? = JwtAccessToken.expiresAtEpochSeconds(accessToken)?.let {
         minOf(it, serverExpiresAtEpochSeconds ?: it)
     }

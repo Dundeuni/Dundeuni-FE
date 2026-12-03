@@ -18,12 +18,17 @@ internal fun checked(condition: Boolean, message: String) {
     if (!condition) throw PreparedApiProtocolException(message)
 }
 
-internal fun <T> Response<PreparedApiEnvelope<T>>.requireResult(status: Int, code: String): T {
+internal fun <T> Response<PreparedApiEnvelope<T>>.requireResult(status: Int, code: String): T =
+    requireSuccess(status, code).result ?: throw PreparedApiProtocolException("Unexpected $code response")
+
+internal fun <T> Response<PreparedApiEnvelope<T>>.requireSuccess(
+    status: Int,
+    code: String,
+): PreparedApiEnvelope<T> {
     if (code() != status) throw failure()
     val envelope = body()
-    checked(envelope?.isSuccess == true && envelope.code == code && envelope.result != null,
-        "Unexpected $code response")
-    return envelope!!.result!!
+    checked(envelope?.isSuccess == true && envelope.code == code, "Unexpected $code response")
+    return envelope!!
 }
 
 internal fun <T> Response<*>.requireData(status: Int, success: Boolean?, data: T?): T {

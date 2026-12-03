@@ -35,6 +35,10 @@ class AndroidEncryptedAuthSessionStore(context: Context) : AuthSessionStore {
                 if (json.has("onboardingCompleted")) json.getBoolean("onboardingCompleted") else null,
                 email = json.optString("email", "").takeIf { it.isNotBlank() },
                 nickname = json.optString("nickname", "").takeIf { it.isNotBlank() },
+                refreshToken = json.optString("refreshToken", "").takeIf { it.isNotBlank() },
+                refreshExpiresAtEpochMillis = if (json.has("refreshExpiresAtEpochMillis")) {
+                    json.getLong("refreshExpiresAtEpochMillis")
+                } else null,
             ).takeIf { it.expiresAtEpochSeconds() != null }
         }.getOrElse {
             preferences.edit().remove(SESSION_KEY).commit()
@@ -53,6 +57,8 @@ class AndroidEncryptedAuthSessionStore(context: Context) : AuthSessionStore {
             .put("onboardingCompleted", session.onboardingCompleted)
             .put("email", session.email)
             .put("nickname", session.nickname)
+            .put("refreshToken", session.refreshToken)
+            .put("refreshExpiresAtEpochMillis", session.refreshExpiresAtEpochMillis)
             .toString()
             .toByteArray(Charsets.UTF_8)
         val cipher = Cipher.getInstance(TRANSFORMATION)

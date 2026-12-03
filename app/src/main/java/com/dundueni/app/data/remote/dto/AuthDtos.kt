@@ -5,6 +5,19 @@ class AuthEnvelope<T>(val isSuccess: Boolean?, val code: String?, val message: S
 class EmailCodeRequest(val email: String)
 class VerifyEmailCodeRequest(val verificationId: String, val code: String)
 class LoginRequest(val email: String, val password: String)
+class LocalSignUpRequest(val email: String, val password: String, val nickname: String)
+class RefreshTokenRequest(val refreshToken: String)
+
+class LocalAuthUserDto(val id: String?, val email: String?, val nickname: String?, val createdAt: String?)
+class LocalAuthTokenResult(
+    val user: LocalAuthUserDto?,
+    val tokenType: String?,
+    val accessToken: String?,
+    val refreshToken: String?,
+    val expiresIn: Int?,
+    val refreshExpiresAt: String?,
+)
+
 class SignUpRequest(
     val email: String,
     val password: String,
