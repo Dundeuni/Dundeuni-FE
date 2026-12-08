@@ -1,12 +1,13 @@
 package com.dundueni.app.feature.analysis
 
+import android.graphics.Bitmap
+import android.graphics.RectF
 import com.dundueni.app.data.model.AnalysisResult
 import com.dundueni.app.data.model.TextAnalysisPhoneNumbers
 import com.dundueni.app.data.repository.AnalysisExecutionStatus
 import com.dundueni.app.data.remote.api.AnalysisSessionFailure
 import com.dundueni.app.data.remote.api.PhotoUpload
 import com.dundueni.app.data.remote.api.inspectionAuthMessage
-import android.graphics.Bitmap
 
 /**
  * 검사 화면이 무엇을 보여 줄지 결정하는 현재 상태를 표현한다.
@@ -17,7 +18,31 @@ import android.graphics.Bitmap
 sealed interface AnalysisUiState {
     data object Idle : AnalysisUiState
     data object Loading : AnalysisUiState
-    data class Selection(val upload: PhotoUpload, val preview: Bitmap) : AnalysisUiState
+    data class Selection(
+        val upload: PhotoUpload,
+        val preview: Bitmap,
+        val textBounds: List<RectF> = emptyList(),
+    ) : AnalysisUiState {
+        internal val regions: List<SelectionRegion> = upload.image?.let { image ->
+            val photos = upload.elements.orEmpty().mapNotNull { element ->
+                val id = element.elementId ?: return@mapNotNull null
+                val box = element.bbox ?: return@mapNotNull null
+                SelectionRegion(
+                    id, ScreenResultType.IMAGE,
+                    RectF(
+                        box.left.toFloat() / image.width,
+                        box.top.toFloat() / image.height,
+                        (box.left + box.width).toFloat() / image.width,
+                        (box.top + box.height).toFloat() / image.height,
+                    ),
+                )
+            }
+            photos + textBounds.mapIndexedNotNull { index, text ->
+                if (photos.any { it.coversText(text) }) null
+                else SelectionRegion("${upload.original?.elementId}:text:$index", ScreenResultType.TEXT, text)
+            }
+        }.orEmpty()
+    }
     data class Pending(val analysisId: String, val status: AnalysisExecutionStatus) : AnalysisUiState
     data class Success(val result: AnalysisResult) : AnalysisUiState
     data class ScreenSuccess(
@@ -55,6 +80,18 @@ sealed interface AnalysisUiState {
 }
 
 enum class ScreenResultType { IMAGE, TEXT }
+
+internal data class SelectionRegion(val elementId: String, val resultType: ScreenResultType, val bounds: RectF) {
+    val key: String get() = "${resultType.name}:$elementId"
+
+    fun coversText(text: RectF): Boolean {
+        val width = minOf(bounds.right, text.right) - maxOf(bounds.left, text.left)
+        val height = minOf(bounds.bottom, text.bottom) - maxOf(bounds.top, text.top)
+        if (width <= 0f || height <= 0f) return false
+        val coverage = width * height / (text.width() * text.height())
+        return coverage >= 0.90f - 0.000001f // Allow for the normalized coordinates' rounding error.
+    }
+}
 
 enum class AnalysisErrorKind(val message: String) {
     PHOTO_DETECTION("사진 후보를 찾는 중 오류가 발생했습니다. 이미지를 다시 업로드해 주세요."),

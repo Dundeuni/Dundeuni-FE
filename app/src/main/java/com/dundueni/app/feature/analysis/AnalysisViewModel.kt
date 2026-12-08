@@ -1,5 +1,6 @@
 package com.dundueni.app.feature.analysis
 
+import android.graphics.RectF
 import androidx.annotation.MainThread
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -17,6 +18,7 @@ import com.dundueni.app.data.repository.AnalysisFailedException
 import com.dundueni.app.data.repository.AnalysisNotCompletedException
 import com.dundueni.app.data.repository.PhotoSelectionRepository
 import com.dundueni.app.data.image.ImageResolutionException
+import java.io.File
 import java.io.IOException
 import java.io.InterruptedIOException
 import java.util.UUID
@@ -43,6 +45,7 @@ import okhttp3.MultipartBody
 class AnalysisViewModel(
     private val repository: AnalysisResultRepository,
     photoSelectionProvider: (() -> PhotoSelectionRepository)? = null,
+    private val inputProcessor: AnalysisInputProcessor? = null,
     private val screenCropApi: (() -> TextAnalysisApiService)? = null,
 ) : ViewModel() {
     private val photoSelection by lazy { photoSelectionProvider?.invoke() }
@@ -55,6 +58,7 @@ class AnalysisViewModel(
     private var screenTextPhoneNumbers: TextAnalysisPhoneNumbers? = null
     private var screenResultType: ScreenResultType? = null
     private var selectionPart: MultipartBody.Part? = null
+    private var selectionCaptureFile: File? = null
     private var selectionScreenCrop = false
     private var pendingUploadId: String? = null
     var attemptId: String = UUID.randomUUID().toString()
@@ -76,12 +80,19 @@ class AnalysisViewModel(
                 cancelUpload()
                 val input = prepare()
                 prepared = true
-                val upload = checkNotNull(photoSelection).upload(input.part)
+                val (upload, textBounds) = coroutineScope {
+                    val text = async {
+                        if (screenCrop) detectScreenText(input.captureFile) else emptyList()
+                    }
+                    val uploaded = checkNotNull(photoSelection).upload(input.part)
+                    pendingUploadId = uploaded.uploadId
+                    uploaded to text.await()
+                }
                 ensureActive()
                 selectionPart = input.part
+                selectionCaptureFile = input.captureFile
                 selectionScreenCrop = screenCrop
-                pendingUploadId = upload.uploadId
-                mutableUiState.value = AnalysisUiState.Selection(upload, input.preview)
+                mutableUiState.value = AnalysisUiState.Selection(upload, input.preview, textBounds)
             } catch (cancelled: CancellationException) {
                 mutableUiState.value = AnalysisUiState.Idle
                 throw cancelled
@@ -94,16 +105,26 @@ class AnalysisViewModel(
         }
     }
 
+    private suspend fun detectScreenText(file: File?): List<RectF> = try {
+        if (file == null) emptyList() else inputProcessor?.detectScreenText(file).orEmpty()
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (_: Exception) {
+        emptyList()
+    } catch (_: OutOfMemoryError) {
+        emptyList()
+    }
+
     @MainThread
     fun choosePhoto(elementId: String, resultType: ScreenResultType? = null) {
         val selection = mutableUiState.value as? AnalysisUiState.Selection ?: return
         if (requestJob?.isActive == true) return
         val uploadId = selection.upload.uploadId ?: return
         val screenType = if (selectionScreenCrop) resultType ?: ScreenResultType.IMAGE else null
-        if (screenType != ScreenResultType.TEXT) {
-            val choices = listOfNotNull(selection.upload.original) + selection.upload.elements.orEmpty()
-            if (choices.none { it.elementId == elementId }) return
-        }
+        val isOriginal = selection.upload.original?.elementId == elementId
+        val regionType = screenType ?: ScreenResultType.IMAGE
+        val region = selection.regions.firstOrNull { it.resultType == regionType && it.elementId == elementId }
+        if (!isOriginal && region == null) return
         screenResultType = screenType
         screenImage = null
         screenText = null
@@ -122,7 +143,7 @@ class AnalysisViewModel(
                         publishScreenResult()
                     }
                     ScreenResultType.TEXT -> {
-                        val text = attempt { analyzeSelectedScreenText() }
+                        val text = attempt { analyzeSelectedScreenText(region?.bounds) }
                         ensureActive()
                         screenText = text
                         publishScreenResult()
@@ -153,8 +174,10 @@ class AnalysisViewModel(
         pollPendingInspection(pending, repository::findResultForDisplay)
     }
 
-    private suspend fun analyzeSelectedScreenText(): ScreenCropAnalysis = try {
-        analyzeScreenText(checkNotNull(selectionPart))
+    private suspend fun analyzeSelectedScreenText(bounds: RectF?): ScreenCropAnalysis = try {
+        val part = if (bounds == null) checkNotNull(selectionPart)
+        else checkNotNull(inputProcessor).prepareScreenTextRegion(checkNotNull(selectionCaptureFile), bounds)
+        analyzeScreenText(part)
     } catch (pending: AnalysisNotCompletedException) {
         pollPendingInspection(pending, ::findScreenText)
     }
