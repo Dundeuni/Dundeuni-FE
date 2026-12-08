@@ -49,8 +49,6 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.disabled
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.dundueni.app.feature.history.HistoryType
@@ -245,18 +243,20 @@ private fun AnalysisSelectionScreen(
     val sectionTitleStyle = if (easy) typography.titleLarge else typography.titleMedium
     val guidanceStyle = if (easy) typography.bodyLarge else typography.bodyMedium
     val upload = state.upload
-    val image = checkNotNull(upload.image)
     val originalElementId = checkNotNull(upload.original?.elementId)
-    val candidates = upload.elements.orEmpty()
+    val candidates = state.regions
     var selectingPart by rememberSaveable(upload.uploadId, initialSelectionElementId) {
         mutableStateOf(candidates.isNotEmpty() && initialSelectionElementId != originalElementId)
     }
-    var selectedRegionId by rememberSaveable(upload.uploadId, initialSelectionElementId) {
-        mutableStateOf(candidates.firstOrNull { it.elementId == initialSelectionElementId }?.elementId)
+    var selectedRegionKey by rememberSaveable(upload.uploadId, initialSelectionElementId) {
+        mutableStateOf(candidates.firstOrNull {
+            it.resultType == ScreenResultType.IMAGE && it.elementId == initialSelectionElementId
+        }?.key)
     }
-    val selectedElementId = if (selectingPart) selectedRegionId else originalElementId
-    val selectRegion: (String) -> Unit = { elementId ->
-        selectedRegionId = if (selectingPart && selectedRegionId == elementId) null else elementId
+    val selectedRegion = candidates.firstOrNull { it.key == selectedRegionKey }
+    val canInspect = !selectingPart || selectedRegion != null
+    val selectRegion: (SelectionRegion) -> Unit = { region ->
+        selectedRegionKey = if (selectingPart && selectedRegionKey == region.key) null else region.key
         selectingPart = true
     }
 
@@ -289,26 +289,30 @@ private fun AnalysisSelectionScreen(
                     verticalArrangement = if (easy) Arrangement.spacedBy(10.dp) else Arrangement.Top,
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    val inspectImageLabel = if (selectingPart) "선택한 부분 검사하기" else "전체 이미지 검사하기"
-                    val inspectImage: () -> Unit = {
-                        selectedElementId?.let { onChoosePhoto(it, ScreenResultType.IMAGE.takeIf { fromScreen }) }
+                    val inspectLabel = if (selectingPart) "선택한 부분 검사하기" else "전체 이미지 검사하기"
+                    val inspect: () -> Unit = {
+                        if (selectingPart) {
+                            selectedRegion?.let { onChoosePhoto(it.elementId, it.resultType.takeIf { fromScreen }) }
+                        } else {
+                            onChoosePhoto(originalElementId, ScreenResultType.IMAGE.takeIf { fromScreen })
+                        }
                     }
                     if (easy) {
                         Button(
-                            onClick = inspectImage,
+                            onClick = inspect,
                             modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp),
-                            enabled = selectedElementId != null,
+                            enabled = canInspect,
                             shape = DundueniPillShape,
                             colors = ButtonDefaults.buttonColors(disabledContainerColor = DisabledSurface),
                         ) {
-                            Text(inspectImageLabel, style = typography.titleMedium, textAlign = TextAlign.Center)
+                            Text(inspectLabel, style = typography.titleMedium, textAlign = TextAlign.Center)
                         }
                     } else {
                         DundueniButton(
-                            text = inspectImageLabel,
-                            onClick = inspectImage,
+                            text = inspectLabel,
+                            onClick = inspect,
                             modifier = Modifier.fillMaxWidth(),
-                            enabled = selectedElementId != null,
+                            enabled = canInspect,
                         )
                     }
                     if (fromScreen && !selectingPart) {
@@ -347,7 +351,8 @@ private fun AnalysisSelectionScreen(
                         color = BrandInk,
                     )
                     Text(
-                        "이미지 전체를 검사하거나, 표시된 사진 영역을 하나 선택할 수 있어요.",
+                        if (fromScreen) "이미지 전체를 검사하거나, 표시된 사진 또는 텍스트 영역을 선택할 수 있어요."
+                        else "이미지 전체를 검사하거나, 표시된 사진 영역을 하나 선택할 수 있어요.",
                         style = if (easy) typography.titleMedium else typography.bodyLarge,
                         color = SecondaryInk,
                     )
@@ -398,21 +403,19 @@ private fun AnalysisSelectionScreen(
                         if (selectingPart) {
                             Canvas(Modifier.fillMaxSize().pointerInput(upload.uploadId) {
                                 detectTapGestures { tap ->
-                                    val x = tap.x * image.width / size.width
-                                    val y = tap.y * image.height / size.height
-                                    val candidate = candidates.lastOrNull { candidate ->
-                                        val box = candidate.bbox ?: return@lastOrNull false
-                                        x >= box.left && x <= box.left + box.width &&
-                                            y >= box.top && y <= box.top + box.height
-                                    }
-                                    candidate?.elementId?.let(selectRegion)
+                                    val x = tap.x / size.width
+                                    val y = tap.y / size.height
+                                    candidates.lastOrNull { candidate ->
+                                        val box = candidate.bounds
+                                        x >= box.left && x <= box.right && y >= box.top && y <= box.bottom
+                                    }?.let(selectRegion)
                                 }
                             }) {
                                 candidates.forEach { candidate ->
-                                    val box = candidate.bbox ?: return@forEach
-                                    val selected = candidate.elementId == selectedRegionId
-                                    val offset = Offset(box.left * size.width / image.width, box.top * size.height / image.height)
-                                    val bounds = Size(box.width * size.width / image.width, box.height * size.height / image.height)
+                                    val box = candidate.bounds
+                                    val selected = candidate.key == selectedRegionKey
+                                    val offset = Offset(box.left * size.width, box.top * size.height)
+                                    val bounds = Size(box.width() * size.width, box.height() * size.height)
                                     if (selected) drawRect(ProtectiveBlue.copy(alpha = 0.16f), offset, bounds)
                                     drawRect(
                                         color = if (selected) ProtectiveBlue else Caution,
@@ -426,7 +429,8 @@ private fun AnalysisSelectionScreen(
                     }
                     if (selectingPart) {
                         Text(
-                            "이미지의 테두리 안이나 아래 목록에서 사진 영역을 눌러 주세요.",
+                            if (fromScreen) "이미지의 테두리 안이나 아래 목록에서 검사할 영역을 눌러 주세요."
+                            else "이미지의 테두리 안이나 아래 목록에서 사진 영역을 눌러 주세요.",
                             style = guidanceStyle,
                             color = SecondaryInk,
                         )
@@ -439,7 +443,8 @@ private fun AnalysisSelectionScreen(
                     Text("검사 영역", style = sectionTitleStyle, color = BrandInk)
                     if (candidates.isEmpty()) {
                         Text(
-                            "선택할 사진 영역을 찾지 못했어요. 전체 이미지는 검사할 수 있어요.",
+                            if (fromScreen) "선택할 사진이나 텍스트 영역을 찾지 못했어요. 화면 전체는 검사할 수 있어요."
+                            else "선택할 사진 영역을 찾지 못했어요. 전체 이미지는 검사할 수 있어요.",
                             style = guidanceStyle,
                             color = SecondaryInk,
                         )
@@ -448,9 +453,12 @@ private fun AnalysisSelectionScreen(
                             Modifier.selectableGroup(),
                             verticalArrangement = Arrangement.spacedBy(if (easy) 12.dp else 8.dp),
                         ) {
+                            val photoCount = candidates.count { it.resultType == ScreenResultType.IMAGE }
                             candidates.forEachIndexed { index, candidate ->
-                                val elementId = checkNotNull(candidate.elementId)
-                                val selected = selectingPart && selectedRegionId == elementId
+                                val selected = selectingPart && selectedRegionKey == candidate.key
+                                val label = if (candidate.resultType == ScreenResultType.TEXT) {
+                                    "텍스트 영역 ${index - photoCount + 1}"
+                                } else "사진 영역 ${index + 1}"
                                 Surface(
                                     modifier = Modifier.fillMaxWidth(),
                                     shape = MaterialTheme.shapes.medium,
@@ -462,7 +470,7 @@ private fun AnalysisSelectionScreen(
                                 ) {
                                     Row(
                                         Modifier.fillMaxWidth()
-                                            .selectable(selected, role = Role.RadioButton, onClick = { selectRegion(elementId) })
+                                            .selectable(selected, role = Role.RadioButton, onClick = { selectRegion(candidate) })
                                             .heightIn(min = if (easy) 68.dp else 56.dp)
                                             .padding(horizontal = if (easy) 16.dp else 12.dp, vertical = 8.dp),
                                         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -470,28 +478,13 @@ private fun AnalysisSelectionScreen(
                                     ) {
                                         RadioButton(selected = selected, onClick = null)
                                         Text(
-                                            "사진 영역 ${index + 1}",
+                                            label,
                                             style = if (easy) typography.titleMedium else typography.bodyLarge,
                                             color = BrandInk,
                                         )
                                     }
                                 }
                             }
-                        }
-                    }
-                    Surface(
-                        modifier = Modifier.fillMaxWidth().semantics { disabled() },
-                        color = PageBackground,
-                        shape = MaterialTheme.shapes.medium,
-                        border = BorderStroke(1.dp, CanvasSubLayer),
-                    ) {
-                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text(
-                                "텍스트 부분 검사",
-                                style = if (easy) typography.titleMedium else typography.bodyLarge,
-                                color = SecondaryInk,
-                            )
-                            Text("이 화면에서는 문자 영역을 선택할 수 없어요.", style = guidanceStyle, color = SecondaryInk)
                         }
                     }
                 }

@@ -51,6 +51,9 @@ import com.google.gson.Gson
 class AnalysisActivity : ComponentActivity() {
     private val overlayOwner = "image-analysis:${UUID.randomUUID()}"
     private lateinit var viewModel: AnalysisViewModel
+    private val inputProcessor by lazy {
+        AnalysisInputProcessor(applicationContext.contentResolver, applicationContext.cacheDir)
+    }
     private var captureFile: File? = null
     private var movingInspectionToBackground = false
     private var closingAnalysis = false
@@ -94,6 +97,7 @@ class AnalysisActivity : ComponentActivity() {
                     results,
                     screenCropApi = { AnalysisFlowDependencies.createTextApiService(applicationContext) },
                     photoSelectionProvider = { AnalysisFlowDependencies.createPhotoSelectionRepository(applicationContext, results) },
+                    inputProcessor = inputProcessor,
                 ) as T
             }
         })[AnalysisViewModel::class.java]
@@ -174,13 +178,12 @@ class AnalysisActivity : ComponentActivity() {
 
     private fun startAnalysis() {
         if (showLimitIfExhausted(this)) { finish(); return }
-        val processor = AnalysisInputProcessor(applicationContext.contentResolver, applicationContext.cacheDir)
         val file = captureFile
         val uri = intent.data
         // 최초 실행과 재시도 모두 입력 준비부터 시작해 준비 실패도 검사 상태에 포함한다.
         viewModel.uploadPrepared(screenCrop = file != null) {
-            if (file != null) processor.prepareCaptureUpload(file)
-            else processor.preparePhotoUpload(ImageInput.PhotoPicker(requireNotNull(uri)))
+            if (file != null) inputProcessor.prepareCaptureUpload(file)
+            else inputProcessor.preparePhotoUpload(ImageInput.PhotoPicker(requireNotNull(uri)))
         }
     }
 
