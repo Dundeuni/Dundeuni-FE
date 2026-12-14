@@ -31,7 +31,11 @@ import com.dundueni.app.feature.analysis.toPresentedResult
 import com.dundueni.app.feature.history.HistoryType
 import com.dundueni.app.ui.theme.DundueniFETheme
 import com.dundueni.app.feature.home.returnToHome
-import com.dundueni.app.feature.analysis.redirectOnInvalidInspectionSession
+import com.dundueni.app.feature.analysis.requireInspectionOwner
+import com.dundueni.app.data.auth.AuthSessionRuntime
+import com.dundueni.app.BuildConfig
+import com.dundueni.app.feature.analysis.EXTRA_INSPECTION_OWNER
+import com.dundueni.app.feature.analysis.bindInspectionOwner
 import com.dundueni.app.feature.floatingbutton.FloatingButtonManager
 import com.google.gson.Gson
 import java.io.IOException
@@ -65,35 +69,52 @@ class AnalysisResultActivity : ComponentActivity() {
             resultJson: String,
             isDemo: Boolean = false,
             suspendFloatingButton: Boolean = false,
+            owner: String? = AuthSessionRuntime.owner(context),
         ): Intent = createDeliveryIntent(
-            context, AnalysisResultDelivery(resultJson = resultJson), isDemo, suspendFloatingButton,
+            context, AnalysisResultDelivery(resultJson = resultJson), isDemo, suspendFloatingButton, owner,
         )
 
-        internal suspend fun createPhoneResultIntent(context: Context, result: AnalysisResult): Intent =
+        internal suspend fun createPhoneResultIntent(context: Context, result: AnalysisResult, owner: String?,
+            isCurrentOwner: (String?) -> Boolean = { AuthSessionRuntime.isOwner(context, it) }): Intent =
             withContext(Dispatchers.IO) {
-                createIntent(context.applicationContext, Gson().toJson(result), suspendFloatingButton = true)
+                createDeliveryIntent(context.applicationContext, AnalysisResultDelivery(resultJson = Gson().toJson(result)),
+                    false, true, owner, isCurrentOwner)
             }
 
-        internal fun createScreenIntent(context: Context, screen: AnalysisUiState.ScreenSuccess): Intent =
-            createDeliveryIntent(context, AnalysisResultDelivery(screen = screen), false, true)
+        internal fun createScreenIntent(context: Context, screen: AnalysisUiState.ScreenSuccess, owner: String,
+            isCurrentOwner: (String?) -> Boolean = { AuthSessionRuntime.isOwner(context, it) }): Intent =
+            createDeliveryIntent(context, AnalysisResultDelivery(screen = screen), false, true, owner, isCurrentOwner)
 
-        private fun createDeliveryIntent(
+        internal fun createDeliveryIntent(
             context: Context,
             delivery: AnalysisResultDelivery,
             isDemo: Boolean,
             suspendFloatingButton: Boolean,
+            owner: String?,
+            isCurrentOwner: (String?) -> Boolean = { AuthSessionRuntime.isOwner(context, it) },
         ): Intent {
-            val key = AnalysisResultDeliveryStore(context.cacheDir).write(delivery)
+            if (!(BuildConfig.DEBUG && isDemo) && !isCurrentOwner(owner)) {
+                throw IOException("Result session ended")
+            }
+            val key = AnalysisResultDeliveryStore(context.cacheDir, owner).write(delivery)
+            if (!isDemo && !isCurrentOwner(owner)) {
+                owner?.let { com.dundueni.app.data.auth.SessionArtifacts.discard(context, it) }
+                throw IOException("Result session ended")
+            }
             return Intent(context, AnalysisResultActivity::class.java)
+                .bindInspectionOwner(context, owner)
                 .putExtra(EXTRA_RESULT_KEY, key)
                 .putExtra(EXTRA_IS_DEMO, isDemo)
                 .putExtra(EXTRA_SUSPEND_FLOATING_BUTTON, suspendFloatingButton)
         }
 
-        internal fun readDelivery(context: Context, intent: Intent): AnalysisResultDelivery? {
-            val key = intent.getStringExtra(EXTRA_RESULT_KEY)
-            if (key != null) return AnalysisResultDeliveryStore(context.cacheDir).read(key)
-            return intent.getStringExtra(EXTRA_RESULT_JSON)?.let { AnalysisResultDelivery(resultJson = it) }
+        internal fun readDelivery(context: Context, intent: Intent,
+            isCurrentOwner: (String?) -> Boolean = { AuthSessionRuntime.isOwner(context, it) }): AnalysisResultDelivery? {
+            val owner = intent.getStringExtra(EXTRA_INSPECTION_OWNER)
+            val demo = BuildConfig.DEBUG && intent.getBooleanExtra(EXTRA_IS_DEMO, false)
+            if (!demo && !isCurrentOwner(owner)) return null
+            val key = intent.getStringExtra(EXTRA_RESULT_KEY) ?: return null
+            return AnalysisResultDeliveryStore(context.cacheDir, owner).read(key)
         }
     }
 
@@ -113,10 +134,10 @@ class AnalysisResultActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        if (!intent.getBooleanExtra(EXTRA_IS_DEMO, false)) redirectOnInvalidInspectionSession()
+        val isDemo = BuildConfig.DEBUG && intent.getBooleanExtra(EXTRA_IS_DEMO, false)
+        if (!isDemo && requireInspectionOwner() == null) return
         enableEdgeToEdge()
         lifecycleScope.launch { loadResult() }
-        val isDemo = intent.getBooleanExtra(EXTRA_IS_DEMO, false)
         setContent {
             DundueniFETheme {
                 val displayed = result
@@ -170,7 +191,13 @@ class AnalysisResultActivity : ComponentActivity() {
             if (updated != cached) {
                 try {
                     withContext(Dispatchers.IO) {
-                        AnalysisResultDeliveryStore(cacheDir).write(AnalysisResultDelivery(screen = updated), key)
+                        val owner = intent.getStringExtra(EXTRA_INSPECTION_OWNER)
+                        if (AuthSessionRuntime.isOwner(this@AnalysisResultActivity, owner)) {
+                            AnalysisResultDeliveryStore(cacheDir, owner).write(AnalysisResultDelivery(screen = updated), key)
+                            if (!AuthSessionRuntime.isOwner(this@AnalysisResultActivity, owner)) {
+                                owner?.let { com.dundueni.app.data.auth.SessionArtifacts.discard(this@AnalysisResultActivity, it) }
+                            }
+                        }
                     }
                     cached = updated
                 } catch (_: IOException) {

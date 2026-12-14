@@ -7,6 +7,9 @@
 -->
 <full-backup-content>
     <exclude domain="sharedpref" path="auth_session.xml" />
+        <exclude domain="sharedpref" path="account_private.xml" />
+        <exclude domain="sharedpref" path="dundueni_settings.xml" />
+        <exclude domain="sharedpref" path="analysis_result_history.xml" />
     <!--
    <include domain="sharedpref" path="."/>
    <exclude domain="sharedpref" path="device.xml"/>

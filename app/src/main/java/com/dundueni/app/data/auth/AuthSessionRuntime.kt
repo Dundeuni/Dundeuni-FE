@@ -4,6 +4,7 @@ import android.content.Context
 import com.dundueni.app.data.remote.api.AnalysisSessionException
 import com.dundueni.app.data.remote.api.AnalysisSessionFailure
 import com.dundueni.app.data.repository.AuthUser
+import com.dundueni.app.feature.floatingbutton.FloatingButtonPreferences
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -12,20 +13,89 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.launch
 
 /** Small process-wide bridge used by app entry points and OkHttp's worker thread. */
 object AuthSessionRuntime {
     @Volatile private var store: AuthSessionStore? = null
     @Volatile private var refresher: AuthSessionRefresher? = null
     private val refreshScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val sessionRevisionMutable = MutableStateFlow(0L)
+    internal val sessionRevision = sessionRevisionMutable.asStateFlow()
     private val unauthorizedRevisionMutable = MutableStateFlow(0L)
     val unauthorizedRevision: StateFlow<Long> = unauthorizedRevisionMutable.asStateFlow()
 
     fun store(context: Context): AuthSessionStore = store ?: synchronized(this) {
-        store ?: AndroidEncryptedAuthSessionStore(context.applicationContext).also { store = it }
+        store ?: run {
+            val app = context.applicationContext
+            val encrypted = AndroidEncryptedAuthSessionStore(app)
+            val currentOwner = encrypted.read()?.localId
+            SessionArtifacts.discardUnowned(app, currentOwner)
+            object : AuthSessionStore {
+                private var observedOwner = currentOwner
+
+                @Synchronized override fun read(): AuthSession? = encrypted.read().also {
+                    observe(it?.localId)
+                }
+
+                @Synchronized override fun save(session: AuthSession) {
+                    encrypted.save(session)
+                    observe(session.localId)
+                }
+
+                @Synchronized override fun clear() {
+                    try {
+                        encrypted.clear()
+                    } finally {
+                        observe(encrypted.read()?.localId)
+                    }
+                }
+
+                private fun observe(owner: String?) {
+                    val previous = observedOwner
+                    if (previous == owner) return
+                    observedOwner = owner
+                    sessionRevisionMutable.update { it + 1 }
+                    previous?.let { owner ->
+                        app.getSharedPreferences(FloatingButtonPreferences.PREFERENCES_NAME, Context.MODE_PRIVATE)
+                            .edit().putBoolean(FloatingButtonPreferences.KEY_ENABLED, false).apply()
+                        refreshScope.launch { SessionArtifacts.discard(app, owner) }
+                    }
+                }
+            }.also { store = it }
+        }
     }
 
-    internal suspend fun restore(context: Context): SessionRestoreResult = coordinator(context).restore()
+    internal fun owner(context: Context): String? = store(context).read()
+        ?.takeIf { it.source == AuthSessionSource.BACKEND }?.localId
+
+    internal fun isOwner(context: Context, owner: String?): Boolean =
+        owner != null && this.owner(context) == owner
+
+    /** Bind repositories before asynchronous input processing starts. Token rotation keeps this owner. */
+    internal fun boundStore(context: Context, owner: String? = owner(context)): AuthSessionStore {
+        val sessions = store(context)
+        return object : AuthSessionStore {
+            override fun read() = sessions.read()?.takeIf { owner != null && it.localId == owner }
+            override fun save(session: AuthSession) = error("Read-only session view")
+            override fun clear() = error("Read-only session view")
+        }
+    }
+
+    @Volatile private var attempts: AuthenticationAttempts? = null
+
+    internal fun beginAuthentication(context: Context): AuthenticationAttempts.Attempt {
+        val sessions = store(context)
+        return synchronized(sessions) {
+            val coordinator = attempts ?: AuthenticationAttempts(sessions).also { attempts = it }
+            coordinator.begin()
+        }
+    }
+
+    internal suspend fun restore(context: Context): SessionRestoreResult =
+        withTimeoutOrNull(25_000L) { coordinator(context).restore() }
+            ?: SessionRestoreResult.Retry(store(context).read()?.refreshExpiresAtEpochMillis)
 
     internal suspend fun me(context: Context, session: AuthSession): SessionRequestResult<AuthUser> {
         val repository = AuthDependencies.authRepository ?: return SessionRequestResult.Retry
@@ -41,13 +111,13 @@ object AuthSessionRuntime {
     internal fun inspectionSession(context: Context, expected: AuthSession?, rejected: Boolean): AuthSession {
         if (expected?.source != AuthSessionSource.BACKEND) {
             val sessions = store(context)
-            synchronized(sessions) {
-                if (expected != null) onUnauthorized(expected.accessToken)
-                else if (sessions.read() == null) onInvalidated()
-            }
+            if (expected != null) synchronized(sessions) { onUnauthorized(expected.accessToken) }
             throw AnalysisSessionException(AnalysisSessionFailure.SIGN_IN_REQUIRED)
         }
-        return when (val result = runBlocking { coordinator(context).restoreForInspection(expected, rejected) }) {
+        return when (val result = runBlocking {
+            withTimeoutOrNull(25_000L) { coordinator(context).restoreForInspection(expected, rejected) }
+                ?: SessionRestoreResult.Retry(expected.refreshExpiresAtEpochMillis)
+        }) {
             is SessionRestoreResult.Ready -> requireNotNull(result.session)
             SessionRestoreResult.SignInRequired -> throw AnalysisSessionException(AnalysisSessionFailure.SIGN_IN_REQUIRED)
             is SessionRestoreResult.Retry -> throw AnalysisSessionException(AnalysisSessionFailure.CHECK_FAILED)

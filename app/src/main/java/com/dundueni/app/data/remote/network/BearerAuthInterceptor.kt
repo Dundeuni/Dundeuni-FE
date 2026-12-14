@@ -36,7 +36,7 @@ class BearerAuthInterceptor(
                 invalidate(session.accessToken)
             }
         }
-        val response = chain.proceed(request.build())
+        val response = chain.proceed(request.build().withoutImplicitWriteReplay())
         if (attachedToken != null && (response.code == 401 || response.isAuth401())) {
             invalidate(attachedToken!!)
         }
@@ -71,12 +71,22 @@ class BearerAuthInterceptor(
 
     private fun Interceptor.Chain.sendInspection(request: Request, session: AuthSession): Response {
         if (call().isCanceled()) throw IOException("Canceled")
-        val authenticated = request.newBuilder().header("Authorization", "Bearer ${session.accessToken}")
-        val body = request.body
-        // Disable OkHttp follow-up sends for writes. Explicit auth replay uses the original body.
-        if (body != null) authenticated.method(request.method, SingleSendBody(body))
-        return proceed(authenticated.build())
+        if (sessionStore.read()?.localId != session.localId) {
+            throw AnalysisSessionException(AnalysisSessionFailure.SIGN_IN_REQUIRED)
+        }
+        val authenticated = request.newBuilder().header("Authorization", "Bearer ${session.accessToken}").build()
+        val response = proceed(authenticated.withoutImplicitWriteReplay())
+        if (call().isCanceled() || sessionStore.read()?.localId != session.localId) {
+            response.close()
+            throw IOException("Inspection session ended")
+        }
+        return response
     }
+
+    // Disable implicit write follow-ups, including Retry-After. Explicit auth replay uses the original body.
+    private fun Request.withoutImplicitWriteReplay(): Request = body?.let {
+        newBuilder().method(method, SingleSendBody(it)).build()
+    } ?: this
 
     private fun Request.canReplayInspection(): Boolean = method == "GET" ||
         (method == "POST" && !header("Idempotency-Key").isNullOrBlank() &&

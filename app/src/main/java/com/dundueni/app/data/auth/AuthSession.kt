@@ -17,6 +17,7 @@ data class AuthSession(
     val refreshExpiresAtEpochMillis: Long? = null,
     val userId: String? = null,
     val userCreatedAt: String? = null,
+    internal val localId: String = java.util.UUID.nameUUIDFromBytes(accessToken.toByteArray(Charsets.UTF_8)).toString(),
 ) {
     init {
         require(
@@ -58,7 +59,9 @@ object JwtAccessToken {
     fun expiresAtEpochSeconds(token: String): Long? = runCatching {
         val exp = claims(token).get("exp")
         require(exp != null && exp.isJsonPrimitive && exp.asJsonPrimitive.isNumber)
-        exp.asLong.takeIf { it > 0L }
+        val seconds = exp.asBigDecimal
+        require(seconds >= java.math.BigDecimal.ONE && seconds <= java.math.BigDecimal.valueOf(Long.MAX_VALUE / 1_000L))
+        seconds.toLong()
     }.getOrNull()
 
     internal fun sessionId(token: String): String? = runCatching {

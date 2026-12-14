@@ -5,6 +5,13 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.Service
 import android.content.Intent
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import com.dundueni.app.data.auth.AuthSessionRuntime
+import com.dundueni.app.feature.analysis.EXTRA_INSPECTION_OWNER
 import android.content.pm.ServiceInfo
 import android.graphics.Bitmap
 import android.graphics.PixelFormat
@@ -81,8 +88,21 @@ class MediaProjectionService : Service() {
         )
     }
 
+    private val sessionScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var sessionOwner: String? = null
+
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (!AuthSessionRuntime.isOwner(this, intent?.getStringExtra(EXTRA_INSPECTION_OWNER))) {
+            stopSession()
+            return START_NOT_STICKY
+        }
         if (sessionStarted) return START_NOT_STICKY
+        sessionOwner = intent?.getStringExtra(EXTRA_INSPECTION_OWNER)
+        sessionScope.launch {
+            AuthSessionRuntime.sessionRevision.collect {
+                if (!AuthSessionRuntime.isOwner(this@MediaProjectionService, sessionOwner)) stopSession()
+            }
+        }
         val resultCode = intent?.getIntExtra(EXTRA_RESULT_CODE, Activity.RESULT_CANCELED)
             ?: Activity.RESULT_CANCELED
         @Suppress("DEPRECATION")
@@ -297,6 +317,7 @@ class MediaProjectionService : Service() {
     }
 
     override fun onDestroy() {
+        sessionScope.cancel()
         stopSession()
         super.onDestroy()
     }

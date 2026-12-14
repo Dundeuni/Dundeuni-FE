@@ -20,6 +20,7 @@ class SignUpCredentialsActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
         val viewModel = ViewModelProvider(this, object : ViewModelProvider.Factory {
             override fun <T : ViewModel> create(modelClass: Class<T>): T {
                 require(modelClass == SignUpCredentialsViewModel::class.java)
@@ -29,7 +30,8 @@ class SignUpCredentialsActivity : ComponentActivity() {
                     marketingAgreed = intent.getBooleanExtra("marketing_agreed", false),
                     submitter = AuthDependencies.signUpSubmitter(),
                     policy = AuthInputPolicy.LOCAL,
-                    saveSession = AuthSessionRuntime.store(applicationContext)::save,
+                    saveSession = { error("Missing authentication attempt") },
+                    beginSessionCommit = { AuthSessionRuntime.beginAuthentication(applicationContext)::save },
                 ) as T
             }
         })[SignUpCredentialsViewModel::class.java]

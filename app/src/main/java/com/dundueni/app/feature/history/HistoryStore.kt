@@ -8,11 +8,13 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /** Reads PB-05's existing metadata store. No message, URL, or evidence text is persisted. */
-class HistoryStore(context: Context) {
+class HistoryStore private constructor(context: Context, private val account: com.dundueni.app.data.auth.AccountPreferences?,
+                                       private val legacy: Boolean) {
+    internal constructor(context: Context) : this(context, null, true)
     private val preferences = context.applicationContext.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
 
     fun read(): List<HistoryRecord> = synchronized(lock) {
-        val array = JSONArray(preferences.getString("results", "[]"))
+        val array = JSONArray(readJson())
         (0 until array.length()).mapNotNull { index ->
             runCatching {
                 val item = array.getJSONObject(index)
@@ -32,7 +34,7 @@ class HistoryStore(context: Context) {
     }
 
     fun save(result: AnalysisResult, savedAt: Long = System.currentTimeMillis()): Boolean = synchronized(lock) {
-        val previous = JSONArray(preferences.getString("results", "[]"))
+        val previous = JSONArray(readJson())
         val updated = JSONArray().put(JSONObject().apply {
             put("id", result.id)
             put("riskLevel", result.riskLevel.name)
@@ -47,27 +49,35 @@ class HistoryStore(context: Context) {
             if (item.optString("id") != result.id && updated.length() < 50) updated.put(item)
         }
         // Original message, URL and evidence text are never persisted.
-        preferences.edit().putString("results", updated.toString()).commit()
+        writeJson(updated.toString())
     }
 
     fun delete(id: String): Boolean = synchronized(lock) {
-        val current = JSONArray(preferences.getString("results", "[]"))
+        val current = JSONArray(readJson())
         val remaining = JSONArray()
         for (index in 0 until current.length()) {
             val item = current.optJSONObject(index) ?: continue
             if (item.optString("id") != id) remaining.put(item)
         }
-        preferences.edit().putString("results", remaining.toString()).commit()
+        writeJson(remaining.toString())
     }
 
     fun clear(): Boolean = synchronized(lock) {
-        preferences.edit().putString("results", "[]").commit()
+        writeJson("[]")
     }
+
+    private fun readJson(): String = if (legacy) preferences.getString("results", "[]") ?: "[]"
+        else account?.read("history") ?: "[]"
+
+    private fun writeJson(value: String): Boolean = if (legacy) preferences.edit().putString("results", value).commit()
+        else account?.write("history", value) == true
 
     private fun JSONObject.score(key: String): Double? =
         if (isNull(key) || !has(key)) null else optDouble(key).takeIf { it.isFinite() && it in 0.0..100.0 }
 
     companion object {
+        internal fun forAccount(context: Context) = HistoryStore(context,
+            com.dundueni.app.data.auth.AccountPreferences.current(context), false)
         internal const val PREFERENCES_NAME = "analysis_result_history"
         private val lock = Any()
     }

@@ -6,6 +6,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -42,7 +43,7 @@ class AuthSessionRefresherTest {
         assertEquals(1, requests)
         response.complete(fresh.copy(refreshExpiresAtEpochMillis = deadline + 30_000L))
 
-        val expected = fresh.copy(onboardingCompleted = true)
+        val expected = fresh.copy(onboardingCompleted = true, localId = expired.localId)
         assertEquals(SessionRestoreResult.Ready(expected), first.await())
         assertEquals(SessionRestoreResult.Ready(expected), second.await())
         assertEquals(expected, store.read())
@@ -69,6 +70,17 @@ class AuthSessionRefresherTest {
         assertEquals(1, invalidations)
     }
 
+    @Test fun unresponsiveRefreshReturnsRetryWithinLocalBudgetAndPreservesSession() = runTest {
+        val stalled = CompletableDeferred<AuthSession>()
+        val coordinator = AuthSessionRefresher(store, backgroundScope, { stalled.await() }, {}, { now })
+        val request = async { coordinator.restore() }
+        runCurrent()
+        advanceTimeBy(20_000L)
+        runCurrent()
+        assertEquals(SessionRestoreResult.Retry(deadline), request.await())
+        assertEquals(expired, store.read())
+    }
+
     @Test fun storageFailureRetriesTheNewPairWithoutReusingTheOldRefreshToken() = runTest {
         var requests = 0
         store.failNextSave = true
@@ -76,7 +88,7 @@ class AuthSessionRefresherTest {
 
         assertEquals(SessionRestoreResult.Retry(deadline), coordinator.restore())
         assertEquals(expired, store.read())
-        assertEquals(SessionRestoreResult.Ready(fresh.copy(onboardingCompleted = true)), coordinator.restore())
+        assertEquals(SessionRestoreResult.Ready(fresh.copy(onboardingCompleted = true, localId = expired.localId)), coordinator.restore())
         assertEquals(1, requests)
     }
 
@@ -122,7 +134,7 @@ class AuthSessionRefresherTest {
         assertEquals(SessionRequestResult.Complete(returnedUser), result)
         assertEquals(listOf(fresh.accessToken, replacement.accessToken), accesses)
         assertEquals(1, refreshRequests)
-        assertEquals(replacement, store.read())
+        assertEquals(replacement.copy(localId = fresh.localId), store.read())
     }
 
     @Test fun logoutUsesTheRotatedBearerAndQueuedRestoreCannotReviveTheSession() = runTest {
@@ -147,7 +159,7 @@ class AuthSessionRefresherTest {
         rotation.complete(fresh)
         runCurrent()
         assertEquals(1, logoutRequests)
-        assertEquals(SessionRestoreResult.Ready(fresh.copy(onboardingCompleted = true)), refresh.await())
+        assertEquals(SessionRestoreResult.Ready(fresh.copy(onboardingCompleted = true, localId = expired.localId)), refresh.await())
 
         val queuedRestore = async { coordinator.restore() }
         runCurrent()
@@ -190,8 +202,9 @@ class AuthSessionRefresherTest {
         assertEquals(1, requests)
         response.complete(replacement)
 
-        assertEquals(SessionRestoreResult.Ready(replacement), first.await())
-        assertEquals(SessionRestoreResult.Ready(replacement), second.await())
+        val rotated = replacement.copy(localId = fresh.localId)
+        assertEquals(SessionRestoreResult.Ready(rotated), first.await())
+        assertEquals(SessionRestoreResult.Ready(rotated), second.await())
         assertEquals(1, requests)
     }
 

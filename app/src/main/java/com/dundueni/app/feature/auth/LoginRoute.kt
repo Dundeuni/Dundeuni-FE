@@ -17,16 +17,14 @@ fun LoginRoute(
     onKakaoLogin: () -> Unit,
     onGoogleLogin: () -> Unit,
     onBack: (() -> Unit)? = null,
+    canCommitNavigation: () -> Boolean = { true },
 ) {
     if (onBack != null) BackHandler(onBack = onBack)
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(viewModel, lifecycle, state.navigationPending) {
         if (state.navigationPending) lifecycle.withResumed {
-            if (viewModel.uiState.value.navigationPending) {
-                viewModel.consumeNavigation()
-                onLoginSuccess()
-            }
+            if (canCommitNavigation() && viewModel.consumeNavigation()) onLoginSuccess()
         }
     }
     LoginScreen(

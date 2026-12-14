@@ -2,6 +2,10 @@ package com.dundueni.app.feature.textinput
 
 import android.app.Application
 import androidx.lifecycle.SavedStateHandle
+import com.dundueni.app.feature.analysis.InspectionDraftState
+import javax.crypto.spec.SecretKeySpec
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertFalse
 import com.dundueni.app.data.model.AnalysisResult
 import com.dundueni.app.data.model.ExtractedPhoneNumber
 import com.dundueni.app.data.remote.api.ExtractedPhoneNumberDto
@@ -54,13 +58,20 @@ class TextInspectionViewModelTest {
     @Test fun savedInputSurvivesRecreation() {
         val application: Application = RuntimeEnvironment.getApplication()
         val savedState = SavedStateHandle()
-        val viewModel = TextInspectionViewModel(application, savedState)
-        viewModel.updateInputText("PB-03 and PB-18")
-        val restored = TextInspectionViewModel(
-            application,
-            SavedStateHandle(mapOf("inputText" to savedState.get<String>("inputText"))),
+        val key = SecretKeySpec(ByteArray(32) { 7 }, "AES")
+        var active = "first-login"
+        fun model(handle: SavedStateHandle, owner: String) = TextInspectionViewModel(
+            application, handle, draftState = InspectionDraftState(handle, "inputText", owner, { active }) { key },
         )
-        assertEquals("PB-03 and PB-18", restored.inputText.value)
+        val viewModel = model(savedState, active)
+        viewModel.updateInputText("PB-03 and PB-18")
+        val encrypted = requireNotNull(savedState.get<String>("inputText_ciphertext"))
+        assertNull(savedState.get<String>("inputText"))
+        assertFalse(encrypted.contains("PB-03 and PB-18"))
+        assertEquals("PB-03 and PB-18", model(SavedStateHandle(mapOf("inputText_ciphertext" to encrypted)), active).inputText.value)
+        active = "second-login"
+        assertEquals("", model(SavedStateHandle(mapOf("inputText_ciphertext" to encrypted)), active).inputText.value)
+        assertEquals("", model(SavedStateHandle(mapOf("inputText" to "unowned legacy message")), active).inputText.value)
     }
 
     @Test fun queuedTextPostPreservesPhonesThroughDetailRetriesAndClearsThemForTheNextInspection() = runTest {

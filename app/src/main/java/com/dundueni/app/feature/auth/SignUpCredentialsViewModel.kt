@@ -8,6 +8,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.ensureActive
 
 class SignUpCredentialsViewModel(
     email: String,
@@ -15,6 +16,7 @@ class SignUpCredentialsViewModel(
     private val submitter: SignUpSubmitter,
     policy: AuthInputPolicy = AuthInputPolicy.PREVIEW_RESET,
     private val saveSession: (AuthSession) -> Unit,
+    private val beginSessionCommit: (() -> (AuthSession) -> Unit)? = null,
 ) : ViewModel() {
     private val state = MutableStateFlow(SignUpCredentialsUiState(email = email, policy = policy))
     private var pendingSession: AuthSession? = null
@@ -28,6 +30,8 @@ class SignUpCredentialsViewModel(
     fun changeNickname(value: String) { if (editable) state.update { it.copy(nickname = value, nicknameTouched = true, serverNicknameError = null, message = null) } }
     fun togglePassword() { if (editable) state.update { it.copy(passwordVisible = !it.passwordVisible) } }
 
+    private var commitSession: ((AuthSession) -> Unit)? = null
+
     fun submit() {
         if (state.value.submitting || state.value.completed) return
         if (pendingSession != null) { persistSession(); return }
@@ -35,6 +39,7 @@ class SignUpCredentialsViewModel(
         if (!state.value.canSubmit) return
         val input = state.value
         state.update { it.copy(submitting = true, message = null) }
+        commitSession = beginSessionCommit?.invoke()
         viewModelScope.launch {
             val outcome = try {
                 submitter.submit(input.normalizedEmail, input.password, input.normalizedNickname, marketingAgreed)
@@ -42,6 +47,7 @@ class SignUpCredentialsViewModel(
                 state.update { it.copy(submitting = false) }
                 throw cancelled
             } catch (_: Exception) { SignUpOutcome.Failed }
+            ensureActive()
             if (outcome is SignUpOutcome.Authenticated) {
                 pendingSession = outcome.session
                 state.update { it.copy(password = "", confirmation = "", passwordVisible = false, savingSession = true) }
@@ -64,7 +70,8 @@ class SignUpCredentialsViewModel(
         val session = pendingSession ?: return
         state.update { it.copy(submitting = true, message = null) }
         try {
-            saveSession(session)
+            (commitSession ?: saveSession)(session)
+            commitSession = null
             pendingSession = null
             state.update {
                 it.copy(

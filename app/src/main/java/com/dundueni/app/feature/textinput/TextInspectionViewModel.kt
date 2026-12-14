@@ -1,6 +1,7 @@
 package com.dundueni.app.feature.textinput
 
 import android.app.Application
+import com.dundueni.app.data.auth.AuthSessionRuntime
 import android.util.Log
 import androidx.annotation.MainThread
 import androidx.lifecycle.SavedStateHandle
@@ -17,6 +18,7 @@ import com.dundueni.app.feature.analysis.acceptedTextAnalysis
 import com.dundueni.app.feature.analysis.pollPendingInspection
 import com.dundueni.app.feature.analysis.toTextResult
 import com.dundueni.app.feature.analysis.AnalysisFlowDependencies
+import com.dundueni.app.feature.analysis.InspectionDraftState
 import com.dundueni.app.data.repository.AnalysisNotCompletedException
 import com.dundueni.app.data.repository.AnalysisFailedException
 import java.io.IOException
@@ -44,17 +46,18 @@ sealed interface TextInspectionUiState {
 class TextInspectionViewModel @JvmOverloads constructor(
     application: Application,
     private val savedStateHandle: SavedStateHandle,
-    private val textApi: () -> com.dundueni.app.data.remote.api.TextAnalysisApiService = {
-        AnalysisFlowDependencies.createTextApiService(application)
-    },
-    private val repository: () -> com.dundueni.app.data.repository.AnalysisResultRepository = {
-        AnalysisFlowDependencies.createRepository(application)
-    },
+    textApi: (() -> com.dundueni.app.data.remote.api.TextAnalysisApiService)? = null,
+    repository: (() -> com.dundueni.app.data.repository.AnalysisResultRepository)? = null,
+    draftState: InspectionDraftState? = null,
 ) : AndroidViewModel(application) {
+    private val owner = AuthSessionRuntime.owner(application)
+    private val textApi = textApi ?: { AnalysisFlowDependencies.createTextApiService(application, owner) }
+    private val repository = repository ?: { AnalysisFlowDependencies.createRepository(application, owner) }
     val completionDelivery = com.dundueni.app.feature.analysis.InspectionCompletionDelivery()
     private val mutableUiState = MutableStateFlow<TextInspectionUiState>(TextInspectionUiState.Idle)
     val uiState: StateFlow<TextInspectionUiState> = mutableUiState.asStateFlow()
-    val inputText: StateFlow<String> = savedStateHandle.getStateFlow(INPUT_TEXT_KEY, "")
+    private val draft = draftState ?: InspectionDraftState.create(application, savedStateHandle, INPUT_TEXT_KEY)
+    val inputText: StateFlow<String> = draft.value
     private var requestJob: Job? = null
     private var submittedText: String? = null
     private var resultPendingOpen: String? = null
@@ -67,7 +70,7 @@ class TextInspectionViewModel @JvmOverloads constructor(
     fun updateInputText(text: String) {
         if (mutableUiState.value != TextInspectionUiState.Loading &&
             mutableUiState.value !is TextInspectionUiState.Pending) {
-            savedStateHandle[INPUT_TEXT_KEY] = text
+            draft.update(text)
             if (mutableUiState.value == TextInspectionUiState.InvalidInput)
                 mutableUiState.value = TextInspectionUiState.Idle
         }
@@ -199,9 +202,9 @@ class TextInspectionViewModel @JvmOverloads constructor(
         val analysisError = causes.filterIsInstance<AnalysisFailedException>().firstOrNull()
         val ioError = causes.filterIsInstance<IOException>().firstOrNull()
         val detail = when {
-            httpError != null -> "HTTP ${httpError.httpStatus}, code=${httpError.code ?: "unknown"}"
-            protocolError != null -> "API protocol error, status=${protocolError.serverStatus ?: "unknown"}"
-            analysisError != null -> "Analysis status=FAILED, code=${analysisError.errorCode ?: "unknown"}"
+            httpError != null -> "HTTP ${httpError.httpStatus}"
+            protocolError != null -> "API protocol error"
+            analysisError != null -> "Analysis status=FAILED"
             ioError != null -> "I/O or network error (${ioError.javaClass.simpleName})"
             else -> "Unexpected error (${error.javaClass.simpleName})"
         }

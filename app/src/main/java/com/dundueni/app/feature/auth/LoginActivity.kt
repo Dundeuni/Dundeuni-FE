@@ -14,6 +14,7 @@ import com.dundueni.app.data.auth.AuthSessionRuntime
 import com.dundueni.app.data.auth.AuthDependencies
 
 class LoginActivity : ComponentActivity() {
+    private lateinit var loginModel: LoginViewModel
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -22,14 +23,19 @@ class LoginActivity : ComponentActivity() {
             override fun <T : ViewModel> create(modelClass: Class<T>): T {
                 require(modelClass == LoginViewModel::class.java)
                 @Suppress("UNCHECKED_CAST")
-                return LoginViewModel(submitter, saveSession = AuthSessionRuntime.store(applicationContext)::save) as T
+                return LoginViewModel(submitter, beginSessionCommit = {
+                    AuthSessionRuntime.beginAuthentication(applicationContext)::save
+                }) as T
             }
         })[LoginViewModel::class.java]
+        loginModel = viewModel
+        window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
         setContent {
             DundueniFETheme {
                 LoginRoute(
                     viewModel = viewModel,
-                    onBack = ::finish,
+                    onBack = { viewModel.abandon(); finish() },
+                    canCommitNavigation = { !isFinishing && !isDestroyed },
                     onLoginSuccess = {
                         startActivity(Intent(this, MainActivity::class.java).addFlags(
                             Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK,
@@ -44,6 +50,11 @@ class LoginActivity : ComponentActivity() {
                 )
             }
         }
+    }
+
+    override fun onDestroy() {
+        if (isFinishing && ::loginModel.isInitialized) loginModel.abandon()
+        super.onDestroy()
     }
 
     private fun pending(feature: String) {

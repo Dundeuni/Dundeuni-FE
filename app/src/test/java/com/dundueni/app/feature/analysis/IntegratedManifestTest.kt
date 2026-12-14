@@ -12,6 +12,15 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28])
 class IntegratedManifestTest {
+    @Test fun onlyLauncherExportsUserFacingActivities() {
+        val context = org.robolectric.RuntimeEnvironment.getApplication()
+        val flags = android.content.pm.PackageManager.GET_ACTIVITIES
+        val exported = context.packageManager.getPackageInfo(context.packageName, flags).activities.orEmpty()
+            .filter { it.exported && it.name.startsWith("com.dundueni.app.") }
+            .map { it.name }
+        org.junit.Assert.assertEquals(listOf("com.dundueni.app.MainActivity"), exported)
+    }
+
     private val context = RuntimeEnvironment.getApplication()
     private val pm = context.packageManager
 
@@ -19,7 +28,7 @@ class IntegratedManifestTest {
         for ((name, exported) in mapOf(
             "MainActivity" to true,
             "feature.analysis.AnalysisActivity" to false,
-            "feature.photopicker.PhotoPickerActivity" to true,
+            "feature.photopicker.PhotoPickerActivity" to false,
             "feature.capture.MediaProjectionTestActivity" to false,
             "feature.analysisresult.AnalysisResultActivity" to false,
             "feature.analysisresult.AnalysisResultPreviewActivity" to false,

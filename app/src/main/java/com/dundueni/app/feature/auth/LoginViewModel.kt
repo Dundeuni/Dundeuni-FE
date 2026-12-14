@@ -9,15 +9,20 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.ensureActive
 
 class LoginViewModel(
     private val submitter: LoginSubmitter,
     initialState: LoginUiState = LoginUiState(),
     private val saveSession: (AuthSession) -> Unit = {},
+    private val beginSessionCommit: (() -> (AuthSession) -> Unit)? = null,
 ) : ViewModel() {
     private val state = MutableStateFlow(initialState)
     val uiState = state.asStateFlow()
     private var submission: Job? = null
+    private var pendingSession: AuthSession? = null
+    private var commitSession: ((AuthSession) -> Unit)? = null
+    private var abandoned = false
 
     fun changeEmail(value: String) {
         if (state.value.submitting) return
@@ -34,12 +39,34 @@ class LoginViewModel(
         state.update { it.copy(passwordVisible = !it.passwordVisible) }
     }
 
-    fun consumeNavigation() {
+    fun consumeNavigation(): Boolean {
+        if (abandoned || !state.value.navigationPending) return false
+        val session = pendingSession
+        pendingSession = null
+        val commit = commitSession
+        commitSession = null
         state.update { it.copy(navigationPending = false) }
+        if (session != null) {
+            try {
+                requireNotNull(commit)(session)
+            } catch (_: Exception) {
+                state.update { it.copy(message = "로그인 정보를 저장하지 못했습니다. 다시 시도해 주세요.") }
+                return false
+            }
+        }
+        return true
+    }
+
+    fun abandon() {
+        abandoned = true
+        submission?.cancel()
+        pendingSession = null
+        commitSession = null
+        state.value = LoginUiState()
     }
 
     fun login() {
-        if (state.value.submitting || state.value.navigationPending || submission?.isActive == true) return
+        if (abandoned || state.value.submitting || state.value.navigationPending || submission?.isActive == true) return
         val input = state.value
         val email = input.email.trim().lowercase()
         val emailError = LoginInputValidator.emailError(email)
@@ -49,6 +76,7 @@ class LoginViewModel(
             return
         }
         state.update { it.copy(submitting = true, message = null, credentialsRejected = false) }
+        commitSession = beginSessionCommit?.invoke()
         submission = viewModelScope.launch {
             val outcome = try {
                 submitter.submit(email, input.password)
@@ -58,11 +86,14 @@ class LoginViewModel(
             } catch (_: Exception) {
                 LoginOutcome.ConnectionError
             }
+            ensureActive()
+            if (abandoned) return@launch
             when (outcome) {
                 is LoginOutcome.Rejected -> state.update { it.copy(submitting = false, message = outcome.reason.message) }
                 is LoginOutcome.Success -> {
                     try {
-                        saveSession(outcome.session)
+                        if (commitSession != null) pendingSession = outcome.session
+                        else saveSession(outcome.session)
                         state.update { LoginUiState(email = outcome.session.email ?: email, navigationPending = true) }
                     } catch (_: Exception) {
                         state.update { it.copy(submitting = false, message = "로그인 정보를 저장하지 못했습니다. 다시 시도해 주세요.") }

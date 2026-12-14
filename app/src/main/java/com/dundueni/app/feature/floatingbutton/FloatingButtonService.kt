@@ -28,6 +28,9 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.ComponentName
 import android.content.Intent
+import com.dundueni.app.data.auth.AuthSessionRuntime
+import com.dundueni.app.feature.analysis.EXTRA_INSPECTION_OWNER
+import com.dundueni.app.feature.analysis.bindInspectionOwner
 import android.content.SharedPreferences
 import android.content.ServiceConnection
 import android.content.pm.ServiceInfo
@@ -109,6 +112,7 @@ class FloatingButtonService : Service() {
     private var captureConnection: ServiceConnection? = null
     private var captureFrameCallback: Choreographer.FrameCallback? = null
     private var destroyed = false
+    private var sessionOwner: String? = null
     private val analysisHandoffScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val errorMessageTimeout = Runnable { dismissErrorMessage() }
     private val scanTimeout = Runnable { finishScreenScan("화면 검사를 시작하지 못했습니다.") }
@@ -136,7 +140,7 @@ class FloatingButtonService : Service() {
             try {
                 Log.d("FloatingButtonService", "ACTION_PREPARE_COMPLETION requested ${debugState(context)}")
                 ContextCompat.startForegroundService(context,
-                    Intent(context, FloatingButtonService::class.java).setAction(ACTION_PREPARE_COMPLETION))
+                    Intent(context, FloatingButtonService::class.java).bindInspectionOwner(context).setAction(ACTION_PREPARE_COMPLETION))
             } catch (error: RuntimeException) {
                 Log.w("FloatingButtonService", "완료 오버레이 서비스 준비 실패", error)
             }
@@ -171,7 +175,7 @@ class FloatingButtonService : Service() {
                 instance.restoreButton()
             } else {
                 try {
-                    ContextCompat.startForegroundService(context, Intent(context, FloatingButtonService::class.java))
+                    ContextCompat.startForegroundService(context, Intent(context, FloatingButtonService::class.java).bindInspectionOwner(context))
                 } catch (error: RuntimeException) {
                     Log.w("FloatingButtonService", "플로팅 버튼 서비스 복원 요청 실패", error)
                 }
@@ -217,6 +221,8 @@ class FloatingButtonService : Service() {
     }
 
     private fun showCompletionWindow(id: String, resultIntent: Intent, onHandled: () -> Unit): Boolean {
+        val resultOwner = resultIntent.getStringExtra(EXTRA_INSPECTION_OWNER)
+        if (resultOwner != sessionOwner || !AuthSessionRuntime.isOwner(this, resultOwner)) return false
         if (completionWindows.containsKey(id)) return true
         if (destroyed || !::windowManager.isInitialized || !Settings.canDrawOverlays(this)) return false
         val owner = CompletionWindowOwner()
@@ -226,7 +232,11 @@ class FloatingButtonService : Service() {
             setContent {
                 DundueniFETheme {
                     InspectionCompletedContent(
-                        onViewResult = {
+                        onViewResult = viewResult@{
+                            if (!AuthSessionRuntime.isOwner(this@FloatingButtonService, resultOwner)) {
+                                dismissCompletionWindow(id)
+                                return@viewResult
+                            }
                             // The explicit user tap is the only background Activity launch here.
                             try {
                                 // Keep the inspected app's task beneath the result; RETURN then finishes this task.
@@ -275,6 +285,12 @@ class FloatingButtonService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        sessionOwner = AuthSessionRuntime.owner(this)
+        analysisHandoffScope.launch {
+            AuthSessionRuntime.sessionRevision.collect {
+                if (!AuthSessionRuntime.isOwner(this@FloatingButtonService, sessionOwner)) stopSelf()
+            }
+        }
 
         // 1. Foreground Service용 알림 채널 생성
         createNotificationChannel()
@@ -523,7 +539,7 @@ class FloatingButtonService : Service() {
                     hideFloatingMenu()
                     try {
                         startActivity(
-                        Intent(this, PhotoPickerActivity::class.java).apply {
+                        Intent(this, PhotoPickerActivity::class.java).bindInspectionOwner(this, sessionOwner).apply {
                             // Service에서 실행하고, 기존 Picker 화면이 있으면 새 요청으로 교체한다.
                             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS
                             // 다음 화면이 열리자마자 시스템 사진 선택기를 띄우도록 요청한다.
@@ -540,7 +556,7 @@ class FloatingButtonService : Service() {
                 if (isMenuOpen) {
                     hideFloatingMenu()
                     startActivity(
-                        Intent(this, TextInputActivity::class.java).apply {
+                        Intent(this, TextInputActivity::class.java).bindInspectionOwner(this, sessionOwner).apply {
                             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS
                         }
                     )
@@ -550,7 +566,7 @@ class FloatingButtonService : Service() {
                 if (isMenuOpen) {
                     hideFloatingMenu()
                     startActivity(
-                        Intent(this, PhoneInputActivity::class.java).apply {
+                        Intent(this, PhoneInputActivity::class.java).bindInspectionOwner(this, sessionOwner).apply {
                             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS
                         }
                     )
@@ -650,6 +666,7 @@ class FloatingButtonService : Service() {
 
     // 메뉴의 화면 검사 요청부터 승인·캡처·정리까지 이 서비스가 진행 순서를 관리한다.
     private fun startScreenScan() {
+        if (!AuthSessionRuntime.isOwner(this, sessionOwner)) { stopSelf(); return }
         if (showLimitIfExhausted(this)) { hideFloatingMenu(); return }
         if (scanInProgress || destroyed) return
         scanInProgress = true
@@ -691,7 +708,7 @@ class FloatingButtonService : Service() {
         }
         captureHandler.postDelayed(scanTimeout, 10_000L)
         try {
-            startActivity(Intent(this, MediaProjectionTestActivity::class.java).apply {
+            startActivity(Intent(this, MediaProjectionTestActivity::class.java).bindInspectionOwner(this, sessionOwner).apply {
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION
                 putExtra(MediaProjectionTestActivity.EXTRA_RECEIVER, receiver)
             })
@@ -782,12 +799,17 @@ class FloatingButtonService : Service() {
     private fun onScreenCaptureReady(input: ImageInput.ScreenCapture, stopServiceAfterHandoff: Boolean) {
         // Bitmap을 Binder에 싣지 않고 앱 내부 PNG 캐시를 전달합니다. 기존 PNG 인코딩은 한 번만 수행합니다.
         // 큰 Bitmap의 Intent 전달 용량 제한을 피하고, 파일 쓰기는 화면을 막지 않게 처리한다.
+        val owner = sessionOwner
+        if (owner == null || !AuthSessionRuntime.isOwner(this, owner)) {
+            input.bitmap.recycle()
+            return
+        }
         analysisHandoffScope.launch(start = CoroutineStart.UNDISPATCHED) {
             var file: File? = null
             var handedOff = false
             try {
                 withContext(Dispatchers.IO) {
-                    val target = File.createTempFile("capture_", ".png", AnalysisActivity.captureDirectory(this@FloatingButtonService))
+                    val target = File.createTempFile("capture_", ".png", AnalysisActivity.captureDirectory(this@FloatingButtonService, owner))
                     file = target
                     target.outputStream().use { output ->
                         if (!input.bitmap.compress(Bitmap.CompressFormat.PNG, 100, output)) {
@@ -796,7 +818,8 @@ class FloatingButtonService : Service() {
                     }
                 }
                 // PNG 저장이 끝나면 파일 정보를 넘기고, 이후 파일 정리는 분석 화면에 맡긴다.
-                startActivity(AnalysisActivity.forCapture(this@FloatingButtonService, checkNotNull(file)))
+                if (!AuthSessionRuntime.isOwner(this@FloatingButtonService, owner)) return@launch
+                startActivity(AnalysisActivity.forCapture(this@FloatingButtonService, checkNotNull(file), owner))
                 handedOff = true
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -979,6 +1002,11 @@ class FloatingButtonService : Service() {
         startId: Int
     ): Int {
 
+        if (!AuthSessionRuntime.isOwner(this, sessionOwner) ||
+            (intent != null && intent.getStringExtra(EXTRA_INSPECTION_OWNER) != sessionOwner)) {
+            stopSelf(startId)
+            return START_NOT_STICKY
+        }
         if (intent?.action == ACTION_PREPARE_COMPLETION) {
             Log.d("FloatingButtonService", "ACTION_PREPARE_COMPLETION started ${debugState(this)}")
             return START_NOT_STICKY

@@ -17,7 +17,8 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.dundueni.app.feature.analysisresult.AnalysisResultActivity
-import com.dundueni.app.feature.analysis.redirectOnInvalidInspectionSession
+import com.dundueni.app.feature.analysis.requireInspectionOwner
+import com.dundueni.app.data.auth.AuthSessionRuntime
 import com.dundueni.app.feature.floatingbutton.FloatingButtonManager
 import com.dundueni.app.ui.theme.DundueniFETheme
 import com.dundueni.app.ui.component.InspectionErrorDialog
@@ -47,12 +48,13 @@ class PhoneInputActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        redirectOnInvalidInspectionSession()
+        val owner = requireInspectionOwner() ?: return
         enableEdgeToEdge()
         viewModel = ViewModelProvider(this)[PhoneInspectionViewModel::class.java]
         setContent {
             DundueniFETheme {
                 val state by viewModel.uiState.collectAsStateWithLifecycle()
+                val draft by viewModel.draft.collectAsStateWithLifecycle()
                 val visibility by lifecycle.currentStateFlow.collectAsState()
                 var loadingPopupDismissed by rememberSaveable { mutableStateOf(false) }
                 Box(modifier = Modifier.safeDrawingPadding()) {
@@ -63,6 +65,8 @@ class PhoneInputActivity : ComponentActivity() {
                         },
                         onClose = { finish() },
                         isInspecting = state == PhoneInspectionUiState.Loading,
+                        draft = draft,
+                        onDraftChange = viewModel::updateDraft,
                     )
                 }
                 when (state) {
@@ -90,12 +94,13 @@ class PhoneInputActivity : ComponentActivity() {
                             current.response.analysisId ?: return@LaunchedEffect
                             val result = current.result
                             val destination = try {
-                                AnalysisResultActivity.createPhoneResultIntent(this@PhoneInputActivity, result)
+                                AnalysisResultActivity.createPhoneResultIntent(this@PhoneInputActivity, result, owner)
                             } catch (_: IOException) {
                                 viewModel.onResultOpenFailure()
                                 return@LaunchedEffect
                             }
-                            if (lifecycle.currentState != Lifecycle.State.RESUMED || movingInspectionToBackground)
+                            if (!AuthSessionRuntime.isOwner(this@PhoneInputActivity, owner) ||
+                                lifecycle.currentState != Lifecycle.State.RESUMED || movingInspectionToBackground)
                                 return@LaunchedEffect
                             startActivity(destination)
                             viewModel.dismiss()

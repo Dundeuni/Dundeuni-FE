@@ -37,7 +37,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import org.json.JSONArray
 import com.dundueni.app.feature.history.HistoryStore
 import com.dundueni.app.feature.history.HistoryType
 
@@ -76,9 +75,8 @@ fun AnalysisResultRoute(
     val scope = rememberCoroutineScope()
     val appSettings = remember(context) { context.getSharedPreferences("dundueni_settings", Context.MODE_PRIVATE) }
     var riskHapticPlayed by rememberSaveable(result.id) { mutableStateOf(false) }
-    val preferences = remember(context) { context.getSharedPreferences("analysis_result_history", Context.MODE_PRIVATE) }
-    val historyStore = remember(context) { HistoryStore(context) }
-    var saved by rememberSaveable(result.id) { mutableStateOf((!isDemo && BuildConfig.ANALYSIS_API_MODE.equals("REAL", ignoreCase = true)) || hasSavedResult(preferences.getString("results", "[]"), result.id)) }
+    val historyStore = remember(context) { HistoryStore.forAccount(context) }
+    var saved by rememberSaveable(result.id) { mutableStateOf((!isDemo && BuildConfig.ANALYSIS_API_MODE.equals("REAL", ignoreCase = true)) || runCatching { historyStore.read().any { it.id == result.id } }.getOrDefault(false)) }
     var saving by remember { mutableStateOf(false) }
     var dialog by rememberSaveable { mutableStateOf<String?>(null) }
 
@@ -216,7 +214,8 @@ private fun rememberExtractedPhoneViewModel(enabled: Boolean): PhoneInspectionVi
             model.uiState.collectLatest { state ->
                 if (state is PhoneInspectionUiState.Success && !activity.isFinishing) {
                     try {
-                        val intent = AnalysisResultActivity.createPhoneResultIntent(activity, state.result)
+                        val intent = AnalysisResultActivity.createPhoneResultIntent(activity, state.result,
+                            activity.intent.getStringExtra(com.dundueni.app.feature.analysis.EXTRA_INSPECTION_OWNER))
                         if (!activity.isFinishing && lifecycle.currentState == Lifecycle.State.RESUMED &&
                             model.uiState.value === state
                         ) {
@@ -258,8 +257,3 @@ internal fun rememberImageSummaryViewModel(analysisId: String?): ImageSummaryVie
     }
     return model
 }
-
-private fun hasSavedResult(json: String?, id: String): Boolean = runCatching {
-    val results = JSONArray(json ?: "[]")
-    (0 until results.length()).any { results.getJSONObject(it).optString("id") == id }
-}.getOrDefault(false)

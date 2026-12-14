@@ -128,8 +128,9 @@ class PhoneInspectionViewModelTest {
                 assertEquals("02-***-4567", success.result.targetLabel)
                 assertEquals(listOf("서버 판단 근거"), success.result.evidence.map { it.description })
 
-                val destination = AnalysisResultActivity.createPhoneResultIntent(application, success.result)
-                val delivered = checkNotNull(AnalysisResultActivity.readDelivery(application, destination)?.resultJson)
+                val owner = java.util.UUID.randomUUID().toString()
+                val destination = AnalysisResultActivity.createPhoneResultIntent(application, success.result, owner) { it == owner }
+                val delivered = checkNotNull(AnalysisResultActivity.readDelivery(application, destination) { it == owner }?.resultJson)
                 assertEquals(success.result, AnalysisResultJsonAdapter.decode(delivered))
                 assertEquals(AnalysisResultActivity::class.java.name, destination.component?.className)
                 assertEquals(0, quota.remaining())

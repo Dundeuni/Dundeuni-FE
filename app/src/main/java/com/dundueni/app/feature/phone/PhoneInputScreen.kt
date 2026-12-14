@@ -53,8 +53,8 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -70,8 +70,12 @@ fun PhoneInputScreen(
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
     isInspecting: Boolean = false,
+    draft: String? = null,
+    onDraftChange: ((String) -> Unit)? = null,
 ) {
-    var phoneInput by rememberSaveable { mutableStateOf("") }
+    var localDraft by remember { mutableStateOf("") }
+    val phoneInput = draft ?: localDraft
+    val changeDraft: (String) -> Unit = onDraftChange ?: { localDraft = it }
     val clipboardManager = LocalClipboardManager.current
     val phoneError = PhoneInputValidator.phoneError(phoneInput)
     val isValid = phoneInput.isNotBlank() && phoneError == null
@@ -123,7 +127,7 @@ fun PhoneInputScreen(
                         )
                         OutlinedTextField(
                             value = phoneInput,
-                            onValueChange = { phoneInput = it },
+                            onValueChange = { changeDraft(it) },
                             readOnly = isInspecting,
                             modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(12.dp),
@@ -153,7 +157,7 @@ fun PhoneInputScreen(
                             isError = phoneError != null,
                             trailingIcon = {
                                 if (phoneInput.isNotEmpty()) {
-                                    IconButton(onClick = { phoneInput = "" }, enabled = !isInspecting) {
+                                    IconButton(onClick = { changeDraft("") }, enabled = !isInspecting) {
                                         Icon(imageVector = Icons.Default.Clear, contentDescription = "전화번호 지우기")
                                     }
                                 }
@@ -175,7 +179,7 @@ fun PhoneInputScreen(
                                 enabled = !isInspecting,
                                 onClick = {
                                     clipboardManager.getText()?.text?.let { pasted ->
-                                        phoneInput = pasted.trim()
+                                        changeDraft(pasted.trim())
                                     }
                                 },
                                 modifier = Modifier.height(32.dp).background(SoftBlue, DundueniPillShape),
@@ -185,7 +189,7 @@ fun PhoneInputScreen(
                                 Text("클립보드 붙여넣기", fontSize = 11.sp)
                             }
                             TextButton(
-                                onClick = { phoneInput = "" },
+                                onClick = { changeDraft("") },
                                 enabled = phoneInput.isNotEmpty() && !isInspecting,
                                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
                             ) {

@@ -25,7 +25,8 @@ import androidx.compose.material3.TextButton
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.dundueni.app.feature.analysisresult.AnalysisResultActivity
-import com.dundueni.app.feature.analysis.redirectOnInvalidInspectionSession
+import com.dundueni.app.feature.analysis.requireInspectionOwner
+import com.dundueni.app.data.auth.AuthSessionRuntime
 import com.dundueni.app.feature.floatingbutton.FloatingButtonManager
 import com.google.gson.JsonParser
 import com.dundueni.app.ui.component.InspectionErrorDialog
@@ -59,7 +60,7 @@ class TextInputActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        redirectOnInvalidInspectionSession()
+        val owner = requireInspectionOwner() ?: return
         enableEdgeToEdge()
         viewModel = ViewModelProvider(this)[TextInspectionViewModel::class.java]
 
@@ -67,7 +68,7 @@ class TextInputActivity : ComponentActivity() {
             combine(viewModel.uiState, lifecycle.currentStateFlow) { state, visibility -> state to visibility }
                 .collect { (state, visibility) ->
                     val success = state as? TextInspectionUiState.Success ?: return@collect
-                    if (isFinishing || visibility == Lifecycle.State.DESTROYED) return@collect
+                    if (!AuthSessionRuntime.isOwner(this@TextInputActivity, owner) || isFinishing || visibility == Lifecycle.State.DESTROYED) return@collect
                     try {
                         val id = JsonParser.parseString(success.resultJson).asJsonObject.get("id").asString
                         val key = "text:$id"
@@ -75,10 +76,10 @@ class TextInputActivity : ComponentActivity() {
                             (visibility == Lifecycle.State.RESUMED && movingInspectionToBackground)) return@collect
                         val destination = withContext(Dispatchers.IO) {
                             AnalysisResultActivity.createIntent(applicationContext, success.resultJson,
-                                isDemo = false, suspendFloatingButton = true)
+                                isDemo = false, suspendFloatingButton = true, owner = owner)
                         }
                         val currentVisibility = lifecycle.currentState
-                        if (isFinishing || currentVisibility == Lifecycle.State.DESTROYED) return@collect
+                        if (!AuthSessionRuntime.isOwner(this@TextInputActivity, owner) || isFinishing || currentVisibility == Lifecycle.State.DESTROYED) return@collect
                         if (currentVisibility == Lifecycle.State.RESUMED) {
                             if (movingInspectionToBackground) return@collect
                             startActivity(destination)

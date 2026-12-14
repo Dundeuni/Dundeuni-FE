@@ -1,7 +1,10 @@
 package com.dundueni.app.feature.phone
 
 import android.app.Application
+import com.dundueni.app.data.auth.AuthSessionRuntime
 import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.SavedStateHandle
+import com.dundueni.app.feature.analysis.InspectionDraftState
 import androidx.lifecycle.viewModelScope
 import com.dundueni.app.data.remote.api.AnalysisHttpException
 import com.dundueni.app.data.remote.api.AnalysisSessionException
@@ -39,15 +42,26 @@ class PhoneInspectionViewModel private constructor(
     application: Application,
     private val phoneApi: () -> PhoneAnalysisApiService,
     private val findPhoneResult: suspend (String) -> AnalysisResult,
+    draftState: InspectionDraftState? = null,
 ) : AndroidViewModel(application) {
-    constructor(application: Application) : this(
+    constructor(application: Application) : this(application, SavedStateHandle())
+
+    constructor(application: Application, savedStateHandle: SavedStateHandle) :
+        this(application, AuthSessionRuntime.owner(application), savedStateHandle)
+
+    private constructor(application: Application, owner: String?, savedStateHandle: SavedStateHandle) : this(
         application,
-        { AnalysisFlowDependencies.createPhoneApiService(application) },
-        { id -> AnalysisFlowDependencies.createDemoPhoneResultRepository(application).detail(id).toPhoneResult() },
+        { AnalysisFlowDependencies.createPhoneApiService(application, owner) },
+        { id -> AnalysisFlowDependencies.createDemoPhoneResultRepository(application, owner).detail(id).toPhoneResult() },
+        InspectionDraftState.create(application, savedStateHandle, "phoneInput"),
     )
 
     private val mutableUiState = MutableStateFlow<PhoneInspectionUiState>(PhoneInspectionUiState.Idle)
     val uiState: StateFlow<PhoneInspectionUiState> = mutableUiState.asStateFlow()
+    private val inputDraft = draftState ?: InspectionDraftState.create(application, SavedStateHandle(), "phoneInput")
+    val draft = inputDraft.value
+    fun updateDraft(value: String) = inputDraft.update(value)
+
     private var submittedPhone: String? = null
     private var completedAnalysisId: String? = null
     private var requestJob: Job? = null
@@ -156,11 +170,16 @@ class PhoneInspectionViewModel private constructor(
     companion object {
         internal fun forExtractedPhones(
             application: Application,
-            phoneApi: () -> PhoneAnalysisApiService = { AnalysisFlowDependencies.createPhoneApiService(application) },
-            history: () -> HistoryApiRepository = { AnalysisFlowDependencies.createHistoryRepository(application) },
-        ): PhoneInspectionViewModel = PhoneInspectionViewModel(application, phoneApi) { id ->
-            history().detail(id).toRecordDetail().result?.takeIf { it.historyType == HistoryType.PHONE }
+            phoneApi: (() -> PhoneAnalysisApiService)? = null,
+            history: (() -> HistoryApiRepository)? = null,
+        ): PhoneInspectionViewModel {
+            val owner = AuthSessionRuntime.owner(application)
+            return PhoneInspectionViewModel(application, phoneApi ?: {
+                AnalysisFlowDependencies.createPhoneApiService(application, owner)
+            }, findPhoneResult = { id ->
+                (history?.invoke() ?: AnalysisFlowDependencies.createHistoryRepository(application, owner)).detail(id).toRecordDetail().result?.takeIf { it.historyType == HistoryType.PHONE }
                 ?: throw PreparedApiProtocolException("Unexpected phone detail")
+            })
         }
     }
 }

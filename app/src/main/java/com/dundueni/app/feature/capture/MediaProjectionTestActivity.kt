@@ -1,6 +1,9 @@
 ﻿package com.dundueni.app.feature.capture
 
 import android.content.Intent
+import com.dundueni.app.data.auth.AuthSessionRuntime
+import com.dundueni.app.feature.analysis.bindInspectionOwner
+import com.dundueni.app.feature.analysis.requireInspectionOwner
 import android.media.projection.MediaProjectionConfig
 import android.media.projection.MediaProjectionManager
 import android.os.Build
@@ -44,6 +47,7 @@ class MediaProjectionTestActivity : ComponentActivity() {
     private var permissionRequested = false
     private val handler = Handler(Looper.getMainLooper())
     private val ownerTimeout = Runnable { finish() }
+    private var sessionOwner: String? = null
     private val captureLauncher =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
             if (completed) return@registerForActivityResult
@@ -51,10 +55,11 @@ class MediaProjectionTestActivity : ComponentActivity() {
             if (result.resultCode == RESULT_OK && result.data != null) {
                 // Do not start an orphan FGS if the floating flow was cancelled/destroyed.
                 confirmOwner(CHECK_REQUEST) {
+                    if (!AuthSessionRuntime.isOwner(this, sessionOwner)) { finish(); return@confirmOwner }
                     try {
                         // 승인 결과를 캡처 서비스에 넘겨 화면 공유 세션을 시작하게 한다.
                         ContextCompat.startForegroundService(this,
-                            Intent(this, MediaProjectionService::class.java).apply {
+                            Intent(this, MediaProjectionService::class.java).bindInspectionOwner(this, sessionOwner).apply {
                                 putExtra(MediaProjectionService.EXTRA_RESULT_CODE, result.resultCode)
                                 putExtra(MediaProjectionService.EXTRA_DATA, result.data)
                             })
@@ -72,6 +77,7 @@ class MediaProjectionTestActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        sessionOwner = requireInspectionOwner() ?: return
         @Suppress("DEPRECATION")
         val resultReceiver = intent.getParcelableExtra<ResultReceiver>(EXTRA_RECEIVER)
         receiver = resultReceiver

@@ -315,8 +315,8 @@ private fun PlanCard(usage: BasicInspectionQuota.Usage?, onUpgrade: () -> Unit, 
         ) {
             val used = usage?.usedInPeriod?.let { "${it}회" } ?: "—"
             val remaining = usage?.let { "${it.remaining}/${BasicInspectionQuota.LIMIT}회" } ?: "—"
-            Text("이번 달 AI 검사 $used", color = SecondaryInk, style = if (easy) typography.bodyMedium else typography.labelSmall)
-            Text("남은 검사 $remaining", color = ProtectiveBlue, style = if (easy) typography.titleMedium else typography.labelLarge)
+            Text("이 기기의 이번 달 AI 검사 $used", color = SecondaryInk, style = if (easy) typography.bodyMedium else typography.labelSmall)
+            Text("이 기기의 남은 검사 $remaining", color = ProtectiveBlue, style = if (easy) typography.titleMedium else typography.labelLarge)
         }
     }
     MyPageCard(easy) {

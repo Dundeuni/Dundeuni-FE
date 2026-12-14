@@ -27,10 +27,10 @@ object AnalysisFlowDependencies {
     fun createRepository(): AnalysisResultRepository =
         createRepository(BuildConfig.ANALYSIS_API_MODE, BuildConfig.ANALYSIS_API_BASE_URL)
 
-    fun createRepository(context: Context): AnalysisResultRepository = createRepository(
+    fun createRepository(context: Context, owner: String? = AuthSessionRuntime.owner(context)): AnalysisResultRepository = createRepository(
         BuildConfig.ANALYSIS_API_MODE,
         BuildConfig.ANALYSIS_API_BASE_URL,
-        AuthSessionRuntime.store(context),
+        AuthSessionRuntime.boundStore(context, owner),
         AuthSessionRuntime::onUnauthorized,
         inspectionSessionResolver(context),
     )
@@ -40,25 +40,26 @@ object AnalysisFlowDependencies {
         return { session, rejected -> AuthSessionRuntime.inspectionSession(application, session, rejected) }
     }
 
-    private fun inspectionClient(context: Context) = RetrofitClient(
+    private fun inspectionClient(context: Context, owner: String?) = RetrofitClient(
         validateBaseUrl(BuildConfig.ANALYSIS_API_BASE_URL),
-        AuthSessionRuntime.store(context),
+        AuthSessionRuntime.boundStore(context, owner),
         AuthSessionRuntime::onUnauthorized,
         inspectionSessionResolver(context),
     )
 
-    fun createTextApiService(context: Context): TextAnalysisApiService = inspectionClient(context).textAnalysisApiService
+    fun createTextApiService(context: Context, owner: String? = AuthSessionRuntime.owner(context)): TextAnalysisApiService = inspectionClient(context, owner).textAnalysisApiService
 
-    fun createHistoryRepository(context: Context): HistoryApiRepository =
-        HistoryApiRepository(inspectionClient(context).historyApiService)
+    fun createHistoryRepository(context: Context, owner: String? = AuthSessionRuntime.owner(context)): HistoryApiRepository =
+        HistoryApiRepository(inspectionClient(context, owner).historyApiService)
 
-    internal fun createDemoPhoneResultRepository(context: Context): ServerHistoryRepository =
-        ServerHistoryRepository(inspectionClient(context).demoPhoneResultApiService)
+    internal fun createDemoPhoneResultRepository(context: Context, owner: String? = AuthSessionRuntime.owner(context)): ServerHistoryRepository =
+        ServerHistoryRepository(inspectionClient(context, owner).demoPhoneResultApiService)
 
-    fun createPhoneApiService(context: Context): PhoneAnalysisApiService = inspectionClient(context).phoneAnalysisApiService
+    fun createPhoneApiService(context: Context, owner: String? = AuthSessionRuntime.owner(context)): PhoneAnalysisApiService = inspectionClient(context, owner).phoneAnalysisApiService
 
-    fun createPhotoSelectionRepository(context: Context, results: AnalysisResultRepository): PhotoSelectionRepository =
-        PhotoSelectionRepository(inspectionClient(context).photoSelectionApiService, results)
+    fun createPhotoSelectionRepository(context: Context, results: AnalysisResultRepository,
+                                       owner: String? = AuthSessionRuntime.owner(context)): PhotoSelectionRepository =
+        PhotoSelectionRepository(inspectionClient(context, owner).photoSelectionApiService, results)
 
     /** Exposed for deterministic tests and explicit local composition. */
     fun createRepository(

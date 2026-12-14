@@ -21,6 +21,8 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28])
 class AnalysisResultTransportTest {
+    private val owner = java.util.UUID.randomUUID().toString()
+    private val acceptsOwner: (String?) -> Boolean = { it == owner }
     private val imageSummary = ImageAnalysisSummary(
         summaryStatus = "COMPLETED",
         summary = "통합 요약",
@@ -41,10 +43,12 @@ class AnalysisResultTransportTest {
         )
         val json = Gson().toJson(source)
         assertTrue(json.length > 65_536)
-        val intent = AnalysisResultActivity.createIntent(context, json)
+        val intent = AnalysisResultActivity.createDeliveryIntent(context, AnalysisResultDelivery(resultJson = json), false, false, owner, acceptsOwner)
         assertFalse(intent.hasExtra(AnalysisResultActivity.EXTRA_RESULT_JSON))
+        assertNull(AnalysisResultActivity.readDelivery(context, intent) { false })
+        assertNull(AnalysisResultActivity.readDelivery(context, intent) { it == "other-session" })
         repeat(2) {
-            val restored = requireNotNull(AnalysisResultActivity.readDelivery(context, intent)?.resultJson)
+            val restored = requireNotNull(AnalysisResultActivity.readDelivery(context, intent, acceptsOwner)?.resultJson)
             assertEquals(source, AnalysisResultJsonAdapter.decode(restored))
         }
     }
@@ -59,8 +63,8 @@ class AnalysisResultTransportTest {
                 "ocr-id", listOf(ExtractedPhoneNumber("021234567", "02-123-4567", "OCR")),
             ),
         )
-        val intent = AnalysisResultActivity.createScreenIntent(context, partial)
-        assertEquals(partial, AnalysisResultActivity.readDelivery(context, intent)?.screen)
+        val intent = AnalysisResultActivity.createScreenIntent(context, partial, owner, acceptsOwner)
+        assertEquals(partial, AnalysisResultActivity.readDelivery(context, intent, acceptsOwner)?.screen)
     }
 
     @Test fun integratedImageMetadataSurvivesResultActivityJsonTransport() {
@@ -72,8 +76,8 @@ class AnalysisResultTransportTest {
             analyzedAt = "2026-11-25T06:25:00Z",
         )
         val context = RuntimeEnvironment.getApplication()
-        val intent = AnalysisResultActivity.createIntent(context, Gson().toJson(source))
-        val restored = requireNotNull(AnalysisResultActivity.readDelivery(context, intent)?.resultJson)
+        val intent = AnalysisResultActivity.createDeliveryIntent(context, AnalysisResultDelivery(resultJson = Gson().toJson(source)), false, false, owner, acceptsOwner)
+        val restored = requireNotNull(AnalysisResultActivity.readDelivery(context, intent, acceptsOwner)?.resultJson)
         assertEquals(source, AnalysisResultJsonAdapter.decode(restored))
     }
 

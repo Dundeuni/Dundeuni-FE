@@ -5,6 +5,8 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import com.dundueni.app.data.auth.AuthSessionRuntime
+import com.dundueni.app.data.auth.SessionArtifacts
 import android.widget.Toast
 import com.dundueni.app.feature.history.HistoryType
 import androidx.activity.ComponentActivity
@@ -82,10 +84,14 @@ class AnalysisActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        redirectOnInvalidInspectionSession()
-        captureFile = intent.getStringExtra(EXTRA_CAPTURE_FILENAME)?.let { name ->
-            // 내부 캐시 하위의 파일명만 허용합니다. 외부 경로는 받지 않습니다.
-            if (name == File(name).name) File(captureDirectory(this), name) else null
+        val owner = requireInspectionOwner() ?: return
+        val captureName = intent.getStringExtra(EXTRA_CAPTURE_FILENAME)
+        captureFile = captureName?.takeIf { it.startsWith("capture_") && it == File(it).name }
+            ?.let { File(captureDirectory(this, owner), it) }
+        if (captureName != null && captureFile?.isFile != true ||
+            captureName == null && intent.data?.scheme != "content") {
+            finish()
+            return
         }
         // 회전으로 Activity가 다시 만들어져도 기존 ViewModel을 얻어 진행 상태를 이어 간다.
         viewModel = ViewModelProvider(this, object : ViewModelProvider.Factory {
@@ -95,8 +101,8 @@ class AnalysisActivity : ComponentActivity() {
                 val results = AnalysisFlowDependencies.createRepository(applicationContext)
                 return AnalysisViewModel(
                     results,
-                    screenCropApi = { AnalysisFlowDependencies.createTextApiService(applicationContext) },
-                    photoSelectionProvider = { AnalysisFlowDependencies.createPhotoSelectionRepository(applicationContext, results) },
+                    screenCropApi = { AnalysisFlowDependencies.createTextApiService(applicationContext, owner) },
+                    photoSelectionProvider = { AnalysisFlowDependencies.createPhotoSelectionRepository(applicationContext, results, owner) },
                     inputProcessor = inputProcessor,
                 ) as T
             }
@@ -113,7 +119,7 @@ class AnalysisActivity : ComponentActivity() {
                     val result = state.toPresentedResult(false,
                         if (captureFile != null) HistoryType.SCREEN else HistoryType.IMAGE) ?: return@collect
                     val key = "image:${viewModel.attemptId}"
-                    if (closingAnalysis || isFinishing) return@collect
+                    if (closingAnalysis || isFinishing || !AuthSessionRuntime.isOwner(this@AnalysisActivity, owner)) return@collect
                     if (visibility == Lifecycle.State.RESUMED) {
                         if (movingInspectionToBackground) return@collect
                         viewModel.completionDelivery.claim(key)
@@ -125,10 +131,10 @@ class AnalysisActivity : ComponentActivity() {
                         val destination = try {
                             withContext(Dispatchers.IO) {
                                 if (screen != null) {
-                                    AnalysisResultActivity.createScreenIntent(applicationContext, screen)
+                                    AnalysisResultActivity.createScreenIntent(applicationContext, screen, owner)
                                 } else {
                                     AnalysisResultActivity.createIntent(applicationContext,
-                                        Gson().toJson(result), false, suspendFloatingButton = true)
+                                        Gson().toJson(result), false, suspendFloatingButton = true, owner = owner)
                                 }
                             }
                         } catch (_: IOException) {
@@ -214,17 +220,23 @@ class AnalysisActivity : ComponentActivity() {
     companion object {
         private const val EXTRA_CAPTURE_FILENAME = "analysis_capture_filename"
         private const val EXTRA_SUSPEND_FLOATING_BUTTON = "suspend_floating_button"
-        fun captureDirectory(context: Context): File = File(context.cacheDir, "analysis_captures").apply { mkdirs() }
+        internal fun captureDirectory(context: Context): File = File(context.cacheDir, "analysis_captures").apply { mkdirs() }
 
-        fun forPhoto(context: Context, uri: Uri, suspendFloatingButton: Boolean = false): Intent = Intent(context, AnalysisActivity::class.java).apply {
+        internal fun captureDirectory(context: Context, owner: String): File =
+            SessionArtifacts.directory(context, "analysis_captures", owner).apply { mkdirs() }
+
+        fun forPhoto(context: Context, uri: Uri, suspendFloatingButton: Boolean = false,
+                     owner: String? = AuthSessionRuntime.owner(context)): Intent = Intent(context, AnalysisActivity::class.java)
+            .bindInspectionOwner(context, owner).apply {
             data = uri
             clipData = ClipData.newRawUri("analysis image", uri)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             putExtra(EXTRA_SUSPEND_FLOATING_BUTTON, suspendFloatingButton)
         }
 
-        fun forCapture(context: Context, file: File): Intent = Intent(context, AnalysisActivity::class.java).apply {
-            require(file.parentFile?.canonicalFile == captureDirectory(context).canonicalFile)
+        fun forCapture(context: Context, file: File, owner: String? = AuthSessionRuntime.owner(context)): Intent =
+            Intent(context, AnalysisActivity::class.java).bindInspectionOwner(context, owner).apply {
+            if (owner != null) require(file.parentFile?.canonicalFile == captureDirectory(context, owner).canonicalFile)
             putExtra(EXTRA_CAPTURE_FILENAME, file.name)
             putExtra(EXTRA_SUSPEND_FLOATING_BUTTON, true)
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS)

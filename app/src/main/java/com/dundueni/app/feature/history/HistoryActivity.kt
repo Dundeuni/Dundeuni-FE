@@ -9,6 +9,8 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import com.dundueni.app.ui.theme.DundueniFETheme
 import com.dundueni.app.MainActivity
+import com.dundueni.app.feature.analysis.bindInspectionOwner
+import com.dundueni.app.feature.analysis.requireInspectionOwner
 import com.dundueni.app.feature.home.HomeDestination
 
 class HistoryActivity : ComponentActivity() {
@@ -16,10 +18,11 @@ class HistoryActivity : ComponentActivity() {
         private const val EXTRA_RECORD_ID = "history_record_id"
         internal const val EXTRA_FROM_FAMILY_SHARE = "history_from_family_share"
         fun createIntent(context: Context, recordId: String): Intent =
-            Intent(context, HistoryActivity::class.java).putExtra(EXTRA_RECORD_ID, recordId)
+            Intent(context, HistoryActivity::class.java).bindInspectionOwner(context).putExtra(EXTRA_RECORD_ID, recordId)
     }
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        requireInspectionOwner() ?: return
         enableEdgeToEdge()
         setContent {
             DundueniFETheme {

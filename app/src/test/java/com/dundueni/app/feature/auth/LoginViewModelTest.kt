@@ -77,6 +77,33 @@ class LoginViewModelTest {
         assertFalse(vm.uiState.value.passwordVisible)
     }
 
+    @Test fun abandonedResponseCannotCommitAndResumedResponseCommitsOnlyOnce() = runTest {
+        val response = CompletableDeferred<LoginOutcome>()
+        var saves = 0
+        val vm = LoginViewModel(LoginSubmitter { _, _ -> response.await() }, beginSessionCommit = { { saves++ } })
+        store.put("abandoned", vm)
+        vm.changeEmail("qa@example.test")
+        vm.changePassword("synthetic-password")
+        vm.login()
+        runCurrent()
+        vm.abandon()
+        response.complete(success())
+        runCurrent()
+        assertFalse(vm.consumeNavigation())
+        assertEquals(0, saves)
+
+        val resumed = LoginViewModel(LoginSubmitter { _, _ -> success() }, beginSessionCommit = { { saves++ } })
+        store.put("resumed", resumed)
+        resumed.changeEmail("qa@example.test")
+        resumed.changePassword("synthetic-password")
+        resumed.login()
+        runCurrent()
+        assertEquals(0, saves)
+        assertTrue(resumed.consumeNavigation())
+        assertFalse(resumed.consumeNavigation())
+        assertEquals(1, saves)
+    }
+
     @Test fun connectionErrorDoesNotBecomeWrongCredentials() = runTest {
         val vm = model { _, _ -> throw java.io.IOException() }
         vm.changeEmail("example@kau.kr")

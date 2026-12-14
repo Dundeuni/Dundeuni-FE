@@ -1,6 +1,7 @@
 package com.dundueni.app.feature.photopicker
 
 import android.app.Activity
+import com.dundueni.app.data.auth.AuthSessionRuntime
 import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -25,15 +26,20 @@ fun PhotoPickerTestScreen(
     openPickerOnLaunch: Boolean = false,
     closeOnCancel: Boolean = false,
     onCancel: () -> Unit = {},
+    owner: String? = null,
 ) {
     val context = LocalContext.current
     val launcher = rememberLauncherForActivityResult(PickVisualMedia()) { uri: Uri? ->
+        if (!AuthSessionRuntime.isOwner(context, owner)) {
+            onCancel()
+            return@rememberLauncherForActivityResult
+        }
         if (uri == null) {
             if (closeOnCancel) onCancel()
         } else {
             if (showLimitIfExhausted(context)) { (context as? Activity)?.finish(); return@rememberLauncherForActivityResult }
             try {
-                context.startActivity(AnalysisActivity.forPhoto(context, uri, suspendFloatingButton = true))
+                context.startActivity(AnalysisActivity.forPhoto(context, uri, suspendFloatingButton = true, owner = owner))
                 (context as? Activity)?.finish()
             } catch (_: Exception) {
                 Toast.makeText(context, "분석 화면을 열지 못했습니다. 다시 시도해 주세요.", Toast.LENGTH_LONG).show()

@@ -16,8 +16,10 @@ internal data class AnalysisResultDelivery(
 )
 
 /** Result delivery survives recreation while the app's temporary cache entry is available. */
-internal class AnalysisResultDeliveryStore(cacheDir: File) {
-    private val directory = File(cacheDir, "analysis-result-delivery")
+internal class AnalysisResultDeliveryStore(cacheDir: File, owner: String? = null) {
+    private val directory = File(cacheDir, "analysis-result-delivery").let { root ->
+        if (owner == null) root else File(root, UUID.fromString(owner).toString())
+    }
     private val gson = Gson()
 
     fun write(delivery: AnalysisResultDelivery, key: String = UUID.randomUUID().toString()): String {

@@ -2,7 +2,6 @@ package com.dundueni.app.feature.settings
 
 import android.content.Context
 import android.content.Intent
-import android.content.SharedPreferences
 import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
@@ -53,10 +52,10 @@ private val Ink = BrandInk
 private val Muted = SecondaryInk
 private val Pale = SoftBlue
 
-private const val FAMILY_CONTACTS_KEY = "family_contacts"
+internal const val FAMILY_CONTACTS_KEY = "family_contacts"
 
-internal fun SharedPreferences.readFamilyContacts(): List<Pair<String, String>>? {
-    val stored = getString(FAMILY_CONTACTS_KEY, null) ?: return null
+internal fun com.dundueni.app.data.auth.AccountPreferences.readFamilyContacts(): List<Pair<String, String>>? {
+    val stored = read(FAMILY_CONTACTS_KEY) ?: return null
     val array = JSONArray(stored)
     return (0 until array.length()).mapNotNull { index ->
         array.optJSONObject(index)?.let { it.optString("name") to it.optString("phone") }
@@ -74,6 +73,7 @@ fun SettingsScreen(onNavigationSelected: (HomeDestination) -> Unit) {
         }
     }
     val prefs = remember { context.getSharedPreferences(FloatingButtonPreferences.PREFERENCES_NAME, Context.MODE_PRIVATE) }
+    val account = remember(context) { if (preview) null else com.dundueni.app.data.auth.AccountPreferences.current(context) }
     val initialButtonSize = remember { prefs.getString(FloatingButtonPreferences.KEY_SIZE, "보통") ?: "보통" }
     val initialEdgeSnap = remember { prefs.getBoolean("edge_snap", true) }
     val initialOpacity = remember { prefs.getFloat(FloatingButtonPreferences.KEY_OPACITY, .85f) }
@@ -105,8 +105,7 @@ fun SettingsScreen(onNavigationSelected: (HomeDestination) -> Unit) {
     var showRetention by remember { mutableStateOf(false) }
     var dialog by remember { mutableStateOf<Pair<String, String>?>(null) }
     var family by remember {
-        mutableStateOf(runCatching { prefs.readFamilyContacts().orEmpty() }
-            .getOrDefault(listOf("딸내미 (안심 보호자)" to "010-8291-****")))
+        mutableStateOf(runCatching { account?.readFamilyContacts().orEmpty() }.getOrDefault(emptyList()))
     }
     var appliedFamily by remember { mutableStateOf(family) }
     var familyDialog by remember { mutableStateOf(false) }
@@ -137,7 +136,10 @@ fun SettingsScreen(onNavigationSelected: (HomeDestination) -> Unit) {
             val familyJson = JSONArray().apply {
                 family.forEach { (name, phone) -> put(JSONObject().put("name", name).put("phone", phone)) }
             }.toString()
-            editor.putString(FAMILY_CONTACTS_KEY, familyJson)
+            if (account?.write(FAMILY_CONTACTS_KEY, familyJson) != true) {
+                dialog = "보호자 저장 실패" to "로그인 상태를 확인한 뒤 다시 시도해 주세요."
+                return
+            }
         }
         editor.apply()
         appliedButtonSize = buttonSize
@@ -308,7 +310,7 @@ fun SettingsScreen(onNavigationSelected: (HomeDestination) -> Unit) {
         text = { Text("저장된 검사 이력을 모두 삭제할까요? 삭제한 기록은 복구할 수 없습니다.") },
         confirmButton = {
             TextButton(onClick = {
-                HistoryStore(context).clear()
+                HistoryStore.forAccount(context).clear()
                 showClear = false
                 dialog = "삭제 완료" to "기기 내 검사 기록을 삭제했습니다."
             }) { Text("삭제", color = Color.Red) }

@@ -1,6 +1,7 @@
 package com.dundueni.app.feature.photopicker
 
 import android.os.Bundle
+import com.dundueni.app.feature.analysis.requireInspectionOwner
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import com.dundueni.app.feature.floatingbutton.FloatingButtonManager
@@ -12,7 +13,7 @@ import java.util.UUID
  * 플로팅 메뉴의 이미지 검사 요청을 받아 사진 선택 화면을 여는 Activity다.
  * 시스템 Photo Picker는 사용자가 공유할 사진을 직접 고르는 선택 화면이다.
  * EXTRA_OPEN_PICKER로 화면 진입 직후 선택기를 열지 여부를 전달받는다.
- * 이 값이 없으면 사용자가 화면의 사진 선택 버튼을 눌러 시작한다.
+ * 내부 호출의 실행 요청과 유효한 세션이 모두 필요하다.
  * 실제 선택 결과 수신과 분석 화면 이동은 PhotoPickerTestScreen이 담당한다.
  */
 class PhotoPickerActivity : ComponentActivity() {
@@ -24,14 +25,17 @@ class PhotoPickerActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (!intent.getBooleanExtra(EXTRA_OPEN_PICKER, false)) { finish(); return }
+        val owner = requireInspectionOwner() ?: return
         if (showLimitIfExhausted(this)) { finish(); return }
         // The system picker stops this host activity; keep the button hidden until it closes.
         FloatingButtonManager.suspendForActivity(overlayOwner)
 
         setContent {
             PhotoPickerTestScreen(
-                openPickerOnLaunch = intent.getBooleanExtra(EXTRA_OPEN_PICKER, false),
-                closeOnCancel = intent.getBooleanExtra(EXTRA_OPEN_PICKER, false),
+                openPickerOnLaunch = true,
+                closeOnCancel = true,
+                owner = owner,
                 onCancel = ::finish
             )
         }

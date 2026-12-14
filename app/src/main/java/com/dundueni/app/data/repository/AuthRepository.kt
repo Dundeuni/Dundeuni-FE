@@ -17,7 +17,10 @@ data class AuthUser(val id: String, val email: String, val nickname: String, val
 data class AuthTokens(val user: AuthUser, val session: AuthSession, val expiresIn: Int)
 
 /** The caller chooses when to persist the session returned by a token request. */
-class AuthRepository(private val api: AuthApiService) {
+class AuthRepository(
+    private val api: AuthApiService,
+    private val nowMillis: () -> Long = System::currentTimeMillis,
+) {
     suspend fun signUp(email: String, password: String, nickname: String): AuthTokens =
         api.signUpLocal(LocalSignUpRequest(email, password, nickname))
             .requireResult(201, "AUTH201").toAuthTokens()
@@ -47,7 +50,9 @@ class AuthRepository(private val api: AuthApiService) {
             ?: throw PreparedApiProtocolException("Invalid access token lifetime")
         checked(tokenType == "Bearer", "Invalid auth token type")
         val refreshExpiry = parseInstant(refreshExpiresAt, "refresh token expiry").toEpochMilli()
-        checked(refreshExpiry > 0, "Invalid refresh token expiry")
+        val now = nowMillis()
+        checked(accessExpiry > now / 1_000L, "Expired access token")
+        checked(refreshExpiry > now, "Expired refresh token")
 
         return AuthTokens(
             user = publicUser,
@@ -68,7 +73,9 @@ class AuthRepository(private val api: AuthApiService) {
 
     private fun LocalAuthUserDto.toAuthUser() = AuthUser(
         id = requiredText(id, "user ID"),
-        email = requiredText(email, "user email"),
+        email = requiredText(email, "user email").also {
+            checked(com.dundueni.app.feature.auth.LoginInputValidator.emailError(it) == null, "Invalid user email")
+        },
         nickname = requiredText(nickname, "user nickname"),
         createdAt = parseInstant(createdAt, "user creation time"),
     )

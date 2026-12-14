@@ -28,7 +28,7 @@ fun HistoryRoute(
     onNavigationSelected: ((HomeDestination) -> Unit)? = null,
 ) {
     val context = LocalContext.current
-    val store = remember(context) { HistoryStore(context) }
+    val store = remember(context) { HistoryStore.forAccount(context) }
     val real = BuildConfig.ANALYSIS_API_MODE.trim().equals("REAL", ignoreCase = true)
     val remote = remember(context, real) {
         if (real) runCatching { AnalysisFlowDependencies.createHistoryRepository(context) }.getOrNull() else null

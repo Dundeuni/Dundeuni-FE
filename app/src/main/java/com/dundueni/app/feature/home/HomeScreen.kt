@@ -93,7 +93,6 @@ import com.dundueni.app.ui.theme.SoftSafe
 import com.dundueni.app.ui.component.DundueniButton
 import com.dundueni.app.ui.component.DundueniButtonType
 import com.dundueni.app.ui.theme.LocalEasyMode
-import org.json.JSONArray
 
 private val HomeBackground = PageBackground
 private val HomeBlue = ProtectiveBlue
@@ -192,7 +191,7 @@ fun HomeScreen(
                 Spacer(Modifier.height(9.dp))
                 RecentHistoryCard(recentRecords, onRecentHistory)
                 Spacer(Modifier.height(22.dp))
-                SectionTitle("남은 검사 횟수")
+                SectionTitle("이 기기의 남은 검사 횟수")
                 Spacer(Modifier.height(10.dp))
                 Surface(shape = RoundedCornerShape(16.dp), color = Color.White, shadowElevation = 1.dp) {
                     Column(Modifier.fillMaxWidth().padding(16.dp)) {
@@ -356,19 +355,9 @@ internal fun QuickScanCard(icon: String, label: String, modifier: Modifier, onCl
 private data class HomeRecentRecord(val id: String, val risk: String, val savedAt: Long, val aiScore: Int?, val status: String? = null)
 
 private fun loadRecentRecords(context: Context): List<HomeRecentRecord> = runCatching {
-    val saved = context.getSharedPreferences("analysis_result_history", Context.MODE_PRIVATE)
-        .getString("results", "[]") ?: "[]"
-    val json = JSONArray(saved)
-    (0 until json.length()).mapNotNull { index ->
-        val item = json.optJSONObject(index) ?: return@mapNotNull null
-        val id = item.optString("id").takeIf(String::isNotBlank) ?: return@mapNotNull null
-        HomeRecentRecord(
-            id = id,
-            risk = item.optString("riskLevel", ""),
-            savedAt = item.optLong("savedAt"),
-            aiScore = item.optDouble("aiScore").takeIf { it.isFinite() && it in 0.0..100.0 }?.toInt(),
-        )
-    }.take(2)
+    com.dundueni.app.feature.history.HistoryStore.forAccount(context).read().take(2).map { record ->
+        HomeRecentRecord(record.id, record.riskLevel.name, record.savedAt, record.aiScore?.toInt(), record.status)
+    }
 }.getOrDefault(emptyList())
 
 @Composable
@@ -688,7 +677,7 @@ private fun EasyHomeContent(
     }
     RecentHistoryCard(records, onRecord)
     Spacer(Modifier.height(20.dp))
-    Text("남은 검사 $remaining/${BasicInspectionQuota.LIMIT}회", color = HomeInk, fontSize = 20.sp)
+    Text("이 기기의 남은 검사 $remaining/${BasicInspectionQuota.LIMIT}회", color = HomeInk, fontSize = 20.sp)
     Spacer(Modifier.height(12.dp))
     DundueniButton(text = "업그레이드", onClick = onMembership, modifier = Modifier.fillMaxWidth(), type = DundueniButtonType.SECONDARY)
 }

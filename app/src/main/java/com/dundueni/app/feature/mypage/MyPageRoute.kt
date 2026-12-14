@@ -54,7 +54,7 @@ internal fun MyPageRoute(
     val context = LocalContext.current.applicationContext
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val sessionStore = remember(context) { AuthSessionRuntime.store(context) }
-    val historyStore = remember(context) { HistoryStore(context) }
+    val historyStore = remember(context) { HistoryStore.forAccount(context) }
     val quota = remember(context) { BasicInspectionQuota(context) }
     val settings = remember(context) {
         context.getSharedPreferences(FloatingButtonPreferences.PREFERENCES_NAME, Context.MODE_PRIVATE)
@@ -116,7 +116,7 @@ internal fun MyPageRoute(
         localStats = withContext(Dispatchers.IO) {
             val records = runCatching { historyStore.read() }.getOrNull().orEmpty()
                 .filterNot { it.id.startsWith("link-phone-scan-") }
-            val contacts = runCatching { settings.readFamilyContacts() }.getOrNull()
+            val contacts = runCatching { com.dundueni.app.data.auth.AccountPreferences.current(context)?.readFamilyContacts() }.getOrNull()
             LocalStats(
                 savedInspections = records.takeIf { it.isNotEmpty() }?.count { it.savedAt in period },
                 familyCount = contacts?.count { (_, phone) -> phone.any(Char::isDigit) && '*' !in phone }

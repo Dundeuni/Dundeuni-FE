@@ -79,7 +79,7 @@
 
         <activity
             android:name=".feature.photopicker.PhotoPickerActivity"
-            android:exported="true"
+            android:exported="false"
             android:excludeFromRecents="true"
             android:taskAffinity=""
             android:theme="@style/Theme.DundueniFE.PhotoPickerHost" />

@@ -183,7 +183,7 @@ fun PaymentScreen(remaining: Int, onClose: () -> Unit, initialAnnual: Boolean = 
                     "의심 스미싱 문자 키워드 감지",
                     "비상 안심 보호자 1명 등록",
                 ),
-                action = "남은 검사 $remaining/${BasicInspectionQuota.LIMIT}회 · 현재 이용 중인 플랜",
+                action = "이 기기의 남은 검사 $remaining/${BasicInspectionQuota.LIMIT}회 · 현재 이용 중인 플랜",
                 onClick = { dialog = "basic" },
             )
             PlanCard(

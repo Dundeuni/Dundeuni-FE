@@ -45,11 +45,9 @@ class RetrofitClient internal constructor(
             sessionStore ?: EmptyAuthSessionStore, onUnauthorized,
             resolveInspectionSession = resolveInspectionSession,
         ))
-        if (resolveInspectionSession != null) {
-            retryOnConnectionFailure(false)
-            followRedirects(false)
-            followSslRedirects(false)
-        }
+        retryOnConnectionFailure(false)
+        followRedirects(false)
+        followSslRedirects(false)
         connectTimeout(15, TimeUnit.SECONDS)
         readTimeout(300, TimeUnit.SECONDS)
         writeTimeout(60, TimeUnit.SECONDS)
@@ -102,7 +100,7 @@ class RetrofitClient internal constructor(
     // Disable implicit replay of one-use verification/signup requests and cross-origin redirects.
     val authApiService: AuthApiService by lazy {
         retrofit.newBuilder().client(okHttpClient.newBuilder()
-            .retryOnConnectionFailure(false).followRedirects(false).followSslRedirects(false).build())
+            .callTimeout(20, TimeUnit.SECONDS).build())
             .build().create(AuthApiService::class.java)
     }
 }

@@ -6,6 +6,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.async
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
@@ -150,7 +151,7 @@ internal class AuthSessionRefresher(
 
         val refreshToken = current.refreshToken ?: return invalidate(saved)
         val refreshed = try {
-            refresh(refreshToken)
+            withTimeoutOrNull(20_000L) { refresh(refreshToken) }
         } catch (failure: PreparedApiHttpException) {
             if (failure.invalidSession()) return invalidate(saved)
             return retry(saved, deadline)
@@ -176,7 +177,7 @@ internal class AuthSessionRefresher(
         if (deadline <= now) return@synchronized invalidate(saved)
         if (!replacement.isValid(now / 1_000L)) return@synchronized SessionRestoreResult.Retry(deadline)
 
-        val updated = replacement.copy(onboardingCompleted = latest.onboardingCompleted)
+        val updated = replacement.copy(onboardingCompleted = latest.onboardingCompleted, localId = latest.localId)
         try {
             store.save(updated)
         } catch (_: Exception) {
@@ -212,12 +213,11 @@ internal class AuthSessionRefresher(
 
     private fun AuthSession.hasSameSession(other: AuthSession): Boolean {
         if (hasSameTokens(other)) return true
-        val sid = JwtAccessToken.sessionId(accessToken)
-        return sid != null && sid == JwtAccessToken.sessionId(other.accessToken)
+        return localId == other.localId && userId == other.userId
     }
 
     private fun AuthSession.hasSameTokens(other: AuthSession): Boolean =
-        accessToken == other.accessToken && refreshToken == other.refreshToken
+        localId == other.localId && accessToken == other.accessToken && refreshToken == other.refreshToken
 
     private data class Rotation(val previous: AuthSession, val replacement: AuthSession)
 }

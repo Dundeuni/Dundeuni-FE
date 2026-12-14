@@ -154,17 +154,47 @@ class BearerAuthInterceptorTest {
 
     @Test fun expiredInspectionSessionIsRotatedBeforeSendingTheRequest() {
         val expired = session(AuthSessionSource.BACKEND, System.currentTimeMillis() / 1_000L - 1L)
-        val fresh = session(AuthSessionSource.BACKEND)
+        val fresh = session(AuthSessionSource.BACKEND).copy(localId = expired.localId)
         sessions.forceSet(expired)
         val call = inspectionCall { expected, rejected ->
             assertEquals(expired, expected)
             assertEquals(false, rejected)
+            sessions.save(fresh)
             fresh
         }
         server.enqueue(MockResponse().setResponseCode(200))
 
         call.execute().use { assertEquals(200, it.code) }
         assertEquals("Bearer ${fresh.accessToken}", server.takeRequest().getHeader("Authorization"))
+        assertEquals(1, server.requestCount)
+    }
+
+    @Test fun inspectionCannotStartWithSessionRevokedBeforeSend() {
+        val expired = session(AuthSessionSource.BACKEND, System.currentTimeMillis() / 1_000L - 1L)
+        val refreshed = session(AuthSessionSource.BACKEND).copy(localId = expired.localId)
+        sessions.forceSet(expired)
+        val call = inspectionCall { _, _ ->
+            sessions.clear()
+            refreshed
+        }
+        // A queued response prevents a slow read if a regression sends the request.
+        server.enqueue(MockResponse().setResponseCode(200))
+        val failure = assertThrows(AnalysisSessionException::class.java) { call.execute().close() }
+        assertEquals(AnalysisSessionFailure.SIGN_IN_REQUIRED, failure.reason)
+        assertEquals(0, server.requestCount)
+    }
+
+    @Test fun inspectionDiscardsResponseWhenSessionEndsWhileWaitingForHeaders() {
+        val active = session(AuthSessionSource.BACKEND)
+        sessions.save(active)
+        server.dispatcher = object : okhttp3.mockwebserver.Dispatcher() {
+            override fun dispatch(request: okhttp3.mockwebserver.RecordedRequest): MockResponse {
+                sessions.clear()
+                return MockResponse().setResponseCode(200)
+            }
+        }
+        val call = inspectionCall { _, _ -> error("No refresh expected") }
+        assertThrows(java.io.IOException::class.java) { call.execute().close() }
         assertEquals(1, server.requestCount)
     }
 

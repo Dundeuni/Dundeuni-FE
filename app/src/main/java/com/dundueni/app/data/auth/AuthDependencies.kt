@@ -20,7 +20,7 @@ object AuthDependencies {
     }
 
     private val authApi by lazy { backendOrigin?.let { RetrofitClient(it).authApiService } }
-    internal val authRepository by lazy { authApi?.let(::AuthRepository) }
+    internal val authRepository by lazy { authApi?.let { AuthRepository(it) } }
 
     val http: HttpAuthGateway? by lazy {
         if (isHttpConfiguration(BuildConfig.AUTH_API_MODE, BuildConfig.AUTH_API_BASE_URL)) {

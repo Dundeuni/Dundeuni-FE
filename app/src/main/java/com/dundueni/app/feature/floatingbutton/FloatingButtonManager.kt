@@ -2,6 +2,7 @@ package com.dundueni.app.feature.floatingbutton
 
 import android.content.Context
 import android.content.Intent
+import com.dundueni.app.feature.analysis.bindInspectionOwner
 import android.net.Uri
 import android.provider.Settings
 import androidx.core.content.ContextCompat
@@ -37,7 +38,7 @@ object FloatingButtonManager {
         val intent = Intent(
             context,
             FloatingButtonService::class.java
-        )
+        ).bindInspectionOwner(context)
 
         // 알림과 함께 동작하는 서비스의 시작을 요청하고, 실제 알림 등록은 서비스가 맡는다.
         val preferences = context.getSharedPreferences(FloatingButtonPreferences.PREFERENCES_NAME, Context.MODE_PRIVATE)
@@ -80,7 +81,7 @@ object FloatingButtonManager {
     }
 
     fun startScreenScan(context: Context) {
-        val intent = Intent(context, FloatingButtonService::class.java)
+        val intent = Intent(context, FloatingButtonService::class.java).bindInspectionOwner(context)
             .setAction(FloatingButtonService.ACTION_SCREEN_SCAN)
         ContextCompat.startForegroundService(context, intent)
     }

@@ -1,6 +1,11 @@
 package com.dundueni.app
 
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
+import androidx.core.content.ContextCompat
+import com.dundueni.app.feature.analysis.bindInspectionOwner
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -53,7 +58,6 @@ import com.dundueni.app.feature.payment.showLimitIfExhausted
 import com.dundueni.app.ui.theme.LocalEasyMode
 import com.dundueni.app.ui.theme.DundueniFETheme
 import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -76,16 +80,25 @@ class MainActivity : ComponentActivity() {
     private var pendingOverlayAction: OverlayAction? = null
     private val mainHandler = Handler(Looper.getMainLooper())
     private var lastUnauthorizedRevision = 0L
-    private var redirectingToLogin = false
+    private var redirectingToLogin by mutableStateOf(false)
     private var sessionCheck by mutableStateOf(SessionCheck.RESTORING)
     private var sessionInitialized = false
+    private var restoredOwner: String? = null
+    private val clockChanges = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            if (intent.action == Intent.ACTION_TIME_CHANGED) {
+                sessionCheck = SessionCheck.RESTORING
+                retrySession.trySend(Unit)
+            }
+        }
+    }
     private var nextSessionCheckAt: Long? = null
     private val retrySession = Channel<Unit>(Channel.CONFLATED)
     private val familyRepository by lazy {
         AuthDependencies.backendOrigin?.let { origin ->
             val appContext = applicationContext
             FamilyRepository(
-                RetrofitClient(origin, AuthSessionRuntime.store(appContext), AuthSessionRuntime::onUnauthorized) { session, rejected ->
+                RetrofitClient(origin, AuthSessionRuntime.boundStore(appContext), AuthSessionRuntime::onUnauthorized) { session, rejected ->
                     AuthSessionRuntime.inspectionSession(appContext, session, rejected)
                 }.familyApiService,
             )
@@ -114,13 +127,18 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        currentDestination = savedInstanceState?.getString(STATE_DESTINATION)?.let { HomeDestination.valueOf(it) }
+        if (android.os.Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(false)
+        ContextCompat.registerReceiver(this, clockChanges, IntentFilter(Intent.ACTION_TIME_CHANGED), ContextCompat.RECEIVER_NOT_EXPORTED)
+        currentDestination = savedInstanceState?.getString(STATE_DESTINATION)?.let { name ->
+            HomeDestination.entries.firstOrNull { it.name == name }
+        }
             ?: requestedDestination(intent) ?: HomeDestination.HOME
         lastUnauthorizedRevision = AuthSessionRuntime.unauthorizedRevision.value
         onboardingPage = savedInstanceState?.getInt(STATE_ONBOARDING_PAGE, 1) ?: 1
 
         setContent {
             DundueniFETheme {
+                if (redirectingToLogin) return@DundueniFETheme
                 if (sessionCheck != SessionCheck.READY) {
                     SessionRestoreContent(sessionCheck == SessionCheck.RESTORING) {
                         retrySession.trySend(Unit)
@@ -128,7 +146,8 @@ class MainActivity : ComponentActivity() {
                     return@DundueniFETheme
                 }
                 val easy = LocalEasyMode.current
-                val navigate: (HomeDestination) -> Unit = { destination ->
+                val navigate: (HomeDestination) -> Unit = navigate@{ destination ->
+                    if (!AuthSessionRuntime.isOwner(this@MainActivity, restoredOwner)) return@navigate
                     when (destination) {
                         HomeDestination.HOME, HomeDestination.SETTINGS, HomeDestination.MY_SHELTER,
                         HomeDestination.FAMILY_SHARE ->
@@ -138,7 +157,7 @@ class MainActivity : ComponentActivity() {
                             if (easy || currentDestination == HomeDestination.MY_SHELTER) {
                                 currentDestination = HomeDestination.HOME
                             }
-                            startActivity(Intent(this@MainActivity, HistoryActivity::class.java).apply {
+                            startActivity(Intent(this@MainActivity, HistoryActivity::class.java).bindInspectionOwner(this@MainActivity, restoredOwner).apply {
                                 if (fromFamilyShare && !easy) {
                                     putExtra(HistoryActivity.EXTRA_FROM_FAMILY_SHARE, true)
                                 }
@@ -151,7 +170,7 @@ class MainActivity : ComponentActivity() {
                     OnboardingScreen(
                         page = onboardingPage,
                         onNext = { onboardingPage = (onboardingPage + 1).coerceAtMost(4) },
-                        onSkip = { showingOnboarding = false },
+                        onSkip = { if (restoredOwner == null) redirectToLogin() else showingOnboarding = false },
                         onOverlayPermission = {
                             onboardingOverlayPermissionLauncher.launch(
                                 FloatingButtonManager.createOverlayPermissionIntent(this@MainActivity),
@@ -184,12 +203,12 @@ class MainActivity : ComponentActivity() {
                     onFloatingButtonChange = ::onFloatingButtonChange,
                     onScreenScan = ::requestScreenScan,
                     onImageScan = ::openPhotoPicker,
-                    onTextScan = { startActivity(Intent(this@MainActivity, TextInputActivity::class.java)) },
-                    onPhoneScan = { startActivity(Intent(this@MainActivity, PhoneInputActivity::class.java)) },
+                    onTextScan = { startActivity(Intent(this@MainActivity, TextInputActivity::class.java).bindInspectionOwner(this@MainActivity, restoredOwner)) },
+                    onPhoneScan = { startActivity(Intent(this@MainActivity, PhoneInputActivity::class.java).bindInspectionOwner(this@MainActivity, restoredOwner)) },
                     onNotifications = { showMessage("준비 중인 기능입니다") },
                     onMembership = { startActivity(PaymentActivity.createIntent(this@MainActivity)) },
                     onRecentHistory = { id -> startActivity(HistoryActivity.createIntent(this@MainActivity, id)) },
-                    onViewAllHistory = { startActivity(Intent(this@MainActivity, HistoryActivity::class.java)) },
+                    onViewAllHistory = { startActivity(Intent(this@MainActivity, HistoryActivity::class.java).bindInspectionOwner(this@MainActivity, restoredOwner)) },
                     onNavigationSelected = navigate,
                 )
             }
@@ -202,6 +221,11 @@ class MainActivity : ComponentActivity() {
                             lastUnauthorizedRevision = revision
                             if (AuthSessionRuntime.store(applicationContext).read() == null) redirectToLogin()
                         }
+                    }
+                }
+                launch {
+                    AuthSessionRuntime.sessionRevision.collect {
+                        if (restoredOwner != null && !AuthSessionRuntime.isOwner(this@MainActivity, restoredOwner)) redirectToLogin()
                     }
                 }
                 monitorSession()
@@ -217,6 +241,13 @@ class MainActivity : ComponentActivity() {
             }
             when (val result = AuthSessionRuntime.restore(applicationContext)) {
                 is SessionRestoreResult.Ready -> {
+                    if (result.session == null && (restoredOwner != null || getSharedPreferences(
+                            ONBOARDING_PREFERENCES, MODE_PRIVATE,
+                        ).getBoolean(ONBOARDING_COMPLETED, false))) {
+                        redirectToLogin()
+                        return
+                    }
+                    restoredOwner = result.session?.localId
                     if (!sessionInitialized) {
                         val onboardingCompleted = result.session?.onboardingCompleted
                             ?: getSharedPreferences(ONBOARDING_PREFERENCES, MODE_PRIVATE)
@@ -225,14 +256,16 @@ class MainActivity : ComponentActivity() {
                         sessionInitialized = true
                     }
                     sessionCheck = SessionCheck.READY
-                    if (restoreOverlayOnResume) {
+                    if (restoreOverlayOnResume && restoredOwner != null) {
                         restoreOverlayOnResume = false
                         restoreFloatingButton()
                     }
                     val nextCheck = result.session?.nextCheckAtEpochMillis()
                     nextSessionCheckAt = nextCheck
-                    if (nextCheck == null) return
-                    delay((nextCheck - System.currentTimeMillis()).coerceAtLeast(1L))
+                    if (nextCheck == null) retrySession.receive()
+                    else withTimeoutOrNull((nextCheck - System.currentTimeMillis()).coerceIn(1L, 60_000L)) {
+                        retrySession.receive()
+                    }
                 }
                 is SessionRestoreResult.Retry -> {
                     sessionCheck = SessionCheck.RETRY
@@ -308,6 +341,12 @@ class MainActivity : ComponentActivity() {
             .putBoolean(ONBOARDING_COMPLETED, true)
             .apply()
         showingOnboarding = false
+        if (restoredOwner == null) redirectToLogin()
+    }
+
+    override fun onDestroy() {
+        unregisterReceiver(clockChanges)
+        super.onDestroy()
     }
 
     private fun redirectToLogin() {
@@ -391,7 +430,7 @@ class MainActivity : ComponentActivity() {
     private fun openPhotoPicker() {
         if (showLimitIfExhausted(this)) return
         try {
-            startActivity(Intent(this, PhotoPickerActivity::class.java).apply {
+            startActivity(Intent(this, PhotoPickerActivity::class.java).bindInspectionOwner(this, restoredOwner).apply {
                 putExtra(PhotoPickerActivity.EXTRA_OPEN_PICKER, true)
             })
         } catch (_: Exception) {

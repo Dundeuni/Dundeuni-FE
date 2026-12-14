@@ -1,14 +1,9 @@
 package com.dundueni.app.data.auth
 
 import android.content.Context
-import android.security.keystore.KeyGenParameterSpec
-import android.security.keystore.KeyProperties
 import android.util.Base64
 import org.json.JSONObject
-import java.security.KeyStore
 import javax.crypto.Cipher
-import javax.crypto.KeyGenerator
-import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
 /** AES-GCM protected SharedPreferences; the encryption key remains in Android Keystore. */
@@ -24,7 +19,7 @@ class AndroidEncryptedAuthSessionStore(context: Context) : AuthSessionStore {
             val iv = Base64.decode(pieces[0], Base64.NO_WRAP)
             val ciphertext = Base64.decode(pieces[1], Base64.NO_WRAP)
             val cipher = Cipher.getInstance(TRANSFORMATION)
-            cipher.init(Cipher.DECRYPT_MODE, getOrCreateKey(), GCMParameterSpec(TAG_BITS, iv))
+            cipher.init(Cipher.DECRYPT_MODE, AndroidAuthKeys.getOrCreateKey(KEY_ALIAS), GCMParameterSpec(TAG_BITS, iv))
             val json = JSONObject(String(cipher.doFinal(ciphertext), Charsets.UTF_8))
             val source = AuthSessionSource.valueOf(json.getString("source"))
             val token = json.getString("accessToken")
@@ -40,6 +35,8 @@ class AndroidEncryptedAuthSessionStore(context: Context) : AuthSessionStore {
                 } else null,
                 userId = json.optString("userId", "").takeIf { it.isNotBlank() },
                 userCreatedAt = json.optString("userCreatedAt", "").takeIf { it.isNotBlank() },
+                localId = json.optString("localId").takeIf { it.isNotBlank() }
+                    ?: java.util.UUID.nameUUIDFromBytes(token.toByteArray(Charsets.UTF_8)).toString(),
             ).takeIf { it.expiresAtEpochSeconds() != null }
         }.getOrElse {
             preferences.edit().remove(SESSION_KEY).commit()
@@ -54,6 +51,7 @@ class AndroidEncryptedAuthSessionStore(context: Context) : AuthSessionStore {
         val plaintext = JSONObject()
             .put("accessToken", session.accessToken)
             .put("source", session.source.name)
+            .put("localId", session.localId)
             .put("serverExpiresAt", session.serverExpiresAtEpochSeconds)
             .put("onboardingCompleted", session.onboardingCompleted)
             .put("email", session.email)
@@ -65,7 +63,7 @@ class AndroidEncryptedAuthSessionStore(context: Context) : AuthSessionStore {
             .toString()
             .toByteArray(Charsets.UTF_8)
         val cipher = Cipher.getInstance(TRANSFORMATION)
-        cipher.init(Cipher.ENCRYPT_MODE, getOrCreateKey())
+        cipher.init(Cipher.ENCRYPT_MODE, AndroidAuthKeys.getOrCreateKey(KEY_ALIAS))
         val ciphertext = cipher.doFinal(plaintext)
         val value = Base64.encodeToString(cipher.iv, Base64.NO_WRAP) + ":" +
             Base64.encodeToString(ciphertext, Base64.NO_WRAP)
@@ -82,25 +80,10 @@ class AndroidEncryptedAuthSessionStore(context: Context) : AuthSessionStore {
         check(preferences.edit().remove(SESSION_KEY).commit()) { "Unable to clear auth session" }
     }
 
-    private fun getOrCreateKey(): SecretKey {
-        val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
-        (keyStore.getKey(KEY_ALIAS, null) as? SecretKey)?.let { return it }
-        val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, ANDROID_KEYSTORE)
-        generator.init(
-            KeyGenParameterSpec.Builder(KEY_ALIAS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
-                .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
-                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
-                .setRandomizedEncryptionRequired(true)
-                .build()
-        )
-        return generator.generateKey()
-    }
-
     private companion object {
         const val PREFERENCES = "auth_session"
         const val SESSION_KEY = "encrypted_session"
         const val KEY_ALIAS = "dundeuni_auth_session_key"
-        const val ANDROID_KEYSTORE = "AndroidKeyStore"
         const val TRANSFORMATION = "AES/GCM/NoPadding"
         const val TAG_BITS = 128
     }
