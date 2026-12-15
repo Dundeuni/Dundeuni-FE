@@ -306,7 +306,8 @@ class MainActivity : ComponentActivity() {
     private val onboardingOverlayPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult(),
     ) {
-        if (showingOnboarding && onboardingPage == 3) onboardingPage = 4
+        // The result can arrive before session restoration after Activity recreation.
+        if (onboardingPage == 3) onboardingPage = 4
     }
 
     override fun onNewIntent(intent: Intent) {

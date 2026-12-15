@@ -25,6 +25,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.KeyboardArrowRight
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -36,8 +37,13 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -53,6 +59,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.dundueni.app.BuildConfig
+import com.dundueni.app.R
 import com.dundueni.app.feature.analysisresult.ResultGlyph
 import com.dundueni.app.feature.analysisresult.ResultIcon
 import com.dundueni.app.feature.home.HomeBottomNavigation
@@ -72,7 +79,6 @@ import com.dundueni.app.ui.theme.PrimaryMidnight
 import com.dundueni.app.ui.theme.ProtectiveBlue
 import com.dundueni.app.ui.theme.SecondaryInk
 import com.dundueni.app.ui.theme.SoftBlue
-import com.dundueni.app.ui.theme.SoftDanger
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 
@@ -92,7 +98,7 @@ internal fun MyPageScreen(
     onBack: () -> Unit,
     onLogin: () -> Unit,
     onLogoutConfirmed: () -> Unit,
-    onWithdrawalConfirmed: () -> Unit,
+    onWithdrawalConfirmed: (() -> Unit)?,
     onUpgrade: () -> Unit,
     onNavigationSelected: (HomeDestination) -> Unit,
     profileLoading: Boolean = false,
@@ -360,6 +366,8 @@ private fun PlanCard(usage: BasicInspectionQuota.Usage?, onUpgrade: () -> Unit, 
 
 @Composable
 private fun SupportCard(easy: Boolean) {
+    var selectedItem by rememberSaveable { mutableStateOf<SupportIcon?>(null) }
+    val versionLabel = "v${BuildConfig.VERSION_NAME}"
     MyPageCard(easy, contentPadding = PaddingValues(top = if (easy) 20.dp else 16.dp)) {
         Text(
             "안내 및 지원",
@@ -370,14 +378,29 @@ private fun SupportCard(easy: Boolean) {
         )
         Column {
             val divider = Modifier.padding(horizontal = 20.dp)
-            SupportRow("공지사항 & 신종 사기 수법 알림", SupportIcon.NOTICE, easy, showNewBadge = true)
+            SupportRow(stringResource(R.string.support_notice), SupportIcon.NOTICE, easy) { selectedItem = SupportIcon.NOTICE }
             if (easy) HorizontalDivider(divider, color = CanvasSubLayer)
-            SupportRow("고객센터 및 오탐지 제보", SupportIcon.HEADSET, easy)
+            SupportRow(stringResource(R.string.support_contact), SupportIcon.HEADSET, easy) { selectedItem = SupportIcon.HEADSET }
             if (easy) HorizontalDivider(divider, color = CanvasSubLayer)
-            SupportRow("서비스 이용약관 및 개인정보 처리방침", SupportIcon.PRIVACY, easy)
+            SupportRow(stringResource(R.string.support_terms), SupportIcon.PRIVACY, easy) { selectedItem = SupportIcon.PRIVACY }
             if (easy) HorizontalDivider(divider, color = CanvasSubLayer)
-            SupportRow("앱 버전", SupportIcon.INFO, easy, versionLabel = "v${BuildConfig.VERSION_NAME} 최신 버전")
+            SupportRow("앱 버전", SupportIcon.INFO, easy, versionLabel) { selectedItem = SupportIcon.INFO }
         }
+    }
+    selectedItem?.let { item ->
+        val (title, message) = when (item) {
+            SupportIcon.NOTICE -> stringResource(R.string.support_notice) to stringResource(R.string.support_notice_pending)
+            SupportIcon.HEADSET -> stringResource(R.string.support_contact) to stringResource(R.string.support_contact_pending)
+            SupportIcon.PRIVACY -> stringResource(R.string.support_terms) to stringResource(R.string.support_terms_pending)
+            SupportIcon.INFO -> stringResource(R.string.support_version) to
+                stringResource(R.string.support_version_detail, BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE)
+        }
+        AlertDialog(
+            onDismissRequest = { selectedItem = null },
+            title = { Text(title) },
+            text = { Text(message) },
+            confirmButton = { TextButton(onClick = { selectedItem = null }) { Text("확인") } },
+        )
     }
 }
 
@@ -386,13 +409,13 @@ private fun SupportRow(
     label: String,
     icon: SupportIcon,
     easy: Boolean,
-    showNewBadge: Boolean = false,
     versionLabel: String? = null,
+    onClick: () -> Unit,
 ) {
     val typography = MaterialTheme.typography
     Row(
         modifier = Modifier.fillMaxWidth()
-            .clickable(role = Role.Button, onClick = {})
+            .clickable(role = Role.Button, onClick = onClick)
             .heightIn(min = if (easy) 64.dp else 48.dp)
             .padding(horizontal = 20.dp, vertical = if (easy) 10.dp else 6.dp),
         horizontalArrangement = Arrangement.spacedBy(if (easy) 12.dp else 10.dp),
@@ -412,17 +435,7 @@ private fun SupportRow(
                 style = if (easy) typography.bodyLarge else typography.bodyMedium,
             )
         }
-        if (showNewBadge) {
-            Text(
-                "NEW",
-                modifier = Modifier.background(SoftDanger, MaterialTheme.shapes.extraSmall)
-                    .padding(horizontal = 6.dp, vertical = 2.dp),
-                color = Danger,
-                style = if (easy) typography.labelMedium else typography.labelSmall,
-                fontWeight = FontWeight.Bold,
-            )
-        }
-        if (versionLabel == null) {
+       if (versionLabel == null) {
             Icon(
                 Icons.AutoMirrored.Filled.KeyboardArrowRight,
                 contentDescription = null,

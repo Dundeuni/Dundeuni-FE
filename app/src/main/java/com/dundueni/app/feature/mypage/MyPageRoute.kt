@@ -51,7 +51,7 @@ internal fun MyPageRoute(
     onUpgrade: () -> Unit,
     onNavigationSelected: (HomeDestination) -> Unit,
     onSignedOut: () -> Unit,
-    onWithdrawalConfirmed: () -> Unit = {},
+    onWithdrawalConfirmed: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current.applicationContext
     val lifecycle = LocalLifecycleOwner.current.lifecycle

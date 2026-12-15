@@ -30,6 +30,7 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.dundueni.app.BuildConfig
+import com.dundueni.app.R
 import com.dundueni.app.feature.floatingbutton.FloatingButtonPreferences
 import com.dundueni.app.feature.floatingbutton.FloatingButtonManager
 import com.dundueni.app.feature.history.HistoryStore
@@ -300,10 +301,10 @@ fun SettingsScreen(onNavigationSelected: (HomeDestination) -> Unit) {
                 }
                 SettingsSection("ⓘ  앱 정보 및 고객지원") {
                     Column(Modifier.fillMaxWidth().background(Color.White, RoundedCornerShape(16.dp)).padding(horizontal = 16.dp)) {
-                        SettingAction("현재 버전", "든든이 안전 엔진 v${BuildConfig.VERSION_NAME}", "v${BuildConfig.VERSION_NAME}") { dialog = "현재 버전" to "든든이 ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})" }
+                        SettingAction(context.getString(R.string.support_version), "든든이 안전 엔진 v${BuildConfig.VERSION_NAME}", "v${BuildConfig.VERSION_NAME}") { dialog = context.getString(R.string.support_version) to context.getString(R.string.support_version_detail, BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE) }
                         SettingAction("오픈소스 라이선스", "", "›") { dialog = "오픈소스 라이선스" to "이 앱은 AndroidX 및 Jetpack Compose 등 오픈소스 소프트웨어를 사용합니다. 라이선스 상세 목록 안내 화면은 준비 중입니다." }
-                        SettingAction("서비스 이용약관 및 개인정보 처리방침", "", "›") { dialog = "이용약관 및 개인정보 처리방침" to "서비스 이용약관과 개인정보 처리방침 전문은 준비 중입니다." }
-                        SettingAction("고객센터 및 오탐지 제보", "", "›") { dialog = "고객센터 및 오탐지 제보" to "고객센터 연결 기능은 준비 중입니다." }
+                        SettingAction(context.getString(R.string.support_terms), "", "›") { dialog = context.getString(R.string.support_terms) to context.getString(R.string.support_terms_pending) }
+                        SettingAction(context.getString(R.string.support_contact), "", "›") { dialog = context.getString(R.string.support_contact) to context.getString(R.string.support_contact_pending) }
                     }
                 }
                 Text("© 든든이 · 개인정보보호 규정을 준수합니다", Modifier.fillMaxWidth(), color = Muted, fontSize = 11.sp)

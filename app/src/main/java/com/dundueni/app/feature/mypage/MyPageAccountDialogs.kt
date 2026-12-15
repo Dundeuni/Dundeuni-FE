@@ -20,6 +20,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -58,12 +59,12 @@ import com.dundueni.app.ui.theme.ProtectiveBlue
 import com.dundueni.app.ui.theme.SecondaryInk
 import com.dundueni.app.ui.theme.SoftBlue
 
-private enum class AccountAction { LOGOUT, WITHDRAWAL }
+private enum class AccountAction { LOGOUT, WITHDRAWAL, WITHDRAWAL_UNAVAILABLE }
 
 @Composable
 internal fun MyPageAccountActions(
     onLogoutConfirmed: () -> Unit,
-    onWithdrawalConfirmed: () -> Unit,
+    onWithdrawalConfirmed: (() -> Unit)?,
     modifier: Modifier = Modifier,
     loggingOut: Boolean = false,
 ) {
@@ -84,12 +85,29 @@ internal fun MyPageAccountActions(
 
     val action = pendingAction ?: return
     val dismiss = { pendingAction = null }
+    if (action == AccountAction.WITHDRAWAL_UNAVAILABLE) {
+        AlertDialog(
+            onDismissRequest = dismiss,
+            title = { Text("회원탈퇴 안내") },
+            text = { Text("현재 앱에서는 회원탈퇴를 지원하지 않습니다.") },
+            confirmButton = { TextButton(onClick = dismiss) { Text("확인") } },
+        )
+        return
+    }
+
     val confirm: () -> Unit = {
         if (pendingAction == action) {
             dismiss()
             when (action) {
                 AccountAction.LOGOUT -> onLogoutConfirmed()
-                AccountAction.WITHDRAWAL -> onWithdrawalConfirmed()
+                AccountAction.WITHDRAWAL -> {
+                    if (onWithdrawalConfirmed == null) {
+                        pendingAction = AccountAction.WITHDRAWAL_UNAVAILABLE
+                    } else {
+                        onWithdrawalConfirmed()
+                    }
+                }
+                AccountAction.WITHDRAWAL_UNAVAILABLE -> Unit
             }
         }
     }
@@ -100,6 +118,7 @@ internal fun MyPageAccountActions(
         when (action) {
             AccountAction.LOGOUT -> LogoutConfirmationContent(onCancel = dismiss, onConfirm = confirm)
             AccountAction.WITHDRAWAL -> WithdrawalConfirmationContent(onCancel = dismiss, onConfirm = confirm)
+            AccountAction.WITHDRAWAL_UNAVAILABLE -> Unit
         }
     }
 }
