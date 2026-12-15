@@ -3,6 +3,7 @@ package com.dundueni.app.data.repository
 import com.dundueni.app.data.model.AnalysisResult
 import com.dundueni.app.data.remote.api.AnalysisHttpException
 import com.dundueni.app.data.remote.api.AnalysisProtocolException
+import com.dundueni.app.data.remote.api.PhotoCandidate
 import com.dundueni.app.data.remote.api.PhotoSelectionApiService
 import com.dundueni.app.data.remote.api.PhotoSelectionRequest
 import com.dundueni.app.data.remote.api.PhotoUpload
@@ -30,15 +31,19 @@ class PhotoSelectionRepository(
         val result = envelope.result ?: throw AnalysisProtocolException("Upload result is missing")
         val image = result.image ?: throw AnalysisProtocolException("Image dimensions are missing")
         val original = result.original ?: throw AnalysisProtocolException("Original choice is missing")
+        val elements: List<PhotoCandidate?>? = result.elements
+        val seenIds = hashSetOf(original.elementId)
         if (result.uploadId.isNullOrBlank() || image.width <= 0 || image.height <= 0 ||
             image.coordinateSpace != "NORMALIZED_IMAGE" || original.type != "ORIGINAL" ||
-            original.elementId.isNullOrBlank() || result.elements == null ||
+            original.elementId.isNullOrBlank() || elements == null ||
             result.status !in setOf("AWAITING_SELECTION", "NO_CANDIDATES") ||
-            result.elements.any { it.type != "PHOTO_REGION" || it.elementId.isNullOrBlank() ||
-                it.bbox == null || it.bbox.width <= 0 || it.bbox.height <= 0 ||
-                it.bbox.left < 0 || it.bbox.top < 0 ||
-                it.bbox.left.toLong() + it.bbox.width > image.width ||
-                it.bbox.top.toLong() + it.bbox.height > image.height }
+            elements.any { candidate ->
+                val box = candidate?.bbox
+                candidate?.type != "PHOTO_REGION" || candidate.elementId.isNullOrBlank() ||
+                    !seenIds.add(candidate.elementId) || box == null ||
+                    box.width <= 0 || box.height <= 0 || box.left < 0 || box.top < 0 ||
+                    box.left.toLong() + box.width > image.width || box.top.toLong() + box.height > image.height
+            }
         ) throw AnalysisProtocolException("Invalid image upload choices")
         result
     }

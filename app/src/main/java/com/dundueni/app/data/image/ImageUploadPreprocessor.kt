@@ -13,6 +13,8 @@ import java.io.File
 import java.io.IOException
 import java.io.OutputStream
 
+internal class ImageMemoryException(cause: OutOfMemoryError) : IOException("Insufficient memory to process image", cause)
+
 internal class ImageResolutionException : IOException("Image resolution must be 32..8192 px per side and at most 16000000 pixels")
 
 /** IO 스레드에서 호출한다. 호출자가 소유한 Bitmap/캡처 파일은 수정하거나 삭제하지 않는다. */
@@ -37,7 +39,7 @@ internal class ImageUploadPreprocessor(
         }
     } catch (error: OutOfMemoryError) {
         // ViewModel의 기존 Error 경로로 전달한다. 메모리 부족 시 해상도를 임의 축소하지 않는다.
-        throw IOException("Insufficient memory to process image", error)
+        throw ImageMemoryException(error)
     }
 
     private fun preparePhoto(image: PreprocessedImage.PhotoPicker): Upload {
@@ -60,10 +62,7 @@ internal class ImageUploadPreprocessor(
                 val header = source.inputStream().use { input ->
                     ByteArray(8).also { input.read(it) }
                 }
-                if (format(header) != null && source.length() <= MAX_BYTES) {
-                    // EXIF도 원본 바이트에 남는다. 변환이 필요 없는 JPEG/PNG는 재인코딩하지 않는다.
-                    return upload(source.readBytes(), image.displayName, converted = false)
-                }
+                val mime = format(header)
                 val orientation = try {
                     ExifInterface(source.path).getAttributeInt(
                         ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL
@@ -71,6 +70,21 @@ internal class ImageUploadPreprocessor(
                 } catch (_: IOException) {
                     // OS가 EXIF를 지원하지 않는 형식도 픽셀 디코딩에 성공했다면 변환할 수 있다.
                     ExifInterface.ORIENTATION_NORMAL
+                }
+                val matrix = orientationMatrix(orientation)
+                if (matrix.isIdentity && mime != null && source.length() <= MAX_BYTES) {
+                    return upload(source.readBytes(), image.displayName, converted = false)
+                }
+                if (!matrix.isIdentity && mime == "image/png" && source.length() <= MAX_BYTES) {
+                    val rotated = Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, matrix, true)
+                    try {
+                        compress(rotated, Bitmap.CompressFormat.PNG, 100)?.let {
+                            return upload(it, image.displayName, converted = false)
+                        }
+                        return jpeg(rotated, image.displayName, ExifInterface.ORIENTATION_NORMAL)
+                    } finally {
+                        if (rotated !== bitmap) rotated.recycle()
+                    }
                 }
                 return jpeg(bitmap, image.displayName, orientation)
             } finally {
@@ -123,7 +137,8 @@ internal class ImageUploadPreprocessor(
         validateResolution(bounds.outWidth, bounds.outHeight)
         val extension = if (mime == "image/png") "png" else "jpg"
         val safeName = name?.substringAfterLast('/')?.substringAfterLast('\\')
-            ?.replace(Regex("[\\r\\n\\\"]"), "_")?.takeIf { it.isNotBlank() }
+            ?.map { if (it.isISOControl() || it == '"') '_' else it }?.joinToString("")
+            ?.takeIf { it.isNotBlank() }
         val currentExtension = safeName?.substringAfterLast('.', "")?.lowercase()
         val matches = if (mime == "image/png") currentExtension == "png"
             else currentExtension == "jpg" || (!converted && currentExtension == "jpeg")

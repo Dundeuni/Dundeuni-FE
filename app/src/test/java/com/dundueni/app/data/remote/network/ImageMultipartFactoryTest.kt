@@ -31,7 +31,7 @@ class ImageMultipartFactoryTest {
 
     @Test
     fun photoUsesActualBytesDespiteWrongMetadataAndClosesStream() {
-        val bitmap = Bitmap.createBitmap(3, 2, Bitmap.Config.ARGB_8888)
+        val bitmap = Bitmap.createBitmap(33, 32, Bitmap.Config.ARGB_8888)
         val bytes = ByteArrayOutputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it); it.toByteArray() }
         bitmap.recycle()
         val uri = Uri.parse("content://test/photo/1")
@@ -40,11 +40,11 @@ class ImageMultipartFactoryTest {
             override fun close() { closed = true; super.close() }
         }
         shadowOf(resolver).registerInputStream(uri, input)
-        val part = factory.createPart(PreprocessedImage.PhotoPicker(uri, "image/heic", "original.heic", 1L), "file")
+        val part = factory.createPart(PreprocessedImage.PhotoPicker(uri, "image/heic", "directory/원본\t\u0000\".heic", 1L), "file")
         assertTrue(closed)
         assertEquals("image/png", part.body.contentType().toString())
         assertEquals(bytes.size.toLong(), part.body.contentLength())
-        assertTrue(part.headers!!["Content-Disposition"]!!.contains("filename=\"original.png\""))
+        assertTrue(part.headers!!["Content-Disposition"]!!.contains("filename=\"원본___.png\""))
         assertArrayEquals(bytes, Buffer().also { part.body.writeTo(it) }.readByteArray())
         assertArrayEquals(bytes, Buffer().also { part.body.writeTo(it) }.readByteArray())
         assertFalse(context.cacheDir.listFiles()!!.any { it.name.startsWith("analysis_input_") })
@@ -53,7 +53,7 @@ class ImageMultipartFactoryTest {
     @Test
     fun photoInputWithMissingMetadataPreservesJpegBytes() {
         val file = File.createTempFile("multipart", ".bin", context.cacheDir)
-        val bitmap = Bitmap.createBitmap(3, 2, Bitmap.Config.ARGB_8888)
+        val bitmap = Bitmap.createBitmap(33, 32, Bitmap.Config.ARGB_8888)
         try {
             file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.JPEG, 90, it) }
             val bytes = file.readBytes()
@@ -70,7 +70,7 @@ class ImageMultipartFactoryTest {
 
     @Test
     fun screenCaptureIsPngWithoutResizeAndBodySurvivesOriginalRecycle() {
-        val bitmap = Bitmap.createBitmap(3, 2, Bitmap.Config.ARGB_8888)
+        val bitmap = Bitmap.createBitmap(33, 32, Bitmap.Config.ARGB_8888)
         bitmap.eraseColor(Color.RED)
         val image = ImagePreprocessor(resolver).preprocess(ImageInput.ScreenCapture(bitmap))
         val part = factory.createPart(image, "file")
@@ -83,8 +83,8 @@ class ImageMultipartFactoryTest {
         assertEquals(first.size.toLong(), part.body.contentLength())
         val decoded = BitmapFactory.decodeByteArray(first, 0, first.size)
         assertNotNull(decoded)
-        assertEquals(3, decoded.width)
-        assertEquals(2, decoded.height)
+        assertEquals(33, decoded.width)
+        assertEquals(32, decoded.height)
         assertEquals(Color.RED, decoded.getPixel(0, 0))
         decoded.recycle()
     }

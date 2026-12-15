@@ -14,6 +14,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
@@ -164,9 +165,7 @@ class ImageUploadPreprocessorTest {
                 setAttribute(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_ROTATE_90.toString())
                 saveAttributes()
             }
-            // 원본 유지 경로는 EXIF까지 그대로 보존한다.
-            assertArrayEquals(file.readBytes(), processor().prepare(photo(file)).bytes)
-            file.appendBytes(ByteArray(ImageUploadPreprocessor.MAX_BYTES + 1 - file.length().toInt()))
+
             val result = processor().prepare(photo(file))
             assertDimensions(result, bitmap.height, bitmap.width)
             assertEquals(listOf(Bitmap.CompressFormat.JPEG to 90), calls)
@@ -196,6 +195,59 @@ class ImageUploadPreprocessorTest {
                 assertTrue(calls.isEmpty())
                 assertNoTemporaryInput()
             } finally { file.delete() }
+        }
+    }
+
+    @Test fun interruptedProviderCopyClosesStreamAndRemovesPartialSnapshot() {
+        val resolver = context.contentResolver
+        val uri = Uri.parse("content://test/partial-copy")
+        var closed = false
+        var reads = 0
+        val input = object : java.io.InputStream() {
+            override fun read(): Int = error("Expected buffered read")
+            override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
+                if (reads++ == 0) {
+                    buffer[offset] = 1
+                    return 1
+                }
+                throw IOException("Injected I/O failure during copy")
+            }
+            override fun close() { closed = true }
+        }
+        shadowOf(resolver).registerInputStream(uri, input)
+        assertThrows(IOException::class.java) {
+            processor().prepare(PreprocessedImage.PhotoPicker(uri, null, null, null))
+        }
+        assertTrue(closed)
+        assertNoTemporaryInput()
+    }
+
+    @Test fun unavailableTemporaryStorageFailsBeforeCreatingUploadAndAllowsRetry() = withBitmap { bitmap ->
+        withPhoto(bitmap, Bitmap.CompressFormat.PNG) { file ->
+            val unavailableCache = File.createTempFile("blocked_cache_", ".tmp", context.cacheDir)
+            try {
+                assertThrows(IOException::class.java) {
+                    ImageUploadPreprocessor(context.contentResolver, unavailableCache).prepare(photo(file))
+                }
+                assertNoTemporaryInput()
+                assertEquals("image/png", processor().prepare(photo(file)).mimeType)
+            } finally {
+                unavailableCache.delete()
+            }
+        }
+    }
+
+    @Test fun outOfMemoryDuringConversionReleasesOwnedBitmapsAndSnapshot() = withBitmap { bitmap ->
+        @Suppress("DEPRECATION")
+        withPhoto(bitmap, Bitmap.CompressFormat.WEBP) { file ->
+            val policy = ImageUploadPreprocessor(context.contentResolver, context.cacheDir) { owned, _, _, _ ->
+                encodedBitmaps += owned
+                throw OutOfMemoryError("Injected encoder failure")
+            }
+            assertThrows(ImageMemoryException::class.java) { policy.prepare(photo(file)) }
+            assertTrue(encodedBitmaps.single().isRecycled)
+            assertNoTemporaryInput()
+            assertEquals("image/jpeg", processor().prepare(photo(file)).mimeType)
         }
     }
 

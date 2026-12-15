@@ -1,5 +1,6 @@
 package com.dundueni.app.feature.analysis
 
+import android.graphics.Bitmap
 import android.graphics.RectF
 import androidx.annotation.MainThread
 import androidx.lifecycle.ViewModel
@@ -17,6 +18,7 @@ import com.dundueni.app.data.model.TextAnalysisPhoneNumbers
 import com.dundueni.app.data.repository.AnalysisFailedException
 import com.dundueni.app.data.repository.AnalysisNotCompletedException
 import com.dundueni.app.data.repository.PhotoSelectionRepository
+import com.dundueni.app.data.image.ImageMemoryException
 import com.dundueni.app.data.image.ImageResolutionException
 import java.io.File
 import java.io.IOException
@@ -76,9 +78,11 @@ class AnalysisViewModel(
         requestJob = viewModelScope.launch {
             mutableUiState.value = AnalysisUiState.Loading
             var prepared = false
+            var unpublishedPreview: Bitmap? = null
             try {
                 cancelUpload()
                 val input = prepare()
+                unpublishedPreview = input.preview
                 prepared = true
                 val (upload, textBounds) = coroutineScope {
                     val text = async {
@@ -93,6 +97,7 @@ class AnalysisViewModel(
                 selectionCaptureFile = input.captureFile
                 selectionScreenCrop = screenCrop
                 mutableUiState.value = AnalysisUiState.Selection(upload, input.preview, textBounds)
+                unpublishedPreview = null
             } catch (cancelled: CancellationException) {
                 mutableUiState.value = AnalysisUiState.Idle
                 throw cancelled
@@ -101,6 +106,8 @@ class AnalysisViewModel(
                     AnalysisUiState.Error(AnalysisErrorKind.RESOLUTION)
                     else if (prepared) exception.toUiState()
                     else AnalysisUiState.Error(AnalysisErrorKind.INPUT)
+            } finally {
+                unpublishedPreview?.recycle()
             }
         }
     }
@@ -412,6 +419,7 @@ class AnalysisViewModel(
         )
         // SocketTimeoutException and OkHttp call timeouts both extend InterruptedIOException.
         is InterruptedIOException -> AnalysisUiState.Error(AnalysisErrorKind.TIMEOUT)
+        is ImageMemoryException -> AnalysisUiState.Error(AnalysisErrorKind.INPUT)
         is IOException -> AnalysisUiState.Error(AnalysisErrorKind.CONNECTION)
         else -> AnalysisUiState.Error()
     }
