@@ -93,11 +93,12 @@ internal fun FamilyShareInvitations(
     onViewPlans: () -> Unit,
     onIssue: () -> Unit,
     onVerify: (String) -> Unit,
-    onAccept: () -> Unit,
+    onAccept: (String) -> Unit,
     onCodeChange: () -> Unit,
     onPaste: () -> String?,
     onCopy: (String) -> Unit,
     onShare: (String) -> Unit,
+    onEnableRetry: (() -> Unit)? = null,
 ) {
     val initialTab = if (group == null) InviteTab.JOIN else InviteTab.SHARE
     var tab by rememberSaveable { mutableStateOf(initialTab) }
@@ -223,7 +224,12 @@ internal fun FamilyShareInvitations(
                         modifier = Modifier.align(Alignment.End),
                         enabled = !submitting,
                     ) { Text("클립보드에서 붙여넣기") }
-                    if (rateLimited) FamilyDescription("요청이 많아요. 제한이 풀리면 다시 시도해 주세요.")
+                    if (onEnableRetry != null) {
+                        FamilyDescription("요청이 많아요. 잠시 후 다시 시도해 주세요.")
+                        TextButton(onClick = onEnableRetry) { Text("재시도 준비") }
+                    } else if (rateLimited) {
+                        FamilyDescription("요청이 많아요. 제한이 풀리면 다시 시도해 주세요.")
+                    }
                     val confirmed = verified?.invitation
                     if (confirmed == null) {
                         DundueniButton(
@@ -243,7 +249,7 @@ internal fun FamilyShareInvitations(
                         }
                         DundueniButton(
                             text = "가족 그룹 참여하기",
-                            onClick = onAccept,
+                            onClick = { onAccept(input) },
                             modifier = Modifier.fillMaxWidth(),
                             enabled = (confirmed.remainingSlots ?: 0) > 0 && !submitting && !rateLimited,
                         )

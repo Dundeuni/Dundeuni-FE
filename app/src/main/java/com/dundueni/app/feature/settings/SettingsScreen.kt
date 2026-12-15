@@ -42,7 +42,9 @@ import com.dundueni.app.ui.theme.SoftBlue
 import com.dundueni.app.ui.component.DundueniButton
 import com.dundueni.app.ui.component.DundueniButtonType
 import com.dundueni.app.ui.component.dundueniOutlinedTextFieldColors
+import com.dundueni.app.feature.phone.PhoneInputValidator
 import org.json.JSONArray
+import org.json.JSONException
 import org.json.JSONObject
 
 private val Bg = PageBackground
@@ -55,11 +57,23 @@ internal const val FAMILY_CONTACTS_KEY = "family_contacts"
 
 internal fun com.dundueni.app.data.auth.AccountPreferences.readFamilyContacts(): List<Pair<String, String>>? {
     val stored = read(FAMILY_CONTACTS_KEY) ?: return null
-    val array = JSONArray(stored)
+    val array = try {
+        JSONArray(stored)
+    } catch (_: JSONException) {
+        return null
+    }
     return (0 until array.length()).mapNotNull { index ->
-        array.optJSONObject(index)?.let { it.optString("name") to it.optString("phone") }
-    }.filter { (name, phone) -> name.isNotBlank() && phone.isNotBlank() }
+        val row = array.optJSONObject(index) ?: return@mapNotNull null
+        val name = row.opt("name") as? String ?: return@mapNotNull null
+        val phone = row.opt("phone") as? String ?: return@mapNotNull null
+        guardianContact(name, phone)
+    }
 }
+
+private fun guardianContact(name: String, phone: String): Pair<String, String>? =
+    (name.trim() to phone.trim()).takeIf {
+        name.isNotBlank() && PhoneInputValidator.normalize(phone) != null
+    }
 
 @Composable
 fun SettingsScreen(onNavigationSelected: (HomeDestination) -> Unit) {
@@ -326,13 +340,11 @@ fun SettingsScreen(onNavigationSelected: (HomeDestination) -> Unit) {
             onNameChange = { familyName = it },
             onPhoneChange = { familyPhone = it },
             onDismissRequest = { familyDialog = false },
-            onConfirm = {
-                if (familyName.isNotBlank() && familyPhone.isNotBlank()) {
-                    val updated = family.toMutableList()
-                    val row = familyName to familyPhone
-                    if (editingFamily >= 0) updated[editingFamily] = row else updated.add(row)
-                    family = updated
-                }
+            onConfirm = confirm@{
+                val row = guardianContact(familyName, familyPhone) ?: return@confirm
+                val updated = family.toMutableList()
+                if (editingFamily >= 0) updated[editingFamily] = row else updated.add(row)
+                family = updated
                 familyDialog = false
             },
             onDelete = if (editingFamily >= 0) {
@@ -359,6 +371,7 @@ internal fun GuardianContactDialog(
     val easy = LocalEasyMode.current
     val buttonModifier = if (easy) Modifier.sizeIn(minWidth = 72.dp, minHeight = 52.dp) else Modifier
     val controlFontSize = if (easy) 16.sp else TextUnit.Unspecified
+    val phoneError = PhoneInputValidator.phoneError(phone)
     AlertDialog(
         onDismissRequest = onDismissRequest,
         title = { Text(if (onDelete == null) "보호자 등록" else "보호자 정보") },
@@ -376,19 +389,23 @@ internal fun GuardianContactDialog(
                 OutlinedTextField(
                     phone, onPhoneChange, modifier = fieldModifier, textStyle = fieldStyle,
                     label = { Text("전화번호", fontSize = controlFontSize) }, singleLine = true,
+                    isError = phoneError != null,
+                    supportingText = phoneError?.let { error -> { Text(error) } },
                     shape = RoundedCornerShape(12.dp), colors = dundueniOutlinedTextFieldColors(),
                 )
             }
         },
         confirmButton = {
-            TextButton(onClick = onConfirm, modifier = buttonModifier) {
+            TextButton(onClick = onConfirm, modifier = buttonModifier, enabled = guardianContact(name, phone) != null) {
                 Text("완료", fontSize = controlFontSize)
             }
         },
         dismissButton = {
-            if (onDelete != null) TextButton(onClick = onDelete) { Text("삭제", color = Color.Red) }
-            else TextButton(onClick = onDismissRequest, modifier = buttonModifier) {
-                Text("취소", fontSize = controlFontSize)
+            Row {
+                if (onDelete != null) TextButton(onClick = onDelete) { Text("삭제", color = Color.Red) }
+                TextButton(onClick = onDismissRequest, modifier = buttonModifier) {
+                    Text("취소", fontSize = controlFontSize)
+                }
             }
         },
     )

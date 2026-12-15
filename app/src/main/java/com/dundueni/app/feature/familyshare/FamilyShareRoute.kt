@@ -31,6 +31,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.MutableLongState
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -64,6 +65,8 @@ import com.dundueni.app.ui.theme.PageBackground
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.time.Instant
@@ -109,6 +112,7 @@ internal fun FamilyShareRoute(
     onBack: () -> Unit,
     onViewPlans: () -> Unit,
     onNavigationSelected: (HomeDestination) -> Unit,
+    inviteRetry: MutableLongState = remember { mutableLongStateOf(0L) },
 ) {
     val clipboard = LocalClipboardManager.current
     val context = LocalContext.current
@@ -126,12 +130,22 @@ internal fun FamilyShareRoute(
     var groupReload by remember { mutableIntStateOf(0) }
     var detailsReload by remember { mutableIntStateOf(0) }
     var submitting by remember { mutableStateOf(false) }
-    var inviteRetryAt by remember { mutableLongStateOf(0L) }
+    var inviteRetryAt by inviteRetry
+    var codeRevision by remember { mutableIntStateOf(0) }
     val currentGroup = group
     val familyId = currentGroup?.summary?.familyId
     val root = if (currentGroup == null) FamilySharePage.INVITATIONS else FamilySharePage.DASHBOARD
     val page = if (currentGroup != null) subpage ?: root else root
     val goBack: () -> Unit = { if (page == root) onBack() else subpage = null }
+
+    fun clearGroup() {
+        group = null
+        subpage = null
+        details = FamilyDetails()
+        issued = null
+        verified = null
+        codeRevision++
+    }
 
     fun showMessage(message: String) {
         scope.launch { snackbar.showSnackbar(message) }
@@ -145,29 +159,38 @@ internal fun FamilyShareRoute(
         loading = true
         loadError = null
         try {
-            val next = repository.loadGroup()
-            if (next?.summary?.familyId != group?.summary?.familyId) {
-                details = FamilyDetails()
-                issued = null
-                verified = null
-            } else if (next != null && groupReload > 0) {
-                detailsReload++
-            }
-            group = next
+            val membership = repository.getFamily()
+            if (!sameMembership(membership, group?.summary)) clearGroup()
+            group = membership?.let { repository.loadGroup(it) }
+            if (group != null) detailsReload++
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failure: Exception) {
+            if (failure.invalidatesGroup()) clearGroup()
             loadError = failure.familyMessage()
         } finally {
             loading = false
         }
     }
 
-    LaunchedEffect(repository, familyId, detailsReload) {
-        if (repository == null || familyId == null) return@LaunchedEffect
+    LaunchedEffect(repository, familyId, currentGroup?.summary?.role, detailsReload) {
+        val membership = currentGroup?.summary ?: return@LaunchedEffect
+        if (repository == null) return@LaunchedEffect
         loadingDetails = true
         try {
-            details = repository.loadDetails()
+            val next = repository.loadDetails()
+            repository.checkMembership(membership)
+            if (sameMembership(membership, group?.summary)) details = next
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            if (!sameMembership(membership, group?.summary)) return@LaunchedEffect
+            if (failure.invalidatesGroup()) {
+                clearGroup()
+                loadError = failure.familyMessage()
+            } else {
+                showMessage(failure.familyMessage())
+            }
         } finally {
             loadingDetails = false
         }
@@ -198,8 +221,8 @@ internal fun FamilyShareRoute(
         onFailure: suspend (FamilyRepository, Exception) -> Unit = { _, _ -> },
         action: suspend FamilyRepository.() -> Unit,
     ) {
-        if (repository == null || loading || submitting) return
-        if (invitationRequest && inviteRetryAt > SystemClock.elapsedRealtime()) return
+        if (repository == null || loading || loadingDetails || submitting || loadError != null) return
+        if (invitationRequest && inviteRetryBlocked(inviteRetryAt, SystemClock.elapsedRealtime())) return
         submitting = true
         scope.launch {
             try {
@@ -209,12 +232,23 @@ internal fun FamilyShareRoute(
             } catch (failure: Exception) {
                 val http = failure as? PreparedApiHttpException
                 if (invitationRequest && http?.httpStatus == 429) {
-                    http.retryAfterSeconds?.coerceAtMost(Int.MAX_VALUE.toLong())?.let { seconds ->
-                        inviteRetryAt = SystemClock.elapsedRealtime() + seconds * 1000L
-                    }
+                    inviteRetryAt = inviteRetryDeadline(http.retryAfterSeconds, SystemClock.elapsedRealtime())
                 }
                 showMessage(failure.familyMessage(invitationRequest))
-                onFailure(repository, failure)
+                try {
+                    onFailure(repository, failure)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (recoveryFailure: Exception) {
+                    if (recoveryFailure.invalidatesGroup()) {
+                        clearGroup()
+                        loadError = recoveryFailure.familyMessage()
+                    }
+                }
+                if (group != null && failure.invalidatesGroup()) {
+                    clearGroup()
+                    loadError = failure.familyMessage()
+                }
             } finally {
                 submitting = false
             }
@@ -222,9 +256,10 @@ internal fun FamilyShareRoute(
     }
 
     suspend fun refreshMembers(api: FamilyRepository) {
-        group = group?.copy(members = null)
+        val membership = group?.summary ?: return
         val members = requestOrNull { api.getMembers() }
-        group = group?.copy(members = members)
+        api.checkMembership(membership)
+        if (sameMembership(membership, group?.summary)) group = group?.copy(members = members)
     }
 
     BackHandler(onBack = goBack)
@@ -260,18 +295,23 @@ internal fun FamilyShareRoute(
                     .padding(horizontal = 20.dp, vertical = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
+                if (loadError != null) {
+                    Text(loadError.orEmpty())
+                    TextButton(onClick = { groupReload++ }, enabled = repository != null) { Text("다시 시도") }
+                }
                 when {
                     loading -> CircularProgressIndicator(Modifier.align(Alignment.CenterHorizontally))
-                    loadError != null -> {
-                        Text(loadError.orEmpty())
-                        TextButton(onClick = { groupReload++ }, enabled = repository != null) { Text("다시 시도") }
-                    }
+                    loadError != null && currentGroup == null -> Unit
+                    loadError != null && page == FamilySharePage.INVITATIONS -> Unit
                     page == FamilySharePage.INVITATIONS -> FamilyShareInvitations(
                         group = currentGroup,
                         issued = issued,
                         verified = verified,
                         submitting = submitting,
-                        rateLimited = inviteRetryAt > 0L,
+                        rateLimited = inviteRetryAt != 0L,
+                        onEnableRetry = if (inviteRetryAt == MANUAL_INVITE_RETRY) {
+                            { inviteRetryAt = 0L }
+                        } else null,
                         onViewPlans = onViewPlans,
                         onIssue = {
                             if (currentGroup?.isAdmin == true && currentGroup.remainingSlots > 0) submit {
@@ -287,14 +327,21 @@ internal fun FamilyShareRoute(
                                 showMessage("초대 코드를 DN-1234-FAM 형식으로 입력해 주세요.")
                             } else submit(invitationRequest = true) {
                                 verified = null
+                                val revision = codeRevision
                                 val preview = verifyInvitation(code)
-                                check(preview.expiresAt.toFamilyInstant() != null)
-                                verified = VerifiedFamilyCode(code, preview)
+                                currentCoroutineContext().ensureActive()
+                                if (revision == codeRevision) {
+                                    if (preview.expiresAt.toFamilyInstant()?.isAfter(Instant.now()) != true) {
+                                        showMessage("초대 코드가 만료됐어요. 새 코드를 받아 주세요.")
+                                    } else {
+                                        verified = VerifiedFamilyCode(code, preview)
+                                    }
+                                }
                             }
                         },
-                        onAccept = {
+                        onAccept = { input ->
                             val checked = verified
-                            if (checked != null && (checked.invitation.remainingSlots ?: 0) > 0 &&
+                            if (checked != null && checked.code == input.trim().uppercase(Locale.ROOT) && (checked.invitation.remainingSlots ?: 0) > 0 &&
                                 checked.invitation.expiresAt.toFamilyInstant()?.isAfter(Instant.now()) == true
                             ) {
                                 submit(
@@ -302,6 +349,7 @@ internal fun FamilyShareRoute(
                                     onFailure = { _, failure ->
                                         if ((failure as? PreparedApiHttpException)?.httpStatus in setOf(400, 409)) {
                                             verified = null
+                                            showMessage("초대 코드를 다시 확인해 주세요.")
                                         }
                                     },
                                 ) {
@@ -317,7 +365,10 @@ internal fun FamilyShareRoute(
                                 }
                             }
                         },
-                        onCodeChange = { verified = null },
+                        onCodeChange = {
+                            codeRevision++
+                            verified = null
+                        },
                         onPaste = {
                             clipboard.getText()?.text?.trim()?.takeIf { it.isNotEmpty() }
                                 .also { if (it == null) showMessage("붙여넣을 초대 코드가 없어요.") }
@@ -343,28 +394,36 @@ internal fun FamilyShareRoute(
                             group = currentGroup,
                             details = details,
                             viewerId = viewerId,
-                            submitting = submitting || loadingDetails,
+                            submitting = submitting || loadingDetails || loadError != null,
                             onInvite = { subpage = FamilySharePage.INVITATIONS },
                             onOpenPassphrase = { subpage = FamilySharePage.PASSPHRASE },
                             onChangeSharing = { enabled, consentVersion ->
                                 submit(onFailure = { api, failure ->
                                     if (enabled && (failure as? PreparedApiHttpException)?.httpStatus in setOf(400, 503)) {
-                                        details = details.copy(sharing = requestOrNull { api.getSharingSettings() })
+                                        val sharing = requestOrNull { api.getSharingSettings() }
+                                        api.checkMembership(currentGroup.summary)
+                                        details = details.copy(sharing = sharing)
                                     }
                                 }) {
-                                    details = details.copy(sharing = updateSharingSettings(enabled, consentVersion))
+                                    val sharing = updateSharingSettings(enabled, consentVersion)
+                                    checkMembership(currentGroup.summary)
+                                    details = details.copy(sharing = sharing)
                                     refreshMembers(this)
                                 }
                             },
                             onChangeSync = { mode ->
                                 if (currentGroup.isAdmin) submit {
-                                    details = details.copy(syncMode = updateSyncSettings(mode).syncMode)
+                                    val sync = updateSyncSettings(mode)
+                                    checkMembership(currentGroup.summary)
+                                    details = details.copy(syncMode = sync.syncMode)
                                     refreshMembers(this)
                                 }
                             },
                             onChangeNotifications = { settings ->
                                 submit {
-                                    details = details.copy(notifications = updateNotificationSettings(settings))
+                                    val updated = updateNotificationSettings(settings)
+                                    checkMembership(currentGroup.summary)
+                                    details = details.copy(notifications = updated)
                                 }
                             },
                         )
@@ -372,11 +431,8 @@ internal fun FamilyShareRoute(
                             CircularProgressIndicator(Modifier.align(Alignment.CenterHorizontally))
                         } else if (details.hasUnavailableSection || currentGroup.members == null) {
                             TextButton(
-                                enabled = !submitting,
-                                onClick = {
-                                    if (currentGroup.members == null) submit { refreshMembers(this) }
-                                    if (details.hasUnavailableSection) detailsReload++
-                                },
+                                enabled = !submitting && loadError == null,
+                                onClick = { groupReload++ },
                             ) { Text("가족 정보 다시 불러오기") }
                         }
                     }
@@ -399,13 +455,38 @@ private fun String?.toFamilyInstant(): Instant? =
 internal fun String?.toFamilyDateLabel(): String? =
     toFamilyInstant()?.atZone(ZoneId.systemDefault())?.format(FamilyDateFormat)
 
-private suspend fun FamilyRepository.loadGroup(): FamilyGroup? {
-    val family = getFamily() ?: return null
+private class FamilyMembershipChanged : IllegalStateException()
+
+private fun sameMembership(first: FamilyDto?, second: FamilyDto?): Boolean =
+    !first?.familyId.isNullOrBlank() && first?.familyId == second?.familyId && first?.role == second?.role
+
+private suspend fun FamilyRepository.checkMembership(expected: FamilyDto) {
+    // Members and settings have no group ID. Confirm the membership again before publishing them.
+    val current = getFamily()
+    currentCoroutineContext().ensureActive()
+    if (!sameMembership(current, expected)) throw FamilyMembershipChanged()
+}
+
+private fun Exception.invalidatesGroup(): Boolean =
+    this is FamilyMembershipChanged || this is AnalysisSessionException ||
+        (this as? PreparedApiHttpException)?.httpStatus in setOf(401, 403, 404)
+
+internal suspend fun FamilyRepository.loadGroup(family: FamilyDto): FamilyGroup {
     val dashboard = getDashboard()
-    check(!family.familyId.isNullOrBlank() && family.familyId == dashboard.familyId)
+    if (!sameMembership(family, dashboard)) throw FamilyMembershipChanged()
     val members = requestOrNull { getMembers() } ?: dashboard.members
+    checkMembership(family)
     return FamilyGroup(dashboard, members)
 }
+
+private const val MANUAL_INVITE_RETRY = -1L
+
+internal fun inviteRetryDeadline(seconds: Long?, now: Long): Long =
+    seconds?.takeIf { it > 0L }?.let { now + it.coerceAtMost((Long.MAX_VALUE - now) / 1000L) * 1000L }
+        ?: MANUAL_INVITE_RETRY
+
+internal fun inviteRetryBlocked(deadline: Long, now: Long): Boolean =
+    deadline == MANUAL_INVITE_RETRY || deadline > now
 
 private suspend fun FamilyRepository.loadDetails(): FamilyDetails = coroutineScope {
     val sharing = async { requestOrNull { getSharingSettings() } }
@@ -419,11 +500,13 @@ private suspend fun <T> requestOrNull(request: suspend () -> T): T? = try {
     request()
 } catch (cancelled: CancellationException) {
     throw cancelled
-} catch (_: Exception) {
+} catch (failure: Exception) {
+    if (failure is AnalysisSessionException || (failure as? PreparedApiHttpException)?.httpStatus == 401) throw failure
     null
 }
 
 private fun Exception.familyMessage(invitation: Boolean = false): String = when (this) {
+    is FamilyMembershipChanged -> "가족 소속 정보가 변경됐어요. 다시 불러와 주세요."
     is AnalysisSessionException -> if (reason == AnalysisSessionFailure.RESUBMIT_REQUIRED) {
         "로그인 상태를 갱신했어요. 가족 공유 요청을 다시 시도해 주세요."
     } else reason.userMessage
@@ -433,7 +516,8 @@ private fun Exception.familyMessage(invitation: Boolean = false): String = when 
         401 -> "로그인이 필요합니다."
         403 -> "가족 그룹에서 이 작업을 할 권한이 없어요."
         409 -> serverMessage ?: "이미 가족 그룹에 연결되어 있거나 가족 정원이 찼어요."
-        429 -> retryAfterSeconds?.let { "${it}초 후 다시 시도해 주세요." } ?: "잠시 후 다시 시도해 주세요."
+        429 -> retryAfterSeconds?.let { "${it}초 후 다시 시도해 주세요." }
+            ?: "요청이 너무 많아요. 잠시 후 다시 시도해 주세요."
         503 -> "가족 공유 서버 설정이 준비되지 않았어요. 잠시 후 다시 시도해 주세요."
         else -> "가족 공유 요청을 처리하지 못했어요. 다시 시도해 주세요."
     }

@@ -23,6 +23,8 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
@@ -103,16 +105,15 @@ class MainActivity : ComponentActivity() {
     }
     private var nextSessionCheckAt: Long? = null
     private val retrySession = Channel<Unit>(Channel.CONFLATED)
-    private val familyRepository by lazy {
-        AuthDependencies.backendOrigin?.let { origin ->
+    private fun familyRepository(owner: String?) =
+        AuthDependencies.backendOrigin?.takeIf { owner != null }?.let { origin ->
             val appContext = applicationContext
             FamilyRepository(
-                RetrofitClient(origin, AuthSessionRuntime.boundStore(appContext), AuthSessionRuntime::onUnauthorized) { session, rejected ->
+                RetrofitClient(origin, AuthSessionRuntime.boundStore(appContext, owner), AuthSessionRuntime::onUnauthorized) { session, rejected ->
                     AuthSessionRuntime.inspectionSession(appContext, session, rejected)
                 }.familyApiService,
             )
         }
-    }
 
     private val overlayPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult(),
@@ -146,6 +147,7 @@ class MainActivity : ComponentActivity() {
                     }
                     return@DundueniFETheme
                 }
+                val familyInviteRetry = remember(restoredOwner) { mutableLongStateOf(0L) }
                 val easy = LocalEasyMode.current
                 val navigate: (HomeDestination) -> Unit = navigate@{ destination ->
                     if (!AuthSessionRuntime.isOwner(this@MainActivity, restoredOwner)) return@navigate
@@ -182,13 +184,17 @@ class MainActivity : ComponentActivity() {
                 } else if (currentDestination == HomeDestination.SETTINGS) {
                     SettingsScreen(navigate)
                 } else if (currentDestination == HomeDestination.FAMILY_SHARE) {
-                    FamilyShareRoute(
-                        repository = familyRepository,
-                        viewerId = remember { AuthSessionRuntime.store(applicationContext).read()?.userId },
-                        onBack = { navigate(HomeDestination.HOME) },
-                        onViewPlans = { startActivity(PaymentActivity.createIntent(this@MainActivity)) },
-                        onNavigationSelected = navigate,
-                    )
+                    val owner = restoredOwner
+                    key(owner) {
+                        FamilyShareRoute(
+                            repository = remember { familyRepository(owner) },
+                            viewerId = remember { AuthSessionRuntime.boundStore(applicationContext, owner).read()?.userId },
+                            onBack = { navigate(HomeDestination.HOME) },
+                            onViewPlans = { startActivity(PaymentActivity.createIntent(this@MainActivity)) },
+                            onNavigationSelected = navigate,
+                            inviteRetry = familyInviteRetry,
+                        )
+                    }
                 } else if (currentDestination == HomeDestination.MY_SHELTER) {
                     val goHome = { navigate(HomeDestination.HOME) }
                     BackHandler(onBack = goHome)
