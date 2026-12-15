@@ -9,6 +9,7 @@ import com.dundueni.app.data.remote.api.AnalysisProtocolException
 import com.dundueni.app.data.remote.api.TextAnalysisResponse
 import com.dundueni.app.data.repository.AnalysisExecutionStatus
 import com.dundueni.app.data.repository.AnalysisFailedException
+import com.dundueni.app.data.repository.AnalysisLookupException
 import com.dundueni.app.data.repository.AnalysisNotCompletedException
 import com.dundueni.app.data.repository.AnalysisResultRepository
 import com.dundueni.app.data.repository.findResultForDisplay
@@ -34,7 +35,7 @@ internal suspend fun Response<TextAnalysisResponse>.toCompletedScreenCrop(
     val phones = accepted.phones.retaining(previousPhones)
     onAccepted(phones)
     val id = accepted.completedAnalysisId()
-    return repository.findResultForDisplay(id).toScreenCropAnalysis(phones)
+    return repository.findResultForDisplay(id, "TEXT", setOf(null, "SCREEN_CROP")).toScreenCropAnalysis(phones)
 }
 
 internal fun AnalysisResult.toScreenCropAnalysis(phones: TextAnalysisPhoneNumbers? = null): ScreenCropAnalysis {
@@ -66,12 +67,12 @@ internal fun Response<TextAnalysisResponse>.acceptedTextAnalysis(): AcceptedText
     val result = envelope.result ?: throw AnalysisProtocolException("Text result is missing")
     val id = result.analysisId?.takeIf { it.isNotBlank() }
         ?: throw AnalysisProtocolException("Text analysis ID is missing")
-    if (result.type != "TEXT") throw AnalysisProtocolException("Unexpected text type")
+    if (result.type != "TEXT") throw AnalysisLookupException(id, AnalysisProtocolException("Unexpected text type"))
     when (result.status) {
         "COMPLETED", "QUEUED", "ANALYZING" -> return AcceptedTextAnalysis(
             AnalysisExecutionStatus.valueOf(result.status), result.toPhoneNumbers(id),
         )
-        "FAILED" -> throw AnalysisFailedException(null, null)
-        else -> throw AnalysisProtocolException("Unknown text status")
+        "FAILED" -> throw AnalysisLookupException(id, AnalysisFailedException(null, null))
+        else -> throw AnalysisLookupException(id, AnalysisProtocolException("Unknown text status"))
     }
 }

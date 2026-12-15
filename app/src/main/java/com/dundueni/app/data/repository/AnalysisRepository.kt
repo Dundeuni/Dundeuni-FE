@@ -73,7 +73,7 @@ class AnalysisRepository(
             is AnalysisRequestOutcome.Completed -> {
                 val id = outcome.response.result?.analysisId?.takeIf { it.isNotBlank() }
                     ?: throw AnalysisProtocolException("Analysis ID is missing")
-                findResultForDisplay(id)
+                findResultForDisplay(id, expectedType = "IMAGE")
             }
             is AnalysisRequestOutcome.Failed -> {
                 val result = outcome.response.result

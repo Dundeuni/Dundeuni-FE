@@ -40,8 +40,18 @@ internal fun ImageAnalysisSummary?.toImageSummaryResult(): ImageSummaryResult = 
 }
 
 /** Preserve the POST ID even when the first detail lookup fails. */
-suspend fun AnalysisResultRepository.findResultForDisplay(analysisId: String): AnalysisResult = try {
-    findResult(analysisId)
+suspend fun AnalysisResultRepository.findResultForDisplay(
+    analysisId: String,
+    expectedType: String? = null,
+    allowedSources: Set<String?>? = null,
+): AnalysisResult = try {
+    val detail = findResult(analysisId)
+    if (detail.analysisId != analysisId || detail.status != "COMPLETED" ||
+        (expectedType != null && detail.type != expectedType) ||
+        (allowedSources != null && detail.sourceType !in allowedSources)) {
+        throw com.dundueni.app.data.remote.api.AnalysisProtocolException("Unexpected analysis detail")
+    }
+    detail
 } catch (cancelled: kotlinx.coroutines.CancellationException) {
     throw cancelled
 } catch (pending: AnalysisNotCompletedException) {

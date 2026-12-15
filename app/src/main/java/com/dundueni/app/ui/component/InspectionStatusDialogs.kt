@@ -64,8 +64,12 @@ fun InspectionLoadingDialog(
     onDismissPopup: () -> Unit,
     message: String? = null,
     onCheckResult: (() -> Unit)? = null,
+    onBack: (() -> Unit)? = null,
 ) {
-    InspectionDialogFrame(onDismissRequest = onDismissPopup) {
+    InspectionDialogFrame(
+        onDismissRequest = onBack ?: onDismissPopup,
+        dismissOnClickOutside = onBack == null,
+    ) {
         InspectionLoadingContent(onDismissPopup, message, onCheckResult)
     }
 }
@@ -386,13 +390,14 @@ private fun InspectionLimitDialogPreview() {
 private fun InspectionDialogFrame(
     onDismissRequest: () -> Unit,
     dismissible: Boolean = true,
+    dismissOnClickOutside: Boolean = dismissible,
     content: @Composable () -> Unit,
 ) {
     Dialog(
         onDismissRequest = onDismissRequest,
         properties = DialogProperties(
             dismissOnBackPress = dismissible,
-            dismissOnClickOutside = dismissible,
+            dismissOnClickOutside = dismissOnClickOutside,
         ),
     ) {
         val window = (LocalView.current.parent as? DialogWindowProvider)?.window

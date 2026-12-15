@@ -2,6 +2,8 @@ package com.dundueni.app.feature.analysis
 
 import android.graphics.Bitmap
 import android.graphics.RectF
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.annotation.MainThread
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -26,6 +28,11 @@ import java.io.InterruptedIOException
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.withContext
+import com.dundueni.app.data.remote.api.hasUnconfirmedAnalysisSubmission
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.ensureActive
@@ -51,7 +58,8 @@ class AnalysisViewModel(
     private val screenCropApi: (() -> TextAnalysisApiService)? = null,
 ) : ViewModel() {
     private val photoSelection by lazy { photoSelectionProvider?.invoke() }
-    val completionDelivery = com.dundueni.app.feature.analysis.InspectionCompletionDelivery()
+    val completionDelivery = InspectionCompletionDelivery()
+    internal var foregroundResultId by androidx.compose.runtime.mutableStateOf<String?>(null)
     private val mutableUiState = MutableStateFlow<AnalysisUiState>(AnalysisUiState.Idle)
     val uiState: StateFlow<AnalysisUiState> = mutableUiState.asStateFlow()
     private var requestJob: Job? = null
@@ -63,6 +71,9 @@ class AnalysisViewModel(
     private var selectionCaptureFile: File? = null
     private var selectionScreenCrop = false
     private var pendingUploadId: String? = null
+    private var uploadOutcomeUnknown = false
+    private var closing: Deferred<Boolean>? = null
+    val isClosing: Boolean get() = closing != null
     var attemptId: String = UUID.randomUUID().toString()
         private set
 
@@ -74,13 +85,18 @@ class AnalysisViewModel(
 
     @MainThread
     fun uploadPrepared(screenCrop: Boolean, prepare: suspend () -> PreparedPhotoUpload) {
-        if (requestJob?.isActive == true) return
+        if (isClosing || requestJob?.isActive == true) return
+        uploadOutcomeUnknown = false
         requestJob = viewModelScope.launch {
             mutableUiState.value = AnalysisUiState.Loading
             var prepared = false
             var unpublishedPreview: Bitmap? = null
             try {
-                cancelUpload()
+                if (!deletePendingUpload()) {
+                    mutableUiState.value = AnalysisUiState.Error(AnalysisErrorKind.UPLOAD_CANCEL_FAILED, retryAllowed = false)
+                    return@launch
+                }
+                ensureActive()
                 val input = prepare()
                 unpublishedPreview = input.preview
                 prepared = true
@@ -88,8 +104,15 @@ class AnalysisViewModel(
                     val text = async {
                         if (screenCrop) detectScreenText(input.captureFile) else emptyList()
                     }
-                    val uploaded = checkNotNull(photoSelection).upload(input.part)
-                    pendingUploadId = uploaded.uploadId
+                    // Let the in-flight upload hand back its own ID even when its UI closes.
+                    val uploaded = withContext(NonCancellable) {
+                        try {
+                            checkNotNull(photoSelection).upload(input.part).also { pendingUploadId = it.uploadId }
+                        } catch (error: Exception) {
+                            uploadOutcomeUnknown = error.hasUnconfirmedAnalysisSubmission()
+                            throw error
+                        }
+                    }
                     uploaded to text.await()
                 }
                 ensureActive()
@@ -124,8 +147,8 @@ class AnalysisViewModel(
 
     @MainThread
     fun choosePhoto(elementId: String, resultType: ScreenResultType? = null) {
+        if (isClosing || requestJob?.isActive == true) return
         val selection = mutableUiState.value as? AnalysisUiState.Selection ?: return
-        if (requestJob?.isActive == true) return
         val uploadId = selection.upload.uploadId ?: return
         val screenType = if (selectionScreenCrop) resultType ?: ScreenResultType.IMAGE else null
         val isOriginal = selection.upload.original?.elementId == elementId
@@ -145,8 +168,6 @@ class AnalysisViewModel(
                         val image = attempt { selectPhotoResult(uploadId, elementId) }
                         ensureActive()
                         screenImage = image
-                        if (image.isSuccess || image.exceptionOrNull() is AnalysisLookupException ||
-                            image.exceptionOrNull() is AnalysisNotCompletedException) pendingUploadId = null
                         publishScreenResult()
                     }
                     ScreenResultType.TEXT -> {
@@ -158,7 +179,6 @@ class AnalysisViewModel(
                     null -> {
                         val result = selectPhotoResult(uploadId, elementId)
                         ensureActive()
-                        pendingUploadId = null
                         mutableUiState.value = AnalysisUiState.Success(result)
                     }
                 }
@@ -167,19 +187,30 @@ class AnalysisViewModel(
                 throw cancelled
             } catch (exception: Exception) {
                 if (!isActive) ensureActive()
-                if (exception is AnalysisLookupException || exception is AnalysisNotCompletedException)
-                    pendingUploadId = null
                 mutableUiState.value = exception.toUiState()
             }
         }
     }
 
-    private suspend fun selectPhotoResult(uploadId: String, elementId: String): AnalysisResult = try {
-        checkNotNull(photoSelection).select(uploadId, elementId)
-    } catch (pending: AnalysisNotCompletedException) {
+    private suspend fun selectPhotoResult(uploadId: String, elementId: String): AnalysisResult {
+        val selection = checkNotNull(photoSelection)
+        // Once selection is sent, even a lost response can mean the upload was consumed.
         pendingUploadId = null
-        pollPendingInspection(pending, repository::findResultForDisplay)
+        return try {
+            selection.select(uploadId, elementId)
+        } catch (pending: AnalysisNotCompletedException) {
+            pollPendingInspection(pending, ::findImage)
+        } catch (error: AnalysisHttpException) {
+            if (error.httpStatus == 404) throw UploadExpired(error)
+            if (!error.hasUnconfirmedAnalysisSubmission()) pendingUploadId = uploadId
+            throw error.forSubmission()
+        } catch (error: Exception) {
+            throw error.forSubmission()
+        }
     }
+
+    private suspend fun findImage(id: String): AnalysisResult =
+        repository.findResultForDisplay(id, expectedType = "IMAGE")
 
     private suspend fun analyzeSelectedScreenText(bounds: RectF?): ScreenCropAnalysis = try {
         val part = if (bounds == null) checkNotNull(selectionPart)
@@ -191,19 +222,35 @@ class AnalysisViewModel(
 
     private suspend fun analyzeScreenText(image: MultipartBody.Part): ScreenCropAnalysis {
         val api = checkNotNull(screenCropApi) { "Screen crop API is unavailable" }.invoke()
-        return api.analyzeScreenCrop(image).toCompletedScreenCrop(repository, screenTextPhoneNumbers) {
-            screenTextPhoneNumbers = it
+        return try {
+            api.analyzeScreenCrop(image).toCompletedScreenCrop(repository, screenTextPhoneNumbers) {
+                screenTextPhoneNumbers = it
+            }
+        } catch (error: Exception) {
+            throw error.forSubmission()
         }
     }
 
     private suspend fun findScreenText(id: String): ScreenCropAnalysis =
-        repository.findResultForDisplay(id).toScreenCropAnalysis(screenTextPhoneNumbers)
+        repository.findResultForDisplay(id, "TEXT", setOf(null, "SCREEN_CROP"))
+            .toScreenCropAnalysis(screenTextPhoneNumbers)
 
-    suspend fun cancelUpload(): Boolean {
+    @MainThread
+    fun close(): Deferred<Boolean> {
+        closing?.let { return it }
+        val request = requestJob
+        return viewModelScope.async {
+            request?.cancelAndJoin()
+            mutableUiState.value = AnalysisUiState.Idle
+            deletePendingUpload() && !uploadOutcomeUnknown
+        }.also { closing = it }
+    }
+
+    private suspend fun deletePendingUpload(): Boolean {
         val id = pendingUploadId ?: return true
+        pendingUploadId = null
         return try {
-            checkNotNull(photoSelection).cancel(id)
-            pendingUploadId = null
+            withContext(NonCancellable) { checkNotNull(photoSelection).cancel(id) }
             true
         } catch (cancelled: CancellationException) {
             throw cancelled
@@ -216,6 +263,7 @@ class AnalysisViewModel(
     /** Rechecks the ID from POST without uploading the image or creating another analysis. */
     @MainThread
     fun refreshPending() {
+        if (isClosing) return
         if (screenImage != null || screenText != null) { refreshScreen(); return }
         val id = when (val state = mutableUiState.value) {
             is AnalysisUiState.Pending -> state.analysisId
@@ -226,7 +274,7 @@ class AnalysisViewModel(
         requestJob = viewModelScope.launch {
             mutableUiState.value = AnalysisUiState.Loading
             try {
-                val result = repository.findResult(id)
+                val result = findImage(id)
                 ensureActive()
                 mutableUiState.value = AnalysisUiState.Success(result)
             } catch (cancelled: CancellationException) {
@@ -251,6 +299,7 @@ class AnalysisViewModel(
 
     @MainThread
     fun analyzePrepared(screenCrop: Boolean, prepare: suspend () -> MultipartBody.Part) {
+        if (isClosing) return
         if (screenCrop && screenImage != null && screenHasLookup()) { refreshScreen(); return }
         // Ignore duplicate requests before touching the saved independent outcomes.
         if (requestJob?.isActive == true || mutableUiState.value is AnalysisUiState.Pending) return
@@ -335,7 +384,7 @@ class AnalysisViewModel(
                 coroutineScope {
                     val imageRequest = async {
                         screenImage?.exceptionOrNull()?.lookupId()?.let { id ->
-                            screenImage = attempt { repository.findResultForDisplay(id) }
+                            screenImage = attempt { findImage(id) }
                         }
                     }
                     val textRequest = async {
@@ -391,7 +440,17 @@ class AnalysisViewModel(
             else -> AnalysisUiState.Error()
         }
 
+    private class UploadExpired(cause: AnalysisHttpException) : IOException(cause)
+    private class UnconfirmedSubmission(cause: Exception) : IOException(cause)
+
+    private fun Exception.forSubmission(): Exception =
+        if (this !is AnalysisLookupException && this !is AnalysisNotCompletedException &&
+            this !is CancellationException && hasUnconfirmedAnalysisSubmission())
+            UnconfirmedSubmission(this) else this
+
     private fun Exception.toUiState(screenType: ScreenResultType? = null): AnalysisUiState = when (this) {
+        is UploadExpired -> AnalysisUiState.Error(AnalysisErrorKind.HTTP, 404, reuploadRequired = true)
+        is UnconfirmedSubmission -> AnalysisUiState.Error(AnalysisErrorKind.SUBMISSION_UNCONFIRMED, retryAllowed = false)
         is RestoredScreenError -> state
         is AnalysisLookupException -> when (val state = (cause as Exception).toUiState(screenType)) {
             is AnalysisUiState.Error -> state.copy(pendingAnalysisId = analysisId)
@@ -405,8 +464,7 @@ class AnalysisViewModel(
         }
         is AnalysisHttpException -> when (code) {
             "PHOTO_DETECTION503" -> AnalysisUiState.Error(AnalysisErrorKind.PHOTO_DETECTION, httpStatus)
-            else -> AnalysisUiState.Error(AnalysisErrorKind.HTTP, httpStatus,
-                reuploadRequired = httpStatus == 404 && pendingUploadId != null && screenType != ScreenResultType.TEXT)
+            else -> AnalysisUiState.Error(AnalysisErrorKind.HTTP, httpStatus)
         }
         is AnalysisProtocolException -> AnalysisUiState.Error(AnalysisErrorKind.RESPONSE)
         is AnalysisNotCompletedException -> {

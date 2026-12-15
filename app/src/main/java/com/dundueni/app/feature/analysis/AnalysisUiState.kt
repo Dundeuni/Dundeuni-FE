@@ -59,6 +59,7 @@ sealed interface AnalysisUiState {
         val httpStatus: Int? = null,
         val pendingAnalysisId: String? = null,
         val reuploadRequired: Boolean = false,
+        val retryAllowed: Boolean = true,
     ) : AnalysisUiState {
         val message: String
             get() = if (reuploadRequired) "업로드가 만료되었거나 서버 재시작으로 사라졌습니다. 이미지를 다시 업로드해 주세요."
@@ -103,6 +104,8 @@ enum class AnalysisErrorKind(val message: String) {
     CONNECTION("분석 서버에 연결하지 못했습니다. 네트워크와 서버 실행 상태를 확인해 주세요."),
     HTTP("분석 서버가 요청을 정상 처리하지 못했습니다."),
     TIMEOUT("분석 서버 응답 시간이 초과되었습니다. 다시 시도해 주세요."),
+    SUBMISSION_UNCONFIRMED("검사 접수 여부를 확인하지 못했어요. 검사 기록을 먼저 확인해 주세요."),
+    UPLOAD_CANCEL_FAILED("이미지 업로드 취소를 확인하지 못했어요."),
     RESPONSE("분석 서버 응답 형식을 확인할 수 없습니다."),
     IN_PROGRESS("서버 분석이 아직 완료되지 않았습니다. 같은 분석 ID로 결과를 다시 확인해 주세요."),
     SERVER("서버에서 이미지 분석에 실패했습니다. 다시 시도해 주세요."),

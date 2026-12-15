@@ -29,3 +29,11 @@ class AnalysisProtocolException(
     cause: Throwable? = null,
     val serverStatus: String? = null
 ) : IOException(message, cause)
+
+/** The client cannot infer acceptance when a create response is missing or inconclusive. */
+internal fun Exception.hasUnconfirmedAnalysisSubmission(): Boolean = when (this) {
+    is AnalysisSessionException -> false
+    is AnalysisHttpException -> httpStatus !in 400..499 || httpStatus in setOf(408, 409)
+    is IOException -> true
+    else -> false
+}

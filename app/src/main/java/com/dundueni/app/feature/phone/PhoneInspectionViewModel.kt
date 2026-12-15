@@ -9,6 +9,7 @@ import androidx.lifecycle.viewModelScope
 import com.dundueni.app.data.remote.api.AnalysisHttpException
 import com.dundueni.app.data.remote.api.AnalysisSessionException
 import com.dundueni.app.data.remote.api.inspectionAuthMessage
+import com.dundueni.app.data.remote.api.hasUnconfirmedAnalysisSubmission
 import com.dundueni.app.data.remote.api.PhoneAnalysisApiService
 import com.dundueni.app.data.remote.api.PhoneAnalysisRequestDto
 import com.dundueni.app.data.remote.api.PhoneAnalysisResponseDto
@@ -35,7 +36,7 @@ sealed interface PhoneInspectionUiState {
     data object Idle : PhoneInspectionUiState
     data object Loading : PhoneInspectionUiState
     data class Success(val response: PhoneAnalysisResponseDto, val result: AnalysisResult = response.toPb05Result()) : PhoneInspectionUiState
-    data class Error(val message: String) : PhoneInspectionUiState
+    data class Error(val message: String, val canRetry: Boolean = true) : PhoneInspectionUiState
 }
 
 class PhoneInspectionViewModel private constructor(
@@ -43,6 +44,7 @@ class PhoneInspectionViewModel private constructor(
     private val phoneApi: () -> PhoneAnalysisApiService,
     private val findPhoneResult: suspend (String) -> AnalysisResult,
     draftState: InspectionDraftState? = null,
+    private val savedStateHandle: SavedStateHandle = SavedStateHandle(),
 ) : AndroidViewModel(application) {
     constructor(application: Application) : this(application, SavedStateHandle())
 
@@ -54,9 +56,14 @@ class PhoneInspectionViewModel private constructor(
         { AnalysisFlowDependencies.createPhoneApiService(application, owner) },
         { id -> AnalysisFlowDependencies.createDemoPhoneResultRepository(application, owner).detail(id).toPhoneResult() },
         InspectionDraftState.create(application, savedStateHandle, "phoneInput"),
+        savedStateHandle,
     )
 
-    private val mutableUiState = MutableStateFlow<PhoneInspectionUiState>(PhoneInspectionUiState.Idle)
+    private val mutableUiState = MutableStateFlow<PhoneInspectionUiState>(
+        if (savedStateHandle.get<Boolean>(INSPECTION_OPEN) == true)
+            PhoneInspectionUiState.Error("이전 전화번호 검사 상태를 복구하지 못했어요. 검사 기록을 먼저 확인해 주세요.", canRetry = false)
+        else PhoneInspectionUiState.Idle,
+    )
     val uiState: StateFlow<PhoneInspectionUiState> = mutableUiState.asStateFlow()
     private val inputDraft = draftState ?: InspectionDraftState.create(application, SavedStateHandle(), "phoneInput")
     val draft = inputDraft.value
@@ -67,10 +74,13 @@ class PhoneInspectionViewModel private constructor(
     private var requestJob: Job? = null
 
     fun inspect(phone: String) {
-        if (requestJob?.isActive == true || mutableUiState.value == PhoneInspectionUiState.Loading ||
-            mutableUiState.value is PhoneInspectionUiState.Success ||
-            phone.isBlank() || PhoneInputValidator.phoneError(phone) != null
+        if (mutableUiState.value != PhoneInspectionUiState.Idle || phone.isBlank() || PhoneInputValidator.phoneError(phone) != null
         ) return
+        startInspection(phone)
+    }
+
+    private fun startInspection(phone: String) {
+        savedStateHandle[INSPECTION_OPEN] = true
         submittedPhone = phone
         completedAnalysisId = null
         mutableUiState.value = PhoneInspectionUiState.Loading
@@ -86,20 +96,25 @@ class PhoneInspectionViewModel private constructor(
                         val body = response.body()
                         if (body?.isCompleted() == true) {
                             completedAnalysisId = body.analysisId
-                            PhoneInspectionUiState.Success(body, findPhoneResult(requireNotNull(body.analysisId)))
+                            PhoneInspectionUiState.Success(body, lookupPhoneResult(requireNotNull(body.analysisId)))
                         }
-                        else PhoneInspectionUiState.Error("서버 응답에 올바른 분석 ID 또는 완료 상태가 없어요.")
+                        else {
+                            completedAnalysisId = body?.analysisId?.takeIf { it.isNotBlank() }
+                            if (completedAnalysisId == null) unknownSubmission()
+                            else PhoneInspectionUiState.Error("서버 응답의 검사 완료 상태를 확인하지 못했어요.")
+                        }
                     }
                     400 -> PhoneInspectionUiState.Error("전화번호 형식을 확인해 주세요.")
                     401, 403 -> PhoneInspectionUiState.Error(requireNotNull(inspectionAuthMessage(response.code())))
-                    500 -> PhoneInspectionUiState.Error(if (serverCode == "APICK_CONFIGURATION_ERROR")
-                        "전화번호 검사 서버 설정을 확인해 주세요." else "서버 오류로 검사를 완료하지 못했어요. 잠시 후 다시 시도해 주세요.")
+                    500 -> if (serverCode == "APICK_CONFIGURATION_ERROR")
+                        PhoneInspectionUiState.Error("전화번호 검사 서버 설정을 확인해 주세요.") else unknownSubmission()
                     503 -> PhoneInspectionUiState.Error(when (serverCode) {
                         "APICK_QUOTA_EXCEEDED" -> "전화번호 검사 서비스 사용량이 초과되었어요."
                         "APICK_AUTHENTICATION_FAILED" -> "전화번호 검사 서비스 인증에 실패했어요."
                         else -> "전화번호 검사 서비스를 사용할 수 없어요. 잠시 후 다시 시도해 주세요."
                     })
-                    else -> PhoneInspectionUiState.Error("검사를 완료하지 못했어요 (HTTP ${response.code()}).")
+                    else -> if (AnalysisHttpException(response.code(), serverCode, null).hasUnconfirmedAnalysisSubmission())
+                        unknownSubmission() else PhoneInspectionUiState.Error("검사를 완료하지 못했어요 (HTTP ${response.code()}).")
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -110,9 +125,11 @@ class PhoneInspectionViewModel private constructor(
             } catch (error: PreparedApiHttpException) {
                 detailHttpError(error.httpStatus, error.apiCode)
             } catch (_: IOException) {
-                PhoneInspectionUiState.Error("네트워크 연결을 확인한 뒤 다시 시도해 주세요.")
+                if (completedAnalysisId == null) unknownSubmission()
+                else PhoneInspectionUiState.Error("검사 결과를 조회하지 못했어요. 다시 시도해 주세요.")
             } catch (_: Exception) {
-                PhoneInspectionUiState.Error("검사를 완료하지 못했어요. 다시 시도해 주세요.")
+                if (completedAnalysisId == null) unknownSubmission()
+                else PhoneInspectionUiState.Error("검사 결과를 조회하지 못했어요. 다시 시도해 주세요.")
             }
             ensureActive()
             mutableUiState.value = next
@@ -120,14 +137,15 @@ class PhoneInspectionViewModel private constructor(
     }
 
     fun retry() {
-        if (mutableUiState.value !is PhoneInspectionUiState.Error) return
+        if ((mutableUiState.value as? PhoneInspectionUiState.Error)?.canRetry != true ||
+            requestJob?.isActive == true) return
         val id = completedAnalysisId
-        if (id == null) { submittedPhone?.let(::inspect); return }
+        if (id == null) { submittedPhone?.let(::startInspection); return }
         mutableUiState.value = PhoneInspectionUiState.Loading
         requestJob = viewModelScope.launch {
             val next = try {
                 PhoneInspectionUiState.Success(
-                    PhoneAnalysisResponseDto(id, "COMPLETED"), findPhoneResult(id),
+                    PhoneAnalysisResponseDto(id, "COMPLETED"), lookupPhoneResult(id),
                 )
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -144,6 +162,18 @@ class PhoneInspectionViewModel private constructor(
             mutableUiState.value = next
         }
     }
+
+    private suspend fun lookupPhoneResult(id: String): AnalysisResult {
+        val result = findPhoneResult(id)
+        if (result.id != id || result.historyType != HistoryType.PHONE) {
+            throw PreparedApiProtocolException("Unexpected phone detail")
+        }
+        return result
+    }
+
+    private fun unknownSubmission() = PhoneInspectionUiState.Error(
+        "검사 접수 여부를 확인하지 못했어요. 검사 기록을 먼저 확인해 주세요.", canRetry = false,
+    )
 
     private fun detailHttpError(status: Int, code: String?): PhoneInspectionUiState.Error =
         PhoneInspectionUiState.Error(
@@ -164,10 +194,13 @@ class PhoneInspectionViewModel private constructor(
         requestJob = null
         submittedPhone = null
         completedAnalysisId = null
+        savedStateHandle[INSPECTION_OPEN] = false
         mutableUiState.value = PhoneInspectionUiState.Idle
     }
 
     companion object {
+        private const val INSPECTION_OPEN = "phoneInspectionOpen"
+
         internal fun forExtractedPhones(
             application: Application,
             phoneApi: (() -> PhoneAnalysisApiService)? = null,

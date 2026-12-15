@@ -32,6 +32,14 @@ class PhotoSelectionRepositoryTest {
             fail("Wrong success code was accepted")
         } catch (_: AnalysisProtocolException) { }
 
+        for (result in listOf("", ""","result":{}""")) {
+            try {
+                repository(Response.success(200, body("""{"isSuccess":true,"code":"IMAGE_UPLOAD200"$result}""")))
+                    .cancel("upload-id")
+                fail("Missing or non-null result was accepted")
+            } catch (_: AnalysisProtocolException) { }
+        }
+
         try {
             repository(Response.error(404, body("""{"isSuccess":false,"code":"IMAGE_UPLOAD404","message":"Missing"}""")))
                 .cancel("upload-id")

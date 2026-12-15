@@ -13,12 +13,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.Box
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
@@ -90,6 +85,7 @@ class AnalysisActivity : ComponentActivity() {
         captureFile = captureName?.let { resolveCapture(this, owner, it) }
         if (captureName != null && captureFile?.isFile != true ||
             captureName == null && intent.data?.scheme != "content") {
+            showInterruptedInspection()
             finish()
             return
         }
@@ -108,77 +104,105 @@ class AnalysisActivity : ComponentActivity() {
             }
         })[AnalysisViewModel::class.java]
 
-        // A rotation keeps the ViewModel and capture. Process restart requires a new capture.
+        onBackPressedDispatcher.addCallback(this, object : androidx.activity.OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() = closeAnalysis()
+        })
+        if (viewModel.isClosing) {
+            closeAnalysis()
+            return
+        }
         if (viewModel.uiState.value == AnalysisUiState.Idle) {
-            if (showLimitIfExhausted(this)) { finish(); return }
+            if (savedInstanceState != null) {
+                showInterruptedInspection()
+                finish()
+                return
+            }
             startAnalysis()
         }
+        val historyType = if (captureFile != null) HistoryType.SCREEN else HistoryType.IMAGE
         lifecycleScope.launch {
             combine(viewModel.uiState, lifecycle.currentStateFlow) { state, visibility -> state to visibility }
-                .collect { (state, visibility) ->
-                    val result = state.toPresentedResult(false,
-                        if (captureFile != null) HistoryType.SCREEN else HistoryType.IMAGE) ?: return@collect
-                    val key = "image:${viewModel.attemptId}"
-                    if (closingAnalysis || isFinishing || !AuthSessionRuntime.isOwner(this@AnalysisActivity, owner)) return@collect
-                    if (visibility == Lifecycle.State.RESUMED) {
-                        if (movingInspectionToBackground) return@collect
-                        viewModel.completionDelivery.claim(key)
-                        FloatingButtonService.dismissInspectionCompleted(key)
-                    } else if (visibility != Lifecycle.State.DESTROYED &&
-                        !viewModel.completionDelivery.isDelivered(key)) {
-                        if (!BasicInspectionQuota(this@AnalysisActivity).recordCompleted(viewModel.attemptId)) return@collect
-                        val screen = state as? AnalysisUiState.ScreenSuccess
-                        val destination = try {
-                            withContext(Dispatchers.IO) {
-                                if (screen != null) {
-                                    AnalysisResultActivity.createScreenIntent(applicationContext, screen, owner)
-                                } else {
-                                    AnalysisResultActivity.createIntent(applicationContext,
-                                        Gson().toJson(result), false, suspendFloatingButton = true, owner = owner)
-                                }
-                            }
-                        } catch (_: IOException) {
-                            Toast.makeText(this@AnalysisActivity, "결과를 임시 보관하지 못했어요.", Toast.LENGTH_SHORT).show()
+                .collect { (state, _) ->
+                    val result = state.toPresentedResult(false, historyType) ?: return@collect
+                    val attempt = viewModel.attemptId
+                    val key = "image:$attempt"
+                    if (!canDeliver(state, attempt, owner)) return@collect
+                    when (inspectionCompletionTarget(lifecycle.currentState, movingInspectionToBackground)) {
+                        InspectionCompletionTarget.FOREGROUND -> {
+                            showForegroundResult(attempt, key)
                             return@collect
                         }
-                        if (!closingAnalysis && !isFinishing &&
-                            lifecycle.currentState !in setOf(Lifecycle.State.RESUMED, Lifecycle.State.DESTROYED) &&
-                            FloatingButtonService.showInspectionCompleted(key, destination)) {
-                            viewModel.completionDelivery.claim(key)
+                        InspectionCompletionTarget.OVERLAY -> if (viewModel.completionDelivery.isDelivered(key)) return@collect
+                        null -> return@collect
+                    }
+
+                    val destination = try {
+                        withContext(Dispatchers.IO) {
+                            if (state is AnalysisUiState.ScreenSuccess) {
+                                AnalysisResultActivity.createScreenIntent(applicationContext, state, owner)
+                            } else {
+                                AnalysisResultActivity.createIntent(applicationContext,
+                                    Gson().toJson(result), false, suspendFloatingButton = true, owner = owner)
+                            }
                         }
+                    } catch (_: IOException) {
+                        return@collect
+                    }
+                    if (!canDeliver(state, attempt, owner)) return@collect
+                    // A resume during cache preparation makes the foreground path eligible instead.
+                    when (inspectionCompletionTarget(lifecycle.currentState, movingInspectionToBackground)) {
+                        InspectionCompletionTarget.FOREGROUND -> showForegroundResult(attempt, key)
+                        InspectionCompletionTarget.OVERLAY -> {
+                            if (BasicInspectionQuota(this@AnalysisActivity).recordCompleted(attempt)) {
+                                viewModel.completionDelivery.deliver(key) {
+                                    FloatingButtonService.showInspectionCompleted(key, destination)
+                                }
+                            }
+                        }
+                        null -> Unit
                     }
                 }
         }
 
         setContent {
             DundueniFETheme {
-                // 화면 수명에 맞춰 상태를 관찰하고, 변경된 상태를 Compose 화면에 전달한다.
                 val state by viewModel.uiState.collectAsStateWithLifecycle()
-                val visibility by lifecycle.currentStateFlow.collectAsState()
-                var allowedResultId by rememberSaveable { mutableStateOf<String?>(null) }
-                val resultId = if (state.toPresentedResult(false,
-                        if (captureFile != null) HistoryType.SCREEN else HistoryType.IMAGE) != null)
-                    viewModel.attemptId else null
-                LaunchedEffect(resultId, visibility) {
-                    if (visibility != Lifecycle.State.RESUMED || movingInspectionToBackground || closingAnalysis)
-                        return@LaunchedEffect
-                    if (resultId == null || allowedResultId == resultId) return@LaunchedEffect
-                    if (BasicInspectionQuota(this@AnalysisActivity).recordCompleted(resultId)) {
-                        allowedResultId = resultId
-                    } else {
-                        showLimitIfExhausted(this@AnalysisActivity)
-                        finish()
-                    }
-                }
+                val isResult = state.toPresentedResult(false, historyType) != null
                 Box(Modifier.safeDrawingPadding()) {
-                    if (resultId == null || allowedResultId == resultId) {
-                        AnalysisFlowScreen(state, onRetry = ::startAnalysis, onClose = ::closeAnalysis, onHome = ::returnToHome,
-                            historyType = if (captureFile != null) HistoryType.SCREEN else HistoryType.IMAGE,
+                    if (!isResult || viewModel.foregroundResultId == viewModel.attemptId) {
+                        AnalysisFlowScreen(state, onRetry = ::startAnalysis, onClose = ::closeAnalysis,
+                            onHome = { closeAnalysis(goHome = true) }, historyType = historyType,
                             onRefresh = viewModel::refreshPending, onChoosePhoto = viewModel::choosePhoto,
                             onContinueInBackground = { movingInspectionToBackground = moveTaskToBack(true) })
                     }
                 }
             }
+        }
+    }
+
+    private fun showInterruptedInspection() {
+        Toast.makeText(this, "이전 검사 상태를 복구하지 못했어요. 검사 기록을 먼저 확인해 주세요.", Toast.LENGTH_LONG).show()
+    }
+
+    private fun canDeliver(state: AnalysisUiState, attempt: String, owner: String): Boolean =
+        !closingAnalysis && !isFinishing && !isChangingConfigurations &&
+            lifecycle.currentState != Lifecycle.State.DESTROYED &&
+            viewModel.uiState.value === state && viewModel.attemptId == attempt &&
+            AuthSessionRuntime.isOwner(this, owner)
+
+    private fun showForegroundResult(attempt: String, key: String) {
+        if (viewModel.completionDelivery.isDelivered(key)) {
+            if (viewModel.foregroundResultId != attempt) closeAnalysis()
+            return
+        }
+        if (!BasicInspectionQuota(this).recordCompleted(attempt)) {
+            showLimitIfExhausted(this)
+            closeAnalysis()
+            return
+        }
+        viewModel.completionDelivery.deliver(key) {
+            viewModel.foregroundResultId = attempt
+            true
         }
     }
 
@@ -193,22 +217,18 @@ class AnalysisActivity : ComponentActivity() {
         }
     }
 
-    private fun closeAnalysis() {
+    private fun closeAnalysis() = closeAnalysis(goHome = false)
+
+    private fun closeAnalysis(goHome: Boolean) {
         if (closingAnalysis) return
         closingAnalysis = true
+        val cleanup = viewModel.close()
         lifecycleScope.launch {
-            try {
-                if (!viewModel.cancelUpload())
-                    Toast.makeText(this@AnalysisActivity, "이미지 업로드 취소를 확인하지 못했어요.", Toast.LENGTH_SHORT).show()
-            } finally {
-                finish()
+            if (!cleanup.await()) {
+                Toast.makeText(this@AnalysisActivity, "이미지 업로드 취소를 확인하지 못했어요.", Toast.LENGTH_SHORT).show()
             }
+            if (goHome) returnToHome() else finish()
         }
-    }
-
-    @Deprecated("Uses the Activity back callback for upload cleanup")
-    override fun onBackPressed() {
-        if (::viewModel.isInitialized) closeAnalysis() else finish()
     }
 
     override fun onDestroy() {

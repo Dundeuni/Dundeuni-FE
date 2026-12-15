@@ -51,6 +51,12 @@ class PhoneInputActivity : ComponentActivity() {
         val owner = requireInspectionOwner() ?: return
         enableEdgeToEdge()
         viewModel = ViewModelProvider(this)[PhoneInspectionViewModel::class.java]
+        onBackPressedDispatcher.addCallback(this, object : androidx.activity.OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                viewModel.cancel()
+                finish()
+            }
+        })
         setContent {
             DundueniFETheme {
                 val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -63,7 +69,7 @@ class PhoneInputActivity : ComponentActivity() {
                             loadingPopupDismissed = false
                             viewModel.inspect(phone)
                         },
-                        onClose = { finish() },
+                        onClose = { viewModel.cancel(); finish() },
                         isInspecting = state == PhoneInspectionUiState.Loading,
                         draft = draft,
                         onDraftChange = viewModel::updateDraft,
@@ -74,7 +80,7 @@ class PhoneInputActivity : ComponentActivity() {
                         InspectionLoadingDialog(onDismissPopup = {
                             loadingPopupDismissed = true
                             movingInspectionToBackground = moveTaskToBack(true)
-                        })
+                        }, onBack = viewModel::cancel)
                     }
                     is PhoneInspectionUiState.Error -> InspectionErrorDialog(
                         message = (state as PhoneInspectionUiState.Error).message,
@@ -83,7 +89,7 @@ class PhoneInputActivity : ComponentActivity() {
                             viewModel.retry()
                         },
                         onCancelInspection = viewModel::dismiss,
-                        showRetry = true,
+                        showRetry = (state as PhoneInspectionUiState.Error).canRetry,
                     )
                     else -> Unit
                 }
@@ -100,10 +106,11 @@ class PhoneInputActivity : ComponentActivity() {
                                 return@LaunchedEffect
                             }
                             if (!AuthSessionRuntime.isOwner(this@PhoneInputActivity, owner) ||
-                                lifecycle.currentState != Lifecycle.State.RESUMED || movingInspectionToBackground)
+                                lifecycle.currentState != Lifecycle.State.RESUMED || movingInspectionToBackground ||
+                                isFinishing || viewModel.uiState.value !== current)
                                 return@LaunchedEffect
-                            startActivity(destination)
                             viewModel.dismiss()
+                            startActivity(destination)
                         }
                         else -> Unit
                     }

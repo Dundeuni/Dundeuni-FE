@@ -1,5 +1,6 @@
 package com.dundueni.app.feature.analysis
 
+import androidx.lifecycle.Lifecycle
 import com.dundueni.app.data.model.AnalysisResult
 import com.dundueni.app.feature.history.HistoryType
 import org.junit.Assert.*
@@ -32,6 +33,30 @@ class InspectionCompletionDeliveryTest {
         assertTrue(delivery.claim("a-different-inspection"))
     }
 
+    @Test fun resumeDuringOverlayPreparationUsesOnlyForeground() {
+        val delivery = InspectionCompletionDelivery()
+        val key = "attempt"
+        var state = Lifecycle.State.CREATED
+        assertEquals(InspectionCompletionTarget.OVERLAY, inspectionCompletionTarget(state, false))
+
+        state = Lifecycle.State.RESUMED
+        assertEquals(InspectionCompletionTarget.FOREGROUND, inspectionCompletionTarget(state, false))
+        val launches = mutableListOf<InspectionCompletionTarget>()
+        assertTrue(delivery.deliver(key) { launches += checkNotNull(inspectionCompletionTarget(state, false)); true })
+        state = Lifecycle.State.CREATED
+        assertFalse(delivery.deliver(key) { launches += checkNotNull(inspectionCompletionTarget(state, false)); true })
+        assertEquals(listOf(InspectionCompletionTarget.FOREGROUND), launches)
+    }
+
+    @Test fun rejectedOverlayCanFallBackButSuccessfulOverlayConsumesOnlyItsOwnKey() {
+        val delivery = InspectionCompletionDelivery()
+        assertFalse(delivery.deliver("rejected") { false })
+        assertTrue(delivery.deliver("shown") { true })
+        assertNull(inspectionCompletionTarget(Lifecycle.State.RESUMED, true))
+        assertFalse(delivery.deliver("shown") { error("duplicate foreground result") })
+        assertTrue(delivery.deliver("rejected") { true })
+    }
+
     @Test fun imageDestinationPreservesTheExistingPb05Mapping() {
         val server = detail("image-real-id")
         val destination = AnalysisUiState.Success(server).toPresentedResult(false, HistoryType.IMAGE)
@@ -47,9 +72,10 @@ class InspectionCompletionDeliveryTest {
         val destination = checkNotNull(state.toPresentedResult(false, HistoryType.SCREEN))
         assertEquals(HistoryType.SCREEN, destination.historyType)
         assertEquals("image-id", destination.id)
-        assertEquals(listOf(image.toPb05Result(false)?.summary, text.toTextResult().summary).joinToString("\n"), destination.summary)
-        assertEquals(image.toPb05Result(false)?.evidence.orEmpty().map { it.copy(title = "이미지 · ${it.title}") } +
-            text.toTextResult().evidence.map { it.copy(title = "화면 문자 · ${it.title}") }, destination.evidence)
+        assertEquals(image.toPb05Result(false)?.summary, destination.summary)
+        assertEquals(text.toTextResult().textSummary, destination.textSummary)
+        assertEquals(image.toPb05Result(false)?.evidence, destination.evidence)
+        assertEquals(text.toTextResult().evidence, destination.screenTextEvidence)
     }
 
     @Test fun screenWithNoTextSummaryKeepsOnlyTheImageSummaryAndTextEvidence() {
@@ -60,18 +86,18 @@ class InspectionCompletionDeliveryTest {
         val state = AnalysisUiState.ScreenSuccess(image, ScreenCropAnalysis("ocr-id", "phishing", text), null, null)
         val destination = checkNotNull(state.toPresentedResult(false, HistoryType.SCREEN))
         assertEquals("서버 요약 image-id", destination.summary)
-        assertEquals(listOf("이미지 · 분석 근거 1", "화면 문자 · 분석 근거 1"),
-            destination.evidence.map { it.title })
+        assertEquals(listOf("분석 근거 1"), destination.evidence.map { it.title })
+        assertEquals(listOf("분석 근거 1"), destination.screenTextEvidence.map { it.title })
         assertEquals(listOf("OCR 일부를 읽지 못했습니다."), destination.textLimitations)
     }
 
     @Test fun textOnlyCaptureUsesTheActualOcrResultAndLoadingHasNoDestination() {
-        val text = detail("ocr-only-id", "TEXT")
+        val text = detail("ocr-only-id", "TEXT").copy(textEvidence = listOf("OCR mock evidence"))
         val state = AnalysisUiState.ScreenSuccess(null, ScreenCropAnalysis("ocr-only-id", "phishing", text), AnalysisUiState.Error(), null)
         val destination = checkNotNull(state.toPresentedResult(false, HistoryType.SCREEN))
         assertEquals("ocr-only-id", destination.id)
         assertEquals(HistoryType.SCREEN, destination.historyType)
-        assertEquals(text.toTextResult().evidence.map { it.copy(title = "화면 문자 · ${it.title}") }, destination.evidence)
+        assertEquals(text.toTextResult().evidence, destination.screenTextEvidence)
         assertNull(AnalysisUiState.Loading.toPresentedResult(false, HistoryType.IMAGE))
         assertNull(AnalysisUiState.Error().toPresentedResult(false, HistoryType.IMAGE))
     }

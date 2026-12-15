@@ -74,6 +74,33 @@ class TextInspectionViewModelTest {
         assertEquals("", model(SavedStateHandle(mapOf("inputText" to "unowned legacy message")), active).inputText.value)
     }
 
+    @Test fun lostCreateResponseDoesNotRetryWithoutAnAcceptedId() = runTest {
+        Dispatchers.setMain(UnconfinedTestDispatcher(testScheduler))
+        try {
+            var posts = 0
+            val api = object : TextAnalysisApiService {
+                override suspend fun analyzeText(request: TextAnalysisRequest): Response<TextAnalysisResponse> {
+                    posts++
+                    throw IOException("mock transport lost create response")
+                }
+
+                override suspend fun analyzeScreenCrop(
+                    file: MultipartBody.Part, type: RequestBody, sourceType: RequestBody,
+                ): Response<TextAnalysisResponse> = error("Unexpected capture")
+            }
+            val model = TextInspectionViewModel(RuntimeEnvironment.getApplication(), SavedStateHandle(),
+                textApi = { api }, repository = { error("No accepted analysis") })
+            model.inspect("synthetic sample")
+            runCurrent()
+            assertEquals(TextInspectionUiState.SubmissionUnknown, model.uiState.value)
+            model.retry()
+            runCurrent()
+            assertEquals(1, posts)
+            model.cancelError()
+            assertEquals(TextInspectionUiState.Idle, model.uiState.value)
+        } finally { Dispatchers.resetMain() }
+    }
+
     @Test fun queuedTextPostPreservesPhonesThroughDetailRetriesAndClearsThemForTheNextInspection() = runTest {
         Dispatchers.setMain(UnconfinedTestDispatcher(testScheduler))
         try {

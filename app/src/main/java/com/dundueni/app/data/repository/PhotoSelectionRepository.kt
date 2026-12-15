@@ -19,10 +19,11 @@ import retrofit2.Response
 class PhotoSelectionRepository(
     private val api: PhotoSelectionApiService,
     private val results: AnalysisResultRepository,
+    private val ioDispatcher: kotlinx.coroutines.CoroutineDispatcher = Dispatchers.IO,
 ) {
     private val gson = Gson()
 
-    suspend fun upload(file: MultipartBody.Part): PhotoUpload = withContext(Dispatchers.IO) {
+    suspend fun upload(file: MultipartBody.Part): PhotoUpload = withContext(ioDispatcher) {
         val response = api.upload(file)
         if (response.code() != 201) throw response.failure()
         val envelope = response.body()
@@ -48,7 +49,7 @@ class PhotoSelectionRepository(
         result
     }
 
-    suspend fun select(uploadId: String, elementId: String): AnalysisResult = withContext(Dispatchers.IO) {
+    suspend fun select(uploadId: String, elementId: String): AnalysisResult = withContext(ioDispatcher) {
         val response = api.select(uploadId, PhotoSelectionRequest(elementId))
         if (response.code() != 202) throw response.failure()
         val raw = response.body()?.use { it.string() }
@@ -60,13 +61,15 @@ class PhotoSelectionRepository(
         val result = envelope.result ?: throw AnalysisProtocolException("Selected analysis result is missing")
         val id = result.analysisId?.takeIf { it.isNotBlank() }
             ?: throw AnalysisProtocolException("Selected analysis ID is missing")
-        if (result.status == "FAILED") throw AnalysisFailedException(result.errorCode, envelope.message)
-        if (result.status !in setOf("QUEUED", "ANALYZING", "COMPLETED"))
-            throw AnalysisProtocolException("Unknown selected analysis status")
-        results.findResultForDisplay(id)
+        if (result.type != "IMAGE" || result.status !in setOf("QUEUED", "ANALYZING", "COMPLETED")) {
+            val failure = if (result.status == "FAILED") AnalysisFailedException(result.errorCode, envelope.message)
+                else AnalysisProtocolException("Unexpected selected analysis type or status")
+            throw AnalysisLookupException(id, failure)
+        }
+        results.findResultForDisplay(id, expectedType = "IMAGE")
     }
 
-    suspend fun cancel(uploadId: String) = withContext(Dispatchers.IO) {
+    suspend fun cancel(uploadId: String) = withContext(ioDispatcher) {
         val response = api.cancel(uploadId)
         if (response.code() != 200) {
             response.body()?.close()
@@ -77,7 +80,9 @@ class PhotoSelectionRepository(
             ?: throw AnalysisProtocolException("Image upload cancellation response is missing")
         val envelope = try { gson.fromJson(raw, AnalysisErrorResponseDto::class.java) }
             catch (error: RuntimeException) { throw AnalysisProtocolException("Invalid image upload cancellation response", error) }
-        if (envelope?.isSuccess != true || envelope.code != "IMAGE_UPLOAD200" || envelope.result != null)
+        val hasNullResult = try { com.google.gson.JsonParser.parseString(raw).asJsonObject.get("result")?.isJsonNull == true }
+            catch (error: RuntimeException) { throw AnalysisProtocolException("Invalid image upload cancellation response", error) }
+        if (envelope?.isSuccess != true || envelope.code != "IMAGE_UPLOAD200" || !hasNullResult)
             throw AnalysisProtocolException("Unexpected image upload cancellation response")
     }
 

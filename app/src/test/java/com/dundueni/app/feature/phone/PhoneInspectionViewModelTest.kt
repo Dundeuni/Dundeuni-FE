@@ -54,6 +54,20 @@ class PhoneInspectionViewModelTest {
         extractedPhoneNumbers = listOf(other, selected),
     )
 
+    @Test fun restoredPhoneInspectionPromptsWithoutSubmittingAgain() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            val model = PhoneInspectionViewModel(RuntimeEnvironment.getApplication(),
+                androidx.lifecycle.SavedStateHandle(mapOf("phoneInspectionOpen" to true)))
+            assertFalse((model.uiState.value as PhoneInspectionUiState.Error).canRetry)
+            model.retry()
+            runCurrent()
+            assertTrue(model.uiState.value is PhoneInspectionUiState.Error)
+            model.dismiss()
+            assertEquals(PhoneInspectionUiState.Idle, model.uiState.value)
+        } finally { Dispatchers.resetMain() }
+    }
+
     @Test fun selectionOnlyIncludesTextAndOcrAndPreservesOrderAndDisplayValues() {
         val numbers = List(12) { index ->
             ExtractedPhoneNumber("010123456${"%02d".format(index)}", "표시-$index", "OCR")

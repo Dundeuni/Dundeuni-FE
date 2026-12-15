@@ -13,6 +13,10 @@ import com.dundueni.app.data.remote.api.AnalysisHttpException
 import com.dundueni.app.data.remote.api.AnalysisSessionException
 import com.dundueni.app.data.remote.api.inspectionAuthMessage
 import com.dundueni.app.data.remote.api.AnalysisProtocolException
+import com.dundueni.app.data.remote.api.hasUnconfirmedAnalysisSubmission
+import com.dundueni.app.data.repository.AnalysisLookupException
+import com.dundueni.app.data.repository.findResultForDisplay
+import kotlinx.coroutines.ensureActive
 import com.dundueni.app.data.remote.api.TextAnalysisRequest
 import com.dundueni.app.feature.analysis.acceptedTextAnalysis
 import com.dundueni.app.feature.analysis.pollPendingInspection
@@ -39,6 +43,8 @@ sealed interface TextInspectionUiState {
     data class Success(val resultJson: String) : TextInspectionUiState
     data class Pending(val analysisId: String) : TextInspectionUiState
     data object Error : TextInspectionUiState
+    data object SubmissionUnknown : TextInspectionUiState
+    data object Interrupted : TextInspectionUiState
     data class AuthenticationError(val message: String) : TextInspectionUiState
 }
 
@@ -54,7 +60,10 @@ class TextInspectionViewModel @JvmOverloads constructor(
     private val textApi = textApi ?: { AnalysisFlowDependencies.createTextApiService(application, owner) }
     private val repository = repository ?: { AnalysisFlowDependencies.createRepository(application, owner) }
     val completionDelivery = com.dundueni.app.feature.analysis.InspectionCompletionDelivery()
-    private val mutableUiState = MutableStateFlow<TextInspectionUiState>(TextInspectionUiState.Idle)
+    private val mutableUiState = MutableStateFlow<TextInspectionUiState>(
+        if (savedStateHandle.get<Boolean>(INSPECTION_OPEN) == true) TextInspectionUiState.Interrupted
+        else TextInspectionUiState.Idle,
+    )
     val uiState: StateFlow<TextInspectionUiState> = mutableUiState.asStateFlow()
     private val draft = draftState ?: InspectionDraftState.create(application, savedStateHandle, INPUT_TEXT_KEY)
     val inputText: StateFlow<String> = draft.value
@@ -79,13 +88,15 @@ class TextInspectionViewModel @JvmOverloads constructor(
     @MainThread
     fun inspect(text: String) {
         if (requestJob?.isActive == true ||
-            mutableUiState.value is TextInspectionUiState.Pending) return
+            mutableUiState.value != TextInspectionUiState.Idle &&
+            mutableUiState.value != TextInspectionUiState.InvalidInput) return
         val normalized = text.trim()
         if (normalized.codePointCount(0, normalized.length) !in 5..3_000) {
             mutableUiState.value = TextInspectionUiState.InvalidInput
             return
         }
         submittedText = normalized
+        savedStateHandle[INSPECTION_OPEN] = true
         startInspection(normalized)
     }
 
@@ -105,20 +116,23 @@ class TextInspectionViewModel @JvmOverloads constructor(
     }
 
     @MainThread
-    fun cancelError() {
-        if (mutableUiState.value == TextInspectionUiState.Error ||
-            mutableUiState.value is TextInspectionUiState.AuthenticationError) {
-            pendingAnalysisId = null
-            postPhoneNumbers = null
-            mutableUiState.value = TextInspectionUiState.Idle
-        }
+    fun cancelError() = cancel()
+
+    @MainThread
+    fun cancel() {
+        requestJob?.cancel()
+        requestJob = null
+        submittedText = null
+        resultPendingOpen = null
+        pendingAnalysisId = null
+        postPhoneNumbers = null
+        savedStateHandle[INSPECTION_OPEN] = false
+        mutableUiState.value = TextInspectionUiState.Idle
     }
 
     @MainThread
     fun onResultHandled(resultJson: String) {
-        if (resultPendingOpen != resultJson) return
-        resultPendingOpen = null
-        mutableUiState.value = TextInspectionUiState.Idle
+        if (resultPendingOpen == resultJson) cancel()
     }
 
     @MainThread
@@ -135,23 +149,28 @@ class TextInspectionViewModel @JvmOverloads constructor(
         requestJob = viewModelScope.launch {
             try {
                 val result = inspectWithApi(text)
+                ensureActive()
                 val json = Gson().toJson(result)
                 resultPendingOpen = json
                 mutableUiState.value = TextInspectionUiState.Success(json)
             } catch (pending: AnalysisNotCompletedException) {
+                ensureActive()
                 pendingAnalysisId = pending.analysisId
                 mutableUiState.value = TextInspectionUiState.Pending(requireNotNull(pending.analysisId))
             } catch (cancelled: CancellationException) {
-                mutableUiState.value = TextInspectionUiState.Idle
                 throw cancelled
             } catch (error: Exception) {
-                mutableUiState.value = inspectionError(error)
+                ensureActive()
+                if (error is AnalysisLookupException) pendingAnalysisId = error.analysisId
+                mutableUiState.value = if (pendingAnalysisId == null && error.hasUnconfirmedAnalysisSubmission())
+                    TextInspectionUiState.SubmissionUnknown else inspectionError(error)
             }
         }
     }
 
     private suspend fun inspectWithApi(text: String): AnalysisResult = try {
         val accepted = textApi().analyzeText(TextAnalysisRequest(text = text)).acceptedTextAnalysis()
+        kotlinx.coroutines.currentCoroutineContext().ensureActive()
         postPhoneNumbers = accepted.phones.retaining(postPhoneNumbers)
         pendingAnalysisId = accepted.phones.analysisId
         lookupTextResult(accepted.completedAnalysisId(), text)
@@ -161,10 +180,8 @@ class TextInspectionViewModel @JvmOverloads constructor(
     }
 
     private suspend fun lookupTextResult(id: String, text: String): AnalysisResult {
-        val detail = repository().findResult(id)
-        if (detail.type != "TEXT" || detail.sourceType !in setOf(null, "TEXT", "DIRECT")) {
-            error("Unexpected text analysis type")
-        }
+        val detail = repository().findResultForDisplay(id, "TEXT", setOf(null, "TEXT", "DIRECT"))
+        kotlinx.coroutines.currentCoroutineContext().ensureActive()
         val result = detail.withExtractedPhoneNumbers(postPhoneNumbers).toTextResult(text)
         pendingAnalysisId = null
         postPhoneNumbers = null
@@ -177,16 +194,18 @@ class TextInspectionViewModel @JvmOverloads constructor(
         requestJob = viewModelScope.launch {
             try {
                 val result = lookupTextResult(id, submittedText.orEmpty())
+                ensureActive()
                 val json = Gson().toJson(result)
                 pendingAnalysisId = null
                 resultPendingOpen = json
                 mutableUiState.value = TextInspectionUiState.Success(json)
             } catch (pending: AnalysisNotCompletedException) {
+                ensureActive()
                 mutableUiState.value = TextInspectionUiState.Pending(id)
             } catch (cancelled: CancellationException) {
-                mutableUiState.value = TextInspectionUiState.Idle
                 throw cancelled
             } catch (error: Exception) {
+                ensureActive()
                 mutableUiState.value = inspectionError(error)
             }
         }
@@ -215,5 +234,6 @@ class TextInspectionViewModel @JvmOverloads constructor(
     private companion object {
         const val TAG = "TextInspection"
         const val INPUT_TEXT_KEY = "inputText"
+        const val INSPECTION_OPEN = "textInspectionOpen"
     }
 }

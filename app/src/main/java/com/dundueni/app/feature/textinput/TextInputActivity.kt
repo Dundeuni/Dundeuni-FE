@@ -26,6 +26,8 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.dundueni.app.feature.analysisresult.AnalysisResultActivity
 import com.dundueni.app.feature.analysis.requireInspectionOwner
+import com.dundueni.app.feature.analysis.InspectionCompletionTarget
+import com.dundueni.app.feature.analysis.inspectionCompletionTarget
 import com.dundueni.app.data.auth.AuthSessionRuntime
 import com.dundueni.app.feature.floatingbutton.FloatingButtonManager
 import com.google.gson.JsonParser
@@ -64,44 +66,54 @@ class TextInputActivity : ComponentActivity() {
         super.onStop()
     }
 
+    private fun canDeliver(success: TextInspectionUiState.Success, owner: String): Boolean =
+        !isFinishing && !isChangingConfigurations && lifecycle.currentState != Lifecycle.State.DESTROYED &&
+            viewModel.uiState.value === success && AuthSessionRuntime.isOwner(this, owner)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val owner = requireInspectionOwner() ?: return
         enableEdgeToEdge()
         viewModel = ViewModelProvider(this)[TextInspectionViewModel::class.java]
+        onBackPressedDispatcher.addCallback(this, object : androidx.activity.OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                viewModel.cancel()
+                finish()
+            }
+        })
 
         lifecycleScope.launch {
             combine(viewModel.uiState, lifecycle.currentStateFlow) { state, visibility -> state to visibility }
-                .collect { (state, visibility) ->
+                .collect { (state, _) ->
                     val success = state as? TextInspectionUiState.Success ?: return@collect
-                    if (!AuthSessionRuntime.isOwner(this@TextInputActivity, owner) || isFinishing || visibility == Lifecycle.State.DESTROYED) return@collect
+                    if (!canDeliver(success, owner) ||
+                        inspectionCompletionTarget(lifecycle.currentState, movingInspectionToBackground) == null) return@collect
                     try {
                         val id = JsonParser.parseString(success.resultJson).asJsonObject.get("id").asString
                         val key = "text:$id"
-                        if (viewModel.completionDelivery.isDelivered(key) ||
-                            (visibility == Lifecycle.State.RESUMED && movingInspectionToBackground)) return@collect
+                        if (viewModel.completionDelivery.isDelivered(key)) return@collect
                         val destination = withContext(Dispatchers.IO) {
                             AnalysisResultActivity.createIntent(applicationContext, success.resultJson,
                                 isDemo = false, suspendFloatingButton = true, owner = owner)
                         }
-                        val currentVisibility = lifecycle.currentState
-                        if (!AuthSessionRuntime.isOwner(this@TextInputActivity, owner) || isFinishing || currentVisibility == Lifecycle.State.DESTROYED) return@collect
-                        if (currentVisibility == Lifecycle.State.RESUMED) {
-                            if (movingInspectionToBackground) return@collect
-                            startActivity(destination)
-                            viewModel.onResultHandled(success.resultJson)
-                        } else {
-                            val model = viewModel
-                            if (FloatingButtonService.showInspectionCompleted(key, destination) {
-                                    model.onResultHandled(success.resultJson)
-                                }) {
-                                viewModel.completionDelivery.claim(key)
+                        if (!canDeliver(success, owner)) return@collect
+                        val target = inspectionCompletionTarget(lifecycle.currentState, movingInspectionToBackground)
+                            ?: return@collect
+                        val delivered = viewModel.completionDelivery.deliver(key) {
+                            when (target) {
+                                InspectionCompletionTarget.FOREGROUND -> {
+                                    startActivity(destination)
+                                    true
+                                }
+                                InspectionCompletionTarget.OVERLAY ->
+                                    FloatingButtonService.showInspectionCompleted(key, destination)
                             }
                         }
+                        if (delivered) viewModel.onResultHandled(success.resultJson)
                     } catch (cancelled: CancellationException) {
                         throw cancelled
                     } catch (_: Exception) {
-                        viewModel.onResultOpenFailure()
+                        if (viewModel.uiState.value === success) viewModel.onResultOpenFailure()
                     }
                 }
         }
@@ -119,7 +131,7 @@ class TextInputActivity : ComponentActivity() {
                             loadingPopupDismissed = false
                             viewModel.inspect(text)
                         },
-                        onClose = ::finish,
+                        onClose = { viewModel.cancel(); finish() },
                         isInspecting = state == TextInspectionUiState.Loading || state is TextInspectionUiState.Pending,
                         showLengthError = state == TextInspectionUiState.InvalidInput,
                     )
@@ -129,7 +141,7 @@ class TextInputActivity : ComponentActivity() {
                         InspectionLoadingDialog(onDismissPopup = {
                             loadingPopupDismissed = true
                             movingInspectionToBackground = moveTaskToBack(true)
-                        })
+                        }, onBack = viewModel::cancel)
                     }
                     TextInspectionUiState.Error, is TextInspectionUiState.AuthenticationError -> InspectionErrorDialog(
                         message = (state as? TextInspectionUiState.AuthenticationError)?.message ?: if (viewModel.hasPendingLookup)
@@ -141,8 +153,17 @@ class TextInputActivity : ComponentActivity() {
                         },
                         onCancelInspection = viewModel::cancelError,
                     )
+                    TextInspectionUiState.SubmissionUnknown, TextInspectionUiState.Interrupted ->
+                        InspectionErrorDialog(
+                            message = if (state == TextInspectionUiState.Interrupted)
+                                "이전 검사 진행 상태를 복구하지 못했어요. 검사 기록을 먼저 확인해 주세요."
+                            else "검사 접수 여부를 확인하지 못했어요. 검사 기록을 먼저 확인해 주세요.",
+                            onRetry = {},
+                            onCancelInspection = viewModel::cancelError,
+                            showRetry = false,
+                        )
                     is TextInspectionUiState.Pending -> AlertDialog(
-                        onDismissRequest = {},
+                        onDismissRequest = viewModel::cancel,
                         title = { Text("분석 진행 중") },
                         text = { Text("요청이 접수되었어요. 잠시 후 결과를 다시 확인해 주세요.") },
                         confirmButton = {
@@ -152,7 +173,7 @@ class TextInputActivity : ComponentActivity() {
                             }) { Text("결과 다시 확인") }
                         },
                         dismissButton = {
-                            TextButton(onClick = { moveTaskToBack(true) }) { Text("닫기") }
+                            TextButton(onClick = { movingInspectionToBackground = moveTaskToBack(true) }) { Text("닫기") }
                         },
                     )
                     else -> Unit

@@ -101,7 +101,7 @@ fun AnalysisFlowScreen(
             if (!dismissed) InspectionLoadingDialog(onDismissPopup = {
                 dismissed = true
                 onContinueInBackground()
-            })
+            }, onBack = onClose)
             return
         }
         is AnalysisUiState.Pending -> {
@@ -109,11 +109,12 @@ fun AnalysisFlowScreen(
                 onDismissPopup = onContinueInBackground,
                 message = AnalysisErrorKind.IN_PROGRESS.message,
                 onCheckResult = onRefresh,
+                onBack = onClose,
             )
             return
         }
         is AnalysisUiState.Error -> {
-            val canRetry = state.kind != AnalysisErrorKind.CONFIGURATION
+            val canRetry = state.retryAllowed && state.kind != AnalysisErrorKind.CONFIGURATION
             InspectionErrorDialog(
                 message = buildString {
                     append(state.message)
