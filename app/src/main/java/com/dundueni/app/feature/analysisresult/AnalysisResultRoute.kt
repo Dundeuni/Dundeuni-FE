@@ -4,7 +4,6 @@ import android.content.ActivityNotFoundException
 import android.content.Context
 import com.dundueni.app.BuildConfig
 import android.content.Intent
-import android.net.Uri
 import android.view.HapticFeedbackConstants
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
@@ -18,6 +17,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.LocalView
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -29,6 +29,7 @@ import com.dundueni.app.data.repository.ImageSummaryResult
 import com.dundueni.app.feature.analysis.AnalysisFlowDependencies
 import com.dundueni.app.feature.analysis.ScreenResultType
 import com.dundueni.app.feature.phone.PhoneInspectionUiState
+import com.dundueni.app.feature.phone.dialPhone
 import com.dundueni.app.feature.phone.PhoneInspectionViewModel
 import com.dundueni.app.ui.component.InspectionErrorDialog
 import com.dundueni.app.ui.component.InspectionLoadingDialog
@@ -54,11 +55,11 @@ fun AnalysisResultRoute(
     val view = LocalView.current
     val canInspectPhone = !isDemo && screenCropError == null &&
         result.selectablePhoneNumbers(screenResultType).isNotEmpty()
-    val phoneModel = rememberExtractedPhoneViewModel(canInspectPhone)
+    val phoneModel = rememberExtractedPhoneViewModel(result.id.takeIf { canInspectPhone })
     val phoneState = phoneModel?.uiState?.collectAsStateWithLifecycle()?.value
     val phoneBusy = phoneState == PhoneInspectionUiState.Loading || phoneState is PhoneInspectionUiState.Success
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    var phoneLoadingDismissed by rememberSaveable { mutableStateOf(false) }
+    var phoneLoadingDismissed by rememberSaveable(result.id) { mutableStateOf(false) }
 
     fun leave(exit: () -> Unit) {
         phoneModel?.cancel()
@@ -132,7 +133,9 @@ fun AnalysisResultRoute(
             ResultAction.RETURN -> leave(onReturn)
             ResultAction.HOME -> leave(onHome)
             ResultAction.PROFILE -> Toast.makeText(context, "계정 메뉴를 사용할 수 없어요.", Toast.LENGTH_SHORT).show()
-            ResultAction.CALL_FAMILY -> open(Intent(Intent.ACTION_DIAL, Uri.parse("tel:")))
+            ResultAction.CALL_FAMILY -> Toast.makeText(
+                context, "설정의 보호자 연락처에서 전화 앱을 열 수 있어요.", Toast.LENGTH_SHORT,
+            ).show()
             ResultAction.SHARE, ResultAction.ASK_FAMILY -> share()
             ResultAction.REPORT -> dialog = "report"
             ResultAction.PREVIEW_DOMAIN -> dialog = "domain"
@@ -161,6 +164,8 @@ fun AnalysisResultRoute(
             InspectionLoadingDialog(
                 onDismissPopup = { phoneLoadingDismissed = true },
                 message = "선택한 전화번호를 검사하고 있어요.",
+                onBack = { phoneModel?.cancel() },
+                onCancelInspection = { phoneModel?.cancel() },
             )
         }
         is PhoneInspectionUiState.Error -> InspectionErrorDialog(
@@ -170,6 +175,7 @@ fun AnalysisResultRoute(
                 phoneModel?.retry()
             },
             onCancelInspection = { phoneModel?.dismiss() },
+            showRetry = phoneState.canRetry,
         )
         else -> Unit
     }
@@ -179,8 +185,8 @@ fun AnalysisResultRoute(
             onDismissRequest = { dialog = null },
             title = { Text("신고 연락처 선택") },
             text = { Text("전화 앱에서 번호를 확인한 뒤 직접 통화할 수 있어요.") },
-            confirmButton = { TextButton(onClick = { dialog = null; open(Intent(Intent.ACTION_DIAL, Uri.parse("tel:112"))) }) { Text("112 전화 앱 열기") } },
-            dismissButton = { TextButton(onClick = { dialog = null; open(Intent(Intent.ACTION_DIAL, Uri.parse("tel:118"))) }) { Text("118 전화 앱 열기") } },
+            confirmButton = { TextButton(onClick = { dialog = null; dialPhone(context, "112", official = true) }) { Text("112 전화 앱 열기") } },
+            dismissButton = { TextButton(onClick = { dialog = null; dialPhone(context, "118", official = true) }) { Text("118 전화 앱 열기") } },
         )
     }
     if (dialog == "domain") {
@@ -195,19 +201,26 @@ fun AnalysisResultRoute(
 }
 
 @Composable
-private fun rememberExtractedPhoneViewModel(enabled: Boolean): PhoneInspectionViewModel? {
-    if (!enabled || LocalInspectionMode.current) return null
+private fun rememberExtractedPhoneViewModel(analysisId: String?): PhoneInspectionViewModel? {
+    if (analysisId == null || LocalInspectionMode.current) return null
     val owner = LocalView.current.findViewTreeViewModelStoreOwner() ?: return null
     val activity = LocalActivity.current ?: return null
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    val model = remember(owner) {
+    val model = remember(owner, analysisId) {
         val factory = viewModelFactory {
             initializer { PhoneInspectionViewModel.forExtractedPhones(activity.application) }
         }
-        ViewModelProvider(owner, factory)["extracted-phone-inspection", PhoneInspectionViewModel::class.java]
+        ViewModelProvider(owner, factory)["extracted-phone-inspection:$analysisId", PhoneInspectionViewModel::class.java]
     }
-    DisposableEffect(model) {
-        onDispose { model.cancel() }
+    DisposableEffect(model, lifecycle) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP) model.cancel()
+        }
+        lifecycle.addObserver(observer)
+        onDispose {
+            lifecycle.removeObserver(observer)
+            model.cancel()
+        }
     }
     LaunchedEffect(model, lifecycle, activity) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {

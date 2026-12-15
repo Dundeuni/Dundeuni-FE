@@ -1,5 +1,6 @@
 package com.dundueni.app.feature.analysisresult
 
+import com.dundueni.app.feature.phone.PhoneInputValidator
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -566,7 +567,10 @@ private fun InspectionGuidanceItem(description: String, title: String = "") {
 internal fun AnalysisResult.selectablePhoneNumbers(screenResultType: ScreenResultType? = null): List<ExtractedPhoneNumber> =
     if (historyType == HistoryType.TEXT ||
         historyType == HistoryType.SCREEN && screenResultType != ScreenResultType.IMAGE
-    ) extractedPhoneNumbers.take(10) else emptyList()
+    ) extractedPhoneNumbers.asSequence().filter { phone ->
+        phone.displayNumber.isNotBlank() && phone.source.isNotBlank() &&
+            PhoneInputValidator.normalize(phone.phoneNumber) != null
+    }.take(10).toList() else emptyList()
 
 @Composable
 internal fun TextInspectionContent(

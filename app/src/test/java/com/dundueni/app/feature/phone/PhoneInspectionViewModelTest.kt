@@ -47,7 +47,7 @@ import retrofit2.Response
 @Config(sdk = [28])
 @OptIn(ExperimentalCoroutinesApi::class)
 class PhoneInspectionViewModelTest {
-    private val selected = ExtractedPhoneNumber("021234567", "02-123-4567", "TEXT")
+    private val selected = ExtractedPhoneNumber(" 02-123 4567 ", "02-123-4567", "TEXT")
     private val other = ExtractedPhoneNumber("01012345678", "010-1234-5678", "TEXT")
     private val origin = AnalysisResult(
         "text-id", RiskLevel.CAUTION, "", historyType = HistoryType.TEXT,
@@ -69,10 +69,17 @@ class PhoneInspectionViewModelTest {
     }
 
     @Test fun selectionOnlyIncludesTextAndOcrAndPreservesOrderAndDisplayValues() {
-        val numbers = List(12) { index ->
+        val numbers = List(11) { index ->
             ExtractedPhoneNumber("010123456${"%02d".format(index)}", "표시-$index", "OCR")
         }
-        val screen = origin.copy(historyType = HistoryType.SCREEN, extractedPhoneNumbers = numbers)
+        val invalid = listOf(
+            selected.copy(phoneNumber = " "),
+            selected.copy(phoneNumber = "010a12345678"),
+            selected.copy(displayNumber = " "),
+            selected.copy(source = ""),
+        )
+        val screen = origin.copy(historyType = HistoryType.SCREEN, extractedPhoneNumbers = invalid + numbers)
+        assertEquals(listOf(selected), origin.copy(extractedPhoneNumbers = invalid + selected).selectablePhoneNumbers())
         assertEquals(listOf(other, selected), origin.selectablePhoneNumbers())
         assertEquals("02-123-4567", origin.selectablePhoneNumbers()[1].displayNumber)
         assertEquals(numbers.take(10), screen.selectablePhoneNumbers())
@@ -127,7 +134,7 @@ class PhoneInspectionViewModelTest {
                 val post = checkNotNull(server.takeRequest(5, TimeUnit.SECONDS))
                 assertEquals("/api/analyses/phone", post.path)
                 assertEquals("POST", post.method)
-                assertEquals("""{"phoneNumber":"021234567"}""", post.body.readUtf8())
+                assertEquals("""{"phoneNumber":" 02-123 4567 "}""", post.body.readUtf8())
                 assertEquals("Bearer ${session.accessToken}", post.getHeader("Authorization"))
                 assertEquals(detailPath, server.takeRequest(5, TimeUnit.SECONDS)?.path)
 
@@ -152,6 +159,38 @@ class PhoneInspectionViewModelTest {
         } finally { Dispatchers.resetMain() }
     }
 
+    @Test fun lostSubmissionResponseCannotBeRetried() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            var posts = 0
+            val model = PhoneInspectionViewModel.forExtractedPhones(
+                RuntimeEnvironment.getApplication(),
+                phoneApi = {
+                    object : PhoneAnalysisApiService {
+                        override suspend fun analyzePhone(request: PhoneAnalysisRequestDto): Response<PhoneAnalysisResponseDto> {
+                            posts++
+                            throw java.io.IOException("response lost")
+                        }
+                    }
+                },
+                history = { error("There is no analysis ID to query") },
+            )
+            model.inspect(selected.phoneNumber)
+            runCurrent()
+            val failure = model.uiState.value as PhoneInspectionUiState.Error
+            assertFalse(failure.canRetry)
+            assertTrue(failure.message.contains("접수 여부"))
+            model.retry()
+            runCurrent()
+            assertEquals(1, posts)
+
+            model.cancel()
+            model.inspect(other.phoneNumber)
+            runCurrent()
+            assertEquals(2, posts)
+        } finally { Dispatchers.resetMain() }
+    }
+
     @Test fun loadingBlocksAnotherNumberAndRetryKeepsTheSelectionUntilCancelled() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         try {
@@ -170,7 +209,8 @@ class PhoneInspectionViewModelTest {
                 },
                 history = { error("A failed POST has no detail to fetch") },
             )
-            model.inspect(selected.phoneNumber)
+            model.inspect("02123abc4567")
+            model.inspect(" 02-123 4567 ")
             model.inspect(other.phoneNumber)
             runCurrent()
             assertEquals(PhoneInspectionUiState.Loading, model.uiState.value)

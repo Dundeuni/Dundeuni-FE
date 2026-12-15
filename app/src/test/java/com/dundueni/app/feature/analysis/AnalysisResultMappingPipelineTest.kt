@@ -216,6 +216,7 @@ class AnalysisResultMappingPipelineTest {
             val response = gson.fromJson(
                 """{"result":{"analysisId":"text-id","type":"TEXT","status":"COMPLETED",
                     "extractedPhoneNumbers":[
+                        null, {"phoneNumber":"021234567","source":"$source"},
                         {"phoneNumber":"021234567","displayNumber":"02-123-4567","source":"$source"},
                         {"phoneNumber":"01012345678","displayNumber":"010-1234-5678","source":"$source"}
                     ]}}""",
@@ -228,6 +229,7 @@ class AnalysisResultMappingPipelineTest {
             )
             assertEquals(expected, domain.extractedPhoneNumbers)
             assertEquals(expected, domain.toTextResult().extractedPhoneNumbers)
+            assertTrue(domain.copy(analysisId = "different-id").toTextResult().extractedPhoneNumbers.isEmpty())
         }
     }
 

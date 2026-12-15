@@ -74,8 +74,8 @@ class PhoneInspectionViewModel private constructor(
     private var requestJob: Job? = null
 
     fun inspect(phone: String) {
-        if (mutableUiState.value != PhoneInspectionUiState.Idle || phone.isBlank() || PhoneInputValidator.phoneError(phone) != null
-        ) return
+        if (mutableUiState.value != PhoneInspectionUiState.Idle) return
+        if (PhoneInputValidator.normalize(phone) == null) return
         startInspection(phone)
     }
 
@@ -99,7 +99,10 @@ class PhoneInspectionViewModel private constructor(
                             PhoneInspectionUiState.Success(body, lookupPhoneResult(requireNotNull(body.analysisId)))
                         }
                         else {
-                            completedAnalysisId = body?.analysisId?.takeIf { it.isNotBlank() }
+                            completedAnalysisId = body?.analysisId?.takeIf { id ->
+                                runCatching { java.util.UUID.fromString(id).toString().equals(id, ignoreCase = true) }
+                                    .getOrDefault(false)
+                            }
                             if (completedAnalysisId == null) unknownSubmission()
                             else PhoneInspectionUiState.Error("서버 응답의 검사 완료 상태를 확인하지 못했어요.")
                         }
@@ -108,11 +111,12 @@ class PhoneInspectionViewModel private constructor(
                     401, 403 -> PhoneInspectionUiState.Error(requireNotNull(inspectionAuthMessage(response.code())))
                     500 -> if (serverCode == "APICK_CONFIGURATION_ERROR")
                         PhoneInspectionUiState.Error("전화번호 검사 서버 설정을 확인해 주세요.") else unknownSubmission()
-                    503 -> PhoneInspectionUiState.Error(when (serverCode) {
-                        "APICK_QUOTA_EXCEEDED" -> "전화번호 검사 서비스 사용량이 초과되었어요."
-                        "APICK_AUTHENTICATION_FAILED" -> "전화번호 검사 서비스 인증에 실패했어요."
-                        else -> "전화번호 검사 서비스를 사용할 수 없어요. 잠시 후 다시 시도해 주세요."
-                    })
+                    503 -> when (serverCode) {
+                        "APICK_QUOTA_EXCEEDED" -> PhoneInspectionUiState.Error("전화번호 검사 서비스 사용량이 초과되었어요.")
+                        "APICK_AUTHENTICATION_FAILED" -> PhoneInspectionUiState.Error("전화번호 검사 서비스 인증에 실패했어요.")
+                        "EXTERNAL_API_UNAVAILABLE" -> PhoneInspectionUiState.Error("전화번호 검사 서비스를 사용할 수 없어요. 잠시 후 다시 시도해 주세요.")
+                        else -> unknownSubmission()
+                    }
                     else -> if (AnalysisHttpException(response.code(), serverCode, null).hasUnconfirmedAnalysisSubmission())
                         unknownSubmission() else PhoneInspectionUiState.Error("검사를 완료하지 못했어요 (HTTP ${response.code()}).")
                 }

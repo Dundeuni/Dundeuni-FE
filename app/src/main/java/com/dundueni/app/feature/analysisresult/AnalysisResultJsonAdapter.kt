@@ -61,13 +61,12 @@ object AnalysisResultJsonAdapter {
             analyzedAt = value.optionalText("analyzedAt"),
             textSummary = value.optionalText("textSummary"),
             extractedPhoneNumbers = value.optJSONArray("extractedPhoneNumbers")?.let { phones ->
-                List(phones.length()) { index ->
-                    val phone = phones.getJSONObject(index)
-                    ExtractedPhoneNumber(
-                        phone.getString("phoneNumber"),
-                        phone.getString("displayNumber"),
-                        phone.getString("source"),
-                    )
+                (0 until phones.length()).mapNotNull { index ->
+                    val phone = phones.optJSONObject(index) ?: return@mapNotNull null
+                    val number = (phone.opt("phoneNumber") as? String)?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                    val display = (phone.opt("displayNumber") as? String)?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                    val source = (phone.opt("source") as? String)?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                    ExtractedPhoneNumber(number, display, source)
                 }
             }.orEmpty(),
         )

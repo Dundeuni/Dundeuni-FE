@@ -65,12 +65,13 @@ fun InspectionLoadingDialog(
     message: String? = null,
     onCheckResult: (() -> Unit)? = null,
     onBack: (() -> Unit)? = null,
+    onCancelInspection: (() -> Unit)? = null,
 ) {
     InspectionDialogFrame(
         onDismissRequest = onBack ?: onDismissPopup,
         dismissOnClickOutside = onBack == null,
     ) {
-        InspectionLoadingContent(onDismissPopup, message, onCheckResult)
+        InspectionLoadingContent(onDismissPopup, message, onCheckResult, onCancelInspection)
     }
 }
 
@@ -79,6 +80,7 @@ private fun InspectionLoadingContent(
     onDismissPopup: () -> Unit,
     message: String? = null,
     onCheckResult: (() -> Unit)? = null,
+    onCancelInspection: (() -> Unit)? = null,
 ) {
     Surface(
         modifier = Modifier.fillMaxWidth().heightIn(
@@ -142,6 +144,8 @@ private fun InspectionLoadingContent(
             Spacer(Modifier.height(12.dp))
             if (onCheckResult != null) {
                 TextButton(onClick = onDismissPopup, modifier = Modifier.fillMaxWidth()) { Text("닫기") }
+            } else if (onCancelInspection != null) {
+                TextButton(onClick = onCancelInspection, modifier = Modifier.fillMaxWidth()) { Text("검사 취소") }
             } else Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     text = "ⓘ  팝업을 닫아도 검사는 안전하게 계속 진행돼요",

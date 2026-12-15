@@ -1,8 +1,7 @@
 package com.dundueni.app.feature.settings
 
 import android.content.Context
-import android.content.Intent
-import android.net.Uri
+import com.dundueni.app.feature.phone.dialPhone
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -271,17 +270,17 @@ fun SettingsScreen(onNavigationSelected: (HomeDestination) -> Unit) {
                             Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Pale).padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Text("●", color = Blue); Spacer(Modifier.width(10.dp)); Column(Modifier.weight(1f)) { Text(person.first, color = Ink, fontWeight = FontWeight.SemiBold); Text(person.second, color = Muted, fontSize = 12.sp) }
                     Text("☎", Modifier.clickable {
-                        val number = person.second.replace("-", "").replace("*", "")
-                        if (number.length >= 10) dial(context, number)
-                        else dialog = "보호자 전화번호" to "보호자 상세 정보에서 실제 전화번호를 입력해 주세요."
+                        dialPhone(context, person.second) {
+                            dialog = "보호자 전화번호" to "보호자 상세 정보에서 실제 전화번호를 입력해 주세요."
+                        }
                     }.padding(8.dp), color = Blue, fontSize = 20.sp)
                                 Text("⋮", Modifier.clickable { editingFamily = index; familyName = person.first; familyPhone = person.second; familyDialog = true }.padding(8.dp), color = Muted, fontSize = 22.sp)
                             }
                         }
                         Text("원터치 비상 신고 채널", color = Muted, fontSize = 12.sp)
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            EmergencyCard("경찰청 112", "보이스피싱 긴급신고", Modifier.weight(1f)) { dial(context, "112") }
-                            EmergencyCard("KISA 118", "스미싱·해킹 상담", Modifier.weight(1f)) { dial(context, "118") }
+                            EmergencyCard("경찰청 112", "보이스피싱 긴급신고", Modifier.weight(1f)) { dialPhone(context, "112", official = true) }
+                            EmergencyCard("KISA 118", "스미싱·해킹 상담", Modifier.weight(1f)) { dialPhone(context, "118", official = true) }
                         }
                     }
                 }
@@ -420,8 +419,4 @@ private fun SettingToggle(
 
 @Composable private fun EmergencyCard(title: String, subtitle: String, modifier: Modifier, onClick: () -> Unit) {
     Column(modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(12.dp)).background(Pale).clickable(onClick = onClick).padding(10.dp)) { Text(title, color = Ink, fontSize = 12.sp, fontWeight = FontWeight.Bold); Text(subtitle, color = Muted, fontSize = 11.sp) }
-}
-
-private fun dial(context: Context, number: String) {
-    runCatching { context.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:$number"))) }
 }
