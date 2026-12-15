@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.ui.Modifier
 import com.dundueni.app.feature.floatingbutton.FloatingButtonManager
-import com.dundueni.app.feature.payment.showLimitIfExhausted
 import com.dundueni.app.ui.theme.DundueniFETheme
 import java.util.UUID
 
@@ -34,7 +33,6 @@ class UrlInputActivity : ComponentActivity() {
                 Box(modifier = Modifier.safeDrawingPadding()) {
                     UrlInputScreen(
                         onInspect = { url ->
-                            if (showLimitIfExhausted(this@UrlInputActivity)) return@UrlInputScreen
                             Toast.makeText(this@UrlInputActivity, "링크 검사는 아직 서버에서 지원하지 않아요.", Toast.LENGTH_SHORT).show()
                         },
                         onClose = { finish() }

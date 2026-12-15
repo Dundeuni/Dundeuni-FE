@@ -121,7 +121,7 @@ internal fun MyPageRoute(
                 savedInspections = records.takeIf { it.isNotEmpty() }?.count { it.savedAt in period },
                 familyCount = contacts?.count { (_, phone) -> phone.any(Char::isDigit) && '*' !in phone }
                     ?.takeIf { it > 0 },
-                quotaUsage = quota.usageBetween(startMillis, endMillis),
+                quotaUsage = quota.usage(),
             )
         }
     }

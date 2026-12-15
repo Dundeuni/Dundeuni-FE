@@ -40,7 +40,6 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -77,6 +76,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import com.dundueni.app.feature.history.toHistoryRecord
 import com.dundueni.app.feature.payment.BasicInspectionQuota
+import com.dundueni.app.feature.payment.rememberBasicInspectionRemaining
 import com.dundueni.app.ui.theme.DundueniDefaultShape
 import com.dundueni.app.ui.theme.DundueniDimens
 import com.dundueni.app.ui.theme.ProtectiveBlue
@@ -132,16 +132,11 @@ fun HomeScreen(
             fetched.onSuccess { recentRecords = it }.onFailure { recentRecords = emptyList() }
         }
     }
-    var remainingInspections by remember(context) { mutableStateOf(BasicInspectionQuota(context).remaining()) }
-    val quotaResetRevision by BasicInspectionQuota.resetRevision.collectAsState()
-    LaunchedEffect(quotaResetRevision) {
-        remainingInspections = BasicInspectionQuota(context).remaining()
-    }
+    val remainingInspections = rememberBasicInspectionRemaining()
     DisposableEffect(lifecycleOwner, context) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 if (realHistory) recentRevision++ else recentRecords = loadRecentRecords(context)
-                remainingInspections = BasicInspectionQuota(context).remaining()
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -191,7 +186,7 @@ fun HomeScreen(
                 Spacer(Modifier.height(9.dp))
                 RecentHistoryCard(recentRecords, onRecentHistory)
                 Spacer(Modifier.height(22.dp))
-                SectionTitle("이 기기의 남은 검사 횟수")
+                SectionTitle("이 기기의 이번 달 화면·사진 검사")
                 Spacer(Modifier.height(10.dp))
                 Surface(shape = RoundedCornerShape(16.dp), color = Color.White, shadowElevation = 1.dp) {
                     Column(Modifier.fillMaxWidth().padding(16.dp)) {
@@ -677,7 +672,7 @@ private fun EasyHomeContent(
     }
     RecentHistoryCard(records, onRecord)
     Spacer(Modifier.height(20.dp))
-    Text("이 기기의 남은 검사 $remaining/${BasicInspectionQuota.LIMIT}회", color = HomeInk, fontSize = 20.sp)
+    Text("이 기기의 이번 달 남은 화면·사진 검사 $remaining/${BasicInspectionQuota.LIMIT}회", color = HomeInk, fontSize = 20.sp)
     Spacer(Modifier.height(12.dp))
     DundueniButton(text = "업그레이드", onClick = onMembership, modifier = Modifier.fillMaxWidth(), type = DundueniButtonType.SECONDARY)
 }

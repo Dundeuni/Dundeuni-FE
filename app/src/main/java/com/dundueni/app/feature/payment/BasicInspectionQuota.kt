@@ -1,51 +1,82 @@
 package com.dundueni.app.feature.payment
 
-import android.app.Activity
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
+import android.content.SharedPreferences
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.dundueni.app.BuildConfig
-import kotlinx.coroutines.flow.MutableStateFlow
+import java.time.YearMonth
+import java.time.ZonedDateTime
 import org.json.JSONObject
 
-/** Local Basic allowance. Each completed inspection consumes one of the five available uses. */
-class BasicInspectionQuota(context: Context) {
+/** Device-wide allowance shared by screen and photo inspections. */
+class BasicInspectionQuota internal constructor(
+    context: Context,
+    private val now: () -> ZonedDateTime,
+) {
+    constructor(context: Context) : this(context, { ZonedDateTime.now() })
+
     private val preferences = context.applicationContext.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
 
-    fun remaining(): Int = synchronized(lock) { (LIMIT - completedIds().size).coerceAtLeast(0) }
+    fun remaining(): Int = usage().remaining
 
     fun canInspect(): Boolean = remaining() > 0
 
-    internal fun usageBetween(startMillis: Long, endMillis: Long): Usage = synchronized(lock) {
-        val ids = completedIds()
-        val completionTimes = completionTimes()
-        val timestamps = ids.map { completionTimes.optLong(it, 0L) }
-        val usedInPeriod = if (timestamps.any { it <= 0L }) null
-            else timestamps.count { it in startMillis until endMillis }
-        Usage((LIMIT - ids.size).coerceAtLeast(0), usedInPeriod)
+    internal fun usage(): Usage = synchronized(lock) {
+        val used = monthlyUsed(completedIds(), completionTimes(), now()).coerceAtMost(LIMIT)
+        Usage(LIMIT - used, used)
     }
 
-    internal data class Usage(val remaining: Int, val usedInPeriod: Int?)
+    internal data class Usage(val remaining: Int, val usedInPeriod: Int)
 
-    /** Returns false when another completed inspection has already filled the allowance. */
+    /** Accounts for an already accepted result. Delivery is independent of the returned value. */
     fun recordCompleted(id: String): Boolean = synchronized(lock) {
         require(id.isNotBlank())
         val ids = completedIds()
-        if (id in ids) return@synchronized true
-        if (ids.size >= LIMIT) return@synchronized false
-        val completionTimes = completionTimes().put(id, System.currentTimeMillis())
-        preferences.edit()
+        val times = completionTimes()
+        if (id in ids) return@synchronized times.optLong(id) != NOT_CHARGED
+        val completedAt = now()
+        val charged = monthlyUsed(ids, times, completedAt) < LIMIT
+        // Remember overflow IDs too so a redelivery cannot charge them in a later month.
+        times.put(id, if (charged) completedAt.toInstant().toEpochMilli() else NOT_CHARGED)
+        val saved = preferences.edit()
             .putStringSet(KEY_IDS, ids + id)
-            .putString(KEY_COMPLETION_TIMES, completionTimes.toString())
+            .putString(KEY_COMPLETION_TIMES, times.toString())
             .commit()
+        return@synchronized charged && saved
     }
 
     internal fun resetForDebug(): Boolean {
         if (!BuildConfig.DEBUG) return false
-        val reset = synchronized(lock) {
-            preferences.edit().remove(KEY_IDS).remove(KEY_COMPLETION_TIMES).commit()
+        return synchronized(lock) {
+            preferences.edit().remove(KEY_IDS).remove(KEY_COMPLETION_TIMES).remove(KEY_LEGACY_CARRY_MONTH).commit()
         }
-        if (reset) resetRevision.value = resetRevision.value + 1L
-        return reset
+    }
+
+    private fun monthlyUsed(ids: Set<String>, times: JSONObject, at: ZonedDateTime): Int {
+        val month = YearMonth.from(at)
+        val start = month.atDay(1).atStartOfDay(at.zone).toInstant().toEpochMilli()
+        val end = month.plusMonths(1).atDay(1).atStartOfDay(at.zone).toInstant().toEpochMilli()
+        val timestamps = ids.asSequence().filterNot { it.startsWith("link-phone-scan-") }.map { times.optLong(it) }.toList()
+        val datedUses = timestamps.count { it in start until end }
+        val undatedUses = timestamps.count { it <= 0L && it != NOT_CHARGED }
+        if (undatedUses == 0) return datedUses
+
+        // Carry undated usage through the first observed month without assigning completion dates.
+        val carryMonth = preferences.getString(KEY_LEGACY_CARRY_MONTH, null) ?: month.toString().also {
+            preferences.edit().putString(KEY_LEGACY_CARRY_MONTH, it).commit()
+        }
+        return datedUses + if (carryMonth == month.toString()) undatedUses else 0
     }
 
     private fun completedIds(): Set<String> = preferences.getStringSet(KEY_IDS, emptySet())?.toSet().orEmpty()
@@ -59,16 +90,46 @@ class BasicInspectionQuota(context: Context) {
         const val LIMIT = 5
         private const val KEY_COMPLETION_TIMES = "completion_times"
         private const val KEY_IDS = "completed_ids"
+        private const val KEY_LEGACY_CARRY_MONTH = "legacy_carry_month"
+        private const val NOT_CHARGED = -1L
         private val lock = Any()
-        val resetRevision = MutableStateFlow(0L)
     }
+}
+
+@Composable
+internal fun rememberBasicInspectionRemaining(): Int {
+    val context = LocalContext.current
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val quota = remember(context) { BasicInspectionQuota(context) }
+    val remaining = remember(quota) { mutableIntStateOf(quota.remaining()) }
+    DisposableEffect(context, lifecycle, quota) {
+        fun refresh() { remaining.intValue = quota.remaining() }
+        val preferences = context.getSharedPreferences(BasicInspectionQuota.PREFERENCES_NAME, Context.MODE_PRIVATE)
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> refresh() }
+        val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_RESUME) refresh() }
+        val clock = object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) = refresh()
+        }
+        val clockChanges = IntentFilter().apply {
+            addAction(Intent.ACTION_DATE_CHANGED)
+            addAction(Intent.ACTION_TIME_CHANGED)
+            addAction(Intent.ACTION_TIMEZONE_CHANGED)
+        }
+        preferences.registerOnSharedPreferenceChangeListener(listener)
+        lifecycle.addObserver(observer)
+        ContextCompat.registerReceiver(context, clock, clockChanges, ContextCompat.RECEIVER_NOT_EXPORTED)
+        onDispose {
+            context.unregisterReceiver(clock)
+            lifecycle.removeObserver(observer)
+            preferences.unregisterOnSharedPreferenceChangeListener(listener)
+        }
+    }
+    return remaining.intValue
 }
 
 /** Opens the shared exhausted-use popup and returns true when inspection must be blocked. */
 fun showLimitIfExhausted(context: Context): Boolean {
     if (BasicInspectionQuota(context).canInspect()) return false
-    context.startActivity(Intent(context, InspectionLimitActivity::class.java).apply {
-        if (context !is Activity) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-    })
+    InspectionLimitActivity.show(context)
     return true
 }

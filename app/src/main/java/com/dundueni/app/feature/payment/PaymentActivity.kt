@@ -93,7 +93,7 @@ class PaymentActivity : ComponentActivity() {
         setContent {
             DundueniFETheme {
                 PaymentScreen(
-                    remaining = BasicInspectionQuota(this).remaining(),
+                    remaining = rememberBasicInspectionRemaining(),
                     onClose = ::finish,
                 )
             }
@@ -179,11 +179,11 @@ fun PaymentScreen(remaining: Int, onClose: () -> Unit, initialAnnual: Boolean = 
                 price = "0원",
                 priceDetail = "평생 무료",
                 benefits = listOf(
-                    "기본 검사 ${BasicInspectionQuota.LIMIT}회",
+                    "화면·사진 검사 월 ${BasicInspectionQuota.LIMIT}회",
                     "의심 스미싱 문자 키워드 감지",
                     "비상 안심 보호자 1명 등록",
                 ),
-                action = "이 기기의 남은 검사 $remaining/${BasicInspectionQuota.LIMIT}회 · 현재 이용 중인 플랜",
+                action = "이 기기의 이번 달 남은 횟수 $remaining/${BasicInspectionQuota.LIMIT}회 · 현재 이용 중인 플랜",
                 onClick = { dialog = "basic" },
             )
             PlanCard(
@@ -232,7 +232,7 @@ fun PaymentScreen(remaining: Int, onClose: () -> Unit, initialAnnual: Boolean = 
                     fontWeight = FontWeight.Bold,
                 )
                 Text(
-                    "화면 검사: 베이직 ${BasicInspectionQuota.LIMIT}회 · 프로/패밀리 무제한",
+                    "베이직 화면·사진 검사는 이 기기에서 월 ${BasicInspectionQuota.LIMIT}회를 함께 사용해요.",
                     color = SecondaryInk,
                     style = detailStyle,
                 )
@@ -282,7 +282,7 @@ fun PaymentScreen(remaining: Int, onClose: () -> Unit, initialAnnual: Boolean = 
             text = {
                 Text(
                     when (dialog) {
-                        "basic" -> "베이직 검사가 $remaining/${BasicInspectionQuota.LIMIT}회 남아 있어요."
+                        "basic" -> "이번 달 베이직 화면·사진 검사가 $remaining/${BasicInspectionQuota.LIMIT}회 남아 있어요."
                         "terms", "privacy" -> "해당 문서가 아직 앱에 연결되지 않았어요."
                         else -> {
                             val plan = if (selectedPlan == "family") "온가족 든든 패밀리" else "든든이 프로"

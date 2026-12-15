@@ -307,7 +307,7 @@ private fun InspectionLimitContent(onUpgrade: () -> Unit, onLater: () -> Unit) {
             Spacer(Modifier.height(12.dp))
             Text(
                 text = buildAnnotatedString {
-                    append("이번 달 무료 검사 ")
+                    append("이 기기의 이번 달 화면·사진 검사 ")
                     withStyle(SpanStyle(
                         color = PrimaryMidnight,
                         fontWeight = FontWeight.Bold,
@@ -323,7 +323,7 @@ private fun InspectionLimitContent(onUpgrade: () -> Unit, onLater: () -> Unit) {
             )
             Spacer(Modifier.height(4.dp))
             Text(
-                text = "무제한 검사로 업그레이드할까요?",
+                text = "다른 요금제도 살펴볼까요?",
                 style = MaterialTheme.typography.bodyLarge.copy(
                     fontWeight = FontWeight.Bold,
                     lineHeight = 24.sp,

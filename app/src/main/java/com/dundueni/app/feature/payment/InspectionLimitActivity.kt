@@ -1,5 +1,8 @@
 package com.dundueni.app.feature.payment
 
+import android.app.Activity
+import android.content.Context
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -14,7 +17,7 @@ class InspectionLimitActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
-        FloatingButtonManager.suspendForActivity(overlayOwner)
+        if (!isFinishing) FloatingButtonManager.suspendForActivity(overlayOwner)
     }
 
     override fun onStop() {
@@ -24,16 +27,39 @@ class InspectionLimitActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (activePopup != null) {
+            finish()
+            return
+        }
+        activePopup = this
         setContent {
             DundueniFETheme {
                 InspectionLimitDialog(
                     onUpgrade = {
-                        startActivity(PaymentActivity.createIntent(this@InspectionLimitActivity))
-                        finish()
+                        if (!isFinishing) {
+                            startActivity(PaymentActivity.createIntent(this@InspectionLimitActivity))
+                            finish()
+                        }
                     },
                     onLater = ::finish,
                 )
             }
+        }
+    }
+
+    override fun onDestroy() {
+        if (activePopup === this) activePopup = null
+        super.onDestroy()
+    }
+
+    companion object {
+        private var activePopup: InspectionLimitActivity? = null
+
+        internal fun show(context: Context) {
+            if (activePopup != null) return
+            context.startActivity(Intent(context, InspectionLimitActivity::class.java).apply {
+                if (context !is Activity) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            })
         }
     }
 }

@@ -37,6 +37,15 @@ import com.dundueni.app.feature.floatingbutton.FloatingButtonService
 import com.dundueni.app.feature.analysisresult.AnalysisResultActivity
 import com.google.gson.Gson
 
+internal fun InspectionCompletionDelivery.deliverImageResult(
+    attempt: String,
+    quota: BasicInspectionQuota,
+    show: () -> Boolean,
+): Boolean = deliver("image:$attempt") {
+    quota.recordCompleted(attempt)
+    show()
+}
+
 /** 기존 Activity 전환 방식으로 연결하는 내부 검사 화면입니다. */
 /**
  * 전달된 이미지 입력을 확인하고 검사 화면을 시작하는 Activity다.
@@ -153,10 +162,8 @@ class AnalysisActivity : ComponentActivity() {
                     when (inspectionCompletionTarget(lifecycle.currentState, movingInspectionToBackground)) {
                         InspectionCompletionTarget.FOREGROUND -> showForegroundResult(attempt, key)
                         InspectionCompletionTarget.OVERLAY -> {
-                            if (BasicInspectionQuota(this@AnalysisActivity).recordCompleted(attempt)) {
-                                viewModel.completionDelivery.deliver(key) {
-                                    FloatingButtonService.showInspectionCompleted(key, destination)
-                                }
+                            viewModel.completionDelivery.deliverImageResult(attempt, BasicInspectionQuota(this@AnalysisActivity)) {
+                                FloatingButtonService.showInspectionCompleted(key, destination)
                             }
                         }
                         null -> Unit
@@ -195,12 +202,7 @@ class AnalysisActivity : ComponentActivity() {
             if (viewModel.foregroundResultId != attempt) closeAnalysis()
             return
         }
-        if (!BasicInspectionQuota(this).recordCompleted(attempt)) {
-            showLimitIfExhausted(this)
-            closeAnalysis()
-            return
-        }
-        viewModel.completionDelivery.deliver(key) {
+        viewModel.completionDelivery.deliverImageResult(attempt, BasicInspectionQuota(this)) {
             viewModel.foregroundResultId = attempt
             true
         }

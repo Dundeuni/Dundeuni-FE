@@ -12,8 +12,6 @@ import com.dundueni.app.feature.analysisresult.AnalysisResultActivity
 import com.dundueni.app.feature.analysisresult.RiskEvidence
 import com.dundueni.app.feature.analysisresult.RiskLevel
 import com.dundueni.app.feature.analysisresult.AiLikelihood
-import com.dundueni.app.feature.payment.BasicInspectionQuota
-import com.dundueni.app.feature.payment.showLimitIfExhausted
 import com.dundueni.app.ui.theme.DundueniFETheme
 import com.google.gson.Gson
 import java.util.UUID
@@ -33,7 +31,6 @@ class LinkPhoneInputActivity : ComponentActivity() {
                 Box(modifier = Modifier.safeDrawingPadding()) {
                     LinkPhoneInputScreen(
                         onInspect = { link, phone ->
-                            if (showLimitIfExhausted(this@LinkPhoneInputActivity)) return@LinkPhoneInputScreen
                             val descBuilder = StringBuilder("입력된 URL과 발신자 번호의 패턴을 분석했습니다.")
                             if (phone.isNotBlank()) {
                                 descBuilder.append(" (발신 번호: $phone)")
@@ -52,10 +49,6 @@ class LinkPhoneInputActivity : ComponentActivity() {
                                 ),
                                 targetLabel = "입력된 링크 및 전화번호"
                             )
-                            if (!BasicInspectionQuota(this@LinkPhoneInputActivity).recordCompleted(result.id)) {
-                                showLimitIfExhausted(this@LinkPhoneInputActivity)
-                                return@LinkPhoneInputScreen
-                            }
                             val json = Gson().toJson(result)
                             val intent = AnalysisResultActivity.createIntent(this@LinkPhoneInputActivity, json)
                             startActivity(intent)
