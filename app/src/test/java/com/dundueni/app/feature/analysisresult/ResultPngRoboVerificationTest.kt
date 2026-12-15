@@ -75,25 +75,32 @@ class ResultPngRoboVerificationTest {
     private val immediateSaveLabel = "검사 결과 이미지 저장하기"
     private val safe = AnalysisResult("synthetic", RiskLevel.DANGER, "", historyType = HistoryType.TEXT,
         textDecision = "phishing", textRiskScore = .91, analyzedAt = "2026-01-01T00:00:00Z")
-    private val privateFixture = "합성 원문 조각 010-0000-0000 000000-0000000 synthetic@example.invalid https://example.invalid/path"
+    private val source = "전체 합성 원문조각"
     private val sensitive = safe.copy(
-        summary = privateFixture, sourceText = "전체 $privateFixture", keyFinding = privateFixture,
-        guidance = listOf(privateFixture), evidence = listOf(RiskEvidence(privateFixture, privateFixture)),
+        summary = "개인정보 요청 감지: 합성 원문조각",
+        sourceText = source,
+        evidence = listOf(RiskEvidence("발신자 정보", "010-0000-0000, 000000-0000000, synthetic@example.invalid")),
+        guidance = listOf("접속 금지: https://example.invalid/path"),
+    )
+    private val redacted = safe.copy(
+        summary = "개인정보 요청 감지: [가림]",
+        evidence = listOf(RiskEvidence("발신자 정보", "[가림], [가림], [가림]")),
+        guidance = listOf("접속 금지: [가림]"),
     )
 
-    @Test fun immediatePngIsPixelIdenticalWithOrWithoutPrivateText() {
-        val result = mutableStateOf(safe)
+    @Test fun immediatePngRendersRedactedDetails() {
+        val result = mutableStateOf(redacted)
         compose.setContent { DundueniFETheme { AnalysisResultScreen(result.value, {}) } }
         assertSamePng(immediateSaveLabel) { result.value = sensitive }
     }
 
-    @Test fun historyPngIsPixelIdenticalWithOrWithoutPrivateText() {
+    @Test fun historyPngRendersRedactedDetails() {
         val record = HistoryRecord("synthetic", RiskLevel.DANGER, 100, HistoryType.TEXT)
-        val detail = mutableStateOf(HistoryRecordDetail(record, safe))
+        val detail = mutableStateOf(HistoryRecordDetail(record, redacted))
         compose.setContent { DundueniFETheme { HistoryResultDetail(detail.value, {}, onDelete = {}) } }
         assertSamePng(SaveResultImageLabel) {
             detail.value = HistoryRecordDetail(
-                record.copy(preview = privateFixture, evidence = listOf(privateFixture)), sensitive,
+                record.copy(preview = source), sensitive.copy(sourceText = null),
             )
         }
     }

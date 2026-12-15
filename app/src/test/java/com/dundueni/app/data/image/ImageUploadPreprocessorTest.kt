@@ -159,7 +159,7 @@ class ImageUploadPreprocessorTest {
         }
     }
 
-    @Test fun jpegConversionAppliesExifRotation() = withBitmap { bitmap ->
+    @Test fun jpegWithExifRotationKeepsOriginalUploadBytes() = withBitmap { bitmap ->
         withPhoto(bitmap, Bitmap.CompressFormat.JPEG) { file ->
             ExifInterface(file.path).apply {
                 setAttribute(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_ROTATE_90.toString())
@@ -167,8 +167,9 @@ class ImageUploadPreprocessorTest {
             }
 
             val result = processor().prepare(photo(file))
-            assertDimensions(result, bitmap.height, bitmap.width)
-            assertEquals(listOf(Bitmap.CompressFormat.JPEG to 90), calls)
+            assertArrayEquals(file.readBytes(), result.bytes)
+            assertDimensions(result, bitmap.width, bitmap.height)
+            assertTrue(calls.isEmpty())
         }
     }
 

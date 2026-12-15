@@ -1,9 +1,11 @@
 package com.dundueni.app.feature.analysisresult
 
+import com.dundueni.app.data.model.ImageActionGuide
 import com.dundueni.app.data.model.ImageAnalysisSummary
+import com.dundueni.app.data.model.ImageDetailedReason
 import com.dundueni.app.data.repository.ImageSummaryResult
+import com.dundueni.app.data.repository.toImageSummaryResult
 import com.dundueni.app.feature.analysis.ScreenResultType
-import com.dundueni.app.feature.history.HistoryRecord
 import com.dundueni.app.feature.history.HistoryType
 import java.time.Instant
 import org.junit.Assert.assertEquals
@@ -34,21 +36,26 @@ class ResultImageExportTest {
         val screen = image.copy(historyType = HistoryType.SCREEN, textDecision = "phishing", textRiskScore = .91)
         assertEquals(listOf("이미지 생성·변조 판정 · 주의", "AI 생성 점수 · 76/100"),
             screen.toImageExport(includeScreenText = false).lines)
-        assertEquals(listOf("텍스트 피싱 판정 · 주의", "텍스트 위험 점수 · 91/100"),
+        assertEquals(listOf("텍스트 피싱 판정 · 주의", "텍스트 위험 점수 · 91/100", "권장 대응 방법",
+            "송금하거나 개인정보를 보내기 전에 발신자를 공식 연락처로 확인해 주세요."),
             screen.toImageExport(includeScreenImage = false).lines)
     }
 
-    @Test fun excludesFreeTextEvenWhenItContainsOnlyPartOfTheOriginal() {
-        val result = image.copy(
-            summary = "part of original", sourceText = "full part of original",
-            keyFinding = "000000-0000000", targetLabel = "010-0000-0000",
-            imageOverallDecisionLabel = "secret@example.invalid",
-            imageSummary = ImageAnalysisSummary("COMPLETED", "https://example.invalid/private"),
+    @Test fun retainsCompletedImageDetailsAndMasksKnownPrivateValues() {
+        val result = image.copy(sourceText = "전체 검사 원문 조각", sourceUrl = "https://example.invalid/private")
+        val details = ImageAnalysisSummary(
+            summaryStatus = "COMPLETED",
+            summary = "개인정보 요청 감지: 원문 조각",
+            detailedReasons = listOf(ImageDetailedReason("SIGNAL", "긴급성 강조", "연락처 010-1234-5678")),
+            actionGuides = listOf(ImageActionGuide("발신자 확인", "https://example.invalid/private 접속 금지")),
         )
-        assertEquals(image.toImageExport(), result.toImageExport())
-        val record = HistoryRecord("id", RiskLevel.CAUTION, 100, preview = "part of original",
-            evidence = listOf("000000-0000000"))
-        assertEquals(record.copy(preview = null, evidence = emptyList()).toImageExport(), record.toImageExport())
+        val state = ImageSummaryUiState(details.toImageSummaryResult(), checking = false)
+        val lines = result.toImageExport(summaryState = state).lines
+        assertTrue("개인정보 요청 감지: [가림]" in lines)
+        assertTrue("긴급성 강조" in lines)
+        assertTrue("연락처 [가림]" in lines)
+        assertTrue("발신자 확인" in lines)
+        assertTrue("[가림] 접속 금지" in lines)
     }
 
     @Test fun retainsOnlyParseableInspectionTimes() {

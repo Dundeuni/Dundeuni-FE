@@ -62,7 +62,10 @@ internal class ImageUploadPreprocessor(
                 val header = source.inputStream().use { input ->
                     ByteArray(8).also { input.read(it) }
                 }
-                val mime = format(header)
+                if (format(header) != null && source.length() <= MAX_BYTES) {
+                    // The server uses the original EXIF to normalize upload orientation.
+                    return upload(source.readBytes(), image.displayName, converted = false)
+                }
                 val orientation = try {
                     ExifInterface(source.path).getAttributeInt(
                         ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL
@@ -70,21 +73,6 @@ internal class ImageUploadPreprocessor(
                 } catch (_: IOException) {
                     // OS가 EXIF를 지원하지 않는 형식도 픽셀 디코딩에 성공했다면 변환할 수 있다.
                     ExifInterface.ORIENTATION_NORMAL
-                }
-                val matrix = orientationMatrix(orientation)
-                if (matrix.isIdentity && mime != null && source.length() <= MAX_BYTES) {
-                    return upload(source.readBytes(), image.displayName, converted = false)
-                }
-                if (!matrix.isIdentity && mime == "image/png" && source.length() <= MAX_BYTES) {
-                    val rotated = Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, matrix, true)
-                    try {
-                        compress(rotated, Bitmap.CompressFormat.PNG, 100)?.let {
-                            return upload(it, image.displayName, converted = false)
-                        }
-                        return jpeg(rotated, image.displayName, ExifInterface.ORIENTATION_NORMAL)
-                    } finally {
-                        if (rotated !== bitmap) rotated.recycle()
-                    }
                 }
                 return jpeg(bitmap, image.displayName, orientation)
             } finally {

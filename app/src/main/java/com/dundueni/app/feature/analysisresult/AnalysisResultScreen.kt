@@ -103,6 +103,7 @@ fun AnalysisResultScreen(
                 !result.waitsForImageSummary(imageSummary, screenResultType)),
             exportAtClick = {
                 result.toImageExport(
+                    summaryState = imageSummary,
                     includeScreenImage = screenResultType != ScreenResultType.TEXT && imageAnalysisError == null,
                     includeScreenText = screenResultType != ScreenResultType.IMAGE && screenCropError == null,
                 )
@@ -620,14 +621,7 @@ internal fun TextInspectionContent(
         ResultPanel { InspectionFindings("텍스트 분석 주의사항", result.textLimitations) }
     }
 
-    val existingAdvice = when {
-        result.textDecision == "phishing" ->
-            "송금하거나 개인정보를 보내기 전에 발신자를 공식 연락처로 확인해 주세요."
-        result.textNeedsReview == true || result.textDecision == "defer" ->
-            "문자 내용과 발신자를 한 번 더 확인해 주세요."
-        else -> null
-    }
-    val guidance = result.guidance.takeUnless { screenCrop }.orEmpty() + listOfNotNull(existingAdvice)
+    val guidance = result.guidance.takeUnless { screenCrop }.orEmpty() + listOfNotNull(result.textResponseAdvice())
     if (guidance.isNotEmpty()) {
         ResultPanel {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1256,4 +1250,12 @@ private fun EasyMetric(title: String, label: String, score: Double?, modifier: M
                 color = Muted, fontSize = 16.sp, lineHeight = 24.sp)
         }
     }
+}
+
+internal fun AnalysisResult.textResponseAdvice(): String? = when {
+    textDecision == "phishing" ->
+        "송금하거나 개인정보를 보내기 전에 발신자를 공식 연락처로 확인해 주세요."
+    textNeedsReview == true || textDecision == "defer" ->
+        "문자 내용과 발신자를 한 번 더 확인해 주세요."
+    else -> null
 }

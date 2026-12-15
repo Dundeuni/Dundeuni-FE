@@ -511,6 +511,8 @@ internal fun HistoryResultDetail(
         saveEnabled = result != null && !refreshingImageSummary && !result.waitsForImageSummary(summaryState, null),
         exportAtClick = {
             checkNotNull(result).toImageExport(
+                summaryState = summaryState,
+                sourcePreview = record.preview,
                 includeScreenText = false,
                 inspectedAt = detail.completedAt ?: Instant.ofEpochMilli(record.savedAt),
             )

@@ -23,15 +23,55 @@ internal fun AnalysisResult.waitsForImageSummary(
 
 internal data class ResultImageExport(val inspectedAt: Instant?, val lines: List<String>)
 
-// Only fixed labels, verdicts, bounded scores and a parsed timestamp reach the export renderer.
-// Free text from any result or history record can quote private inputs, including partial OCR.
 internal fun AnalysisResult.toImageExport(
+    summaryState: ImageSummaryUiState? = null,
+    sourcePreview: String? = null,
     includeScreenImage: Boolean = true,
     includeScreenText: Boolean = true,
     inspectedAt: Instant? = analyzedAt?.let { runCatching { Instant.parse(it) }.getOrNull() },
 ): ResultImageExport {
+    val showsImage = historyType == HistoryType.IMAGE || historyType == HistoryType.SCREEN && includeScreenImage
+    val showsText = historyType == HistoryType.TEXT || historyType == HistoryType.SCREEN && includeScreenText
+    val originals = buildList {
+        addAll(listOfNotNull(sourceText, sourcePreview, sourceUrl))
+        if (historyType == HistoryType.PHONE) add(targetLabel)
+        extractedPhoneNumbers.forEach {
+            add(it.phoneNumber)
+            add(it.displayNumber)
+        }
+    }.filter(String::isNotBlank).distinct().sortedByDescending(String::length)
+    val sourcePairs = listOfNotNull(sourceText, sourcePreview).flatMap { source ->
+        words.findAll(source).map { it.value }.zipWithNext().toList()
+    }.toSet()
+
+    fun redact(value: String): String {
+        val exact = originals.fold(value) { text, original -> text.replace(original, REDACTED) }
+        val masked = phoneNumber.replace(webAddressOrEmail.replace(identifier.replace(exact, REDACTED), REDACTED), REDACTED)
+        val matches = words.findAll(masked).toList()
+        val excerpts = mutableListOf<IntRange>()
+        matches.zipWithNext().forEach { (first, second) ->
+            if ((first.value to second.value) in sourcePairs) {
+                val previous = excerpts.lastOrNull()
+                if (previous != null && first.range.first <= previous.last) {
+                    excerpts[excerpts.lastIndex] = previous.first..second.range.last
+                } else {
+                    excerpts.add(first.range.first..second.range.last)
+                }
+            }
+        }
+        return excerpts.asReversed().fold(masked) { text, range -> text.replaceRange(range, REDACTED) }
+    }
+
+    fun MutableList<String>.addSection(title: String, values: List<String>) {
+        val content = values.filter(String::isNotBlank).map(::redact).distinct()
+        if (content.isNotEmpty()) {
+            add(title)
+            addAll(content)
+        }
+    }
+
     val lines = buildList {
-        if (historyType == HistoryType.IMAGE || historyType == HistoryType.SCREEN && includeScreenImage) {
+        if (showsImage) {
             val level = when (imageOverallDecision) {
                 "GENERATION_OR_MANIPULATION_SUSPECTED" -> RiskLevel.DANGER
                 "INCONCLUSIVE" -> RiskLevel.CAUTION
@@ -43,15 +83,36 @@ internal fun AnalysisResult.toImageExport(
             imageDecisionLabel(imageManipulationDecision, generation = false)?.let { add(it) }
             addScore("AI 생성 점수", imageGenerationDisplayScore)
             addScore("이미지 변조 점수", imageManipulationDisplayScore)
+            val completed = (if (summaryState == null) initialImageSummary() else summaryState.result)
+                as? ImageSummaryResult.Completed
+            val details = completed?.details
+            addSection("분석 요약", listOfNotNull(completed?.text?.takeIf(String::isNotBlank) ?: summary))
+            addSection("판단 근거", buildList {
+                addAll(details?.detailedReasons.orEmpty().flatMap { listOf(it.title, it.description) })
+                addAll(imageGenerationDetails?.reasons.orEmpty())
+                addAll(imageManipulationDetails?.reasons.orEmpty())
+                addAll(evidence.flatMap { listOf(it.title, it.description) })
+            })
+            addSection("권장 대응 방법", details?.actionGuides.orEmpty().flatMap {
+                listOf(it.title, it.description)
+            } + guidance)
         }
-        if (historyType == HistoryType.TEXT || historyType == HistoryType.SCREEN && includeScreenText) {
+        if (showsText) {
             add("텍스트 피싱 판정 · ${textDisplayRiskLevel(textDecision).label}")
             addScore("텍스트 위험 점수", textRiskScore?.times(100))
+            val isScreen = historyType == HistoryType.SCREEN
+            val textEvidence = if (isScreen) screenTextEvidence else evidence
+            addSection("분석 요약", listOfNotNull(textSummary ?: summary.takeUnless { isScreen }, keyFinding))
+            addSection("판단 근거", textEvidence.flatMap { listOf(it.title, it.description) })
+            addSection("권장 대응 방법", guidance.takeUnless { isScreen }.orEmpty() + listOfNotNull(textResponseAdvice()))
         }
         if (historyType != HistoryType.IMAGE && historyType != HistoryType.TEXT && historyType != HistoryType.SCREEN) {
             add("${historyType.label} 검사 판정 · ${riskLevel.label}")
             addScore("사기 위험 점수", fraudScore)
             addScore("AI 분석 점수", aiScore)
+            addSection("분석 요약", listOfNotNull(summary, keyFinding))
+            addSection("판단 근거", evidence.flatMap { listOf(it.title, it.description) })
+            addSection("권장 대응 방법", guidance)
         }
     }
     return ResultImageExport(inspectedAt, lines)
@@ -70,6 +131,16 @@ internal fun HistoryRecord.toImageExport() = ResultImageExport(
 private fun MutableList<String>.addScore(label: String, value: Double?) {
     value?.takeIf { it in 0.0..100.0 }?.let { add("$label · ${formatScore(it)}/100") }
 }
+
+private const val REDACTED = "[가림]"
+private val words = Regex("""[\p{L}\p{N}]+""")
+private val identifier = Regex("""(?<!\d)\d{6}-\d{7}(?!\d)""")
+private val phoneNumber = Regex(
+    """(?<!\d)(?:(?:\+82[ .-]?(?:0[ .-]?)?|\(?0)(?:1[016-9]|2|[3-6][1-5]|50\d?|60|70|80)\)?[ .-]?\d{3,4}[ .-]?\d{4}|1[568]\d{2}[ .-]?\d{4})(?!\d)""",
+)
+private val webAddressOrEmail = Regex(
+    """(?i)(?:https?://|www\.)[^\s<>"]+|[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}""",
+)
 
 private val inspectionTimeFormat = DateTimeFormatter.ofPattern("yyyy.MM.dd HH:mm")
 
