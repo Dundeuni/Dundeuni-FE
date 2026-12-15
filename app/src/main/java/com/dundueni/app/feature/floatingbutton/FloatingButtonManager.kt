@@ -38,20 +38,13 @@ object FloatingButtonManager {
         val intent = Intent(
             context,
             FloatingButtonService::class.java
-        ).bindInspectionOwner(context)
-
-        // 알림과 함께 동작하는 서비스의 시작을 요청하고, 실제 알림 등록은 서비스가 맡는다.
-        val preferences = context.getSharedPreferences(FloatingButtonPreferences.PREFERENCES_NAME, Context.MODE_PRIVATE)
-        preferences.edit().putBoolean(FloatingButtonPreferences.KEY_ENABLED, true).apply()
-        try {
-            ContextCompat.startForegroundService(context, intent)
-        } catch (error: RuntimeException) {
-            preferences.edit().putBoolean(FloatingButtonPreferences.KEY_ENABLED, false).apply()
-            throw error
-        }
+        ).bindInspectionOwner(context).setAction(FloatingButtonService.ACTION_ENABLE)
+        ContextCompat.startForegroundService(context, intent)
     }
 
     // Floating Button Foreground Service 종료
+    fun disableButton(context: Context) = FloatingButtonService.disableButton(context)
+
     fun stop(context: Context) {
         context.getSharedPreferences(FloatingButtonPreferences.PREFERENCES_NAME, Context.MODE_PRIVATE)
             .edit().putBoolean(FloatingButtonPreferences.KEY_ENABLED, false).apply()

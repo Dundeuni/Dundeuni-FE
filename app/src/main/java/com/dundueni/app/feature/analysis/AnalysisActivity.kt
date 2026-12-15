@@ -67,7 +67,8 @@ class AnalysisActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
-        FloatingButtonService.prepareCompletionOverlay(this)
+        if (isFinishing) return
+        FloatingButtonService.prepareCompletionOverlay(this, overlayOwner)
         if (intent.getBooleanExtra(EXTRA_SUSPEND_FLOATING_BUTTON, false)) {
             FloatingButtonManager.suspendForActivity(overlayOwner)
         }
@@ -211,6 +212,7 @@ class AnalysisActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        FloatingButtonService.releaseCompletionOverlay(overlayOwner)
         super.onDestroy()
         // 회전 중에는 파일을 유지하고, 사용자가 검사 화면을 끝낼 때 삭제한다.
         if (isFinishing) captureFile?.delete()

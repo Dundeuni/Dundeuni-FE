@@ -192,14 +192,15 @@ fun SettingsScreen(onNavigationSelected: (HomeDestination) -> Unit) {
                                 horizontalArrangement = Arrangement.spacedBy(16.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Text("화면 가장자리 자석 고정", Modifier.weight(1f), color = Ink, fontWeight = FontWeight.SemiBold)
+                                Text("안심 버튼 위치 고정", Modifier.weight(1f), color = Ink, fontWeight = FontWeight.SemiBold)
                                 Switch(edgeSnap, { edgeSnap = it }, Modifier.widthIn(min = 52.dp).heightIn(min = 48.dp),
                                     colors = SwitchDefaults.colors(checkedTrackColor = Blue))
                             }
                         } else Box(Modifier.fillMaxWidth().background(Color.White, RoundedCornerShape(12.dp)).padding(horizontal = 16.dp, vertical = 10.dp), contentAlignment = Alignment.Center) {
-                            Text("화면 가장자리 자석 고정", Modifier.fillMaxWidth(), color = Ink, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
+                            Text("안심 버튼 위치 고정", Modifier.fillMaxWidth(), color = Ink, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
                             Switch(edgeSnap, { edgeSnap = it }, Modifier.align(Alignment.CenterEnd), colors = SwitchDefaults.colors(checkedTrackColor = Blue))
                         }
+                        Text("끄면 버튼을 옮길 수 있고, 옮긴 버튼은 화면 가장자리에 붙어요.", color = Ink, fontSize = 13.sp)
                         Column {
                             Row { Text("버튼 대기 투명도", Modifier.weight(1f), color = Ink, fontWeight = FontWeight.SemiBold); Text("${(opacity * 100).toInt()}%", color = Blue, fontWeight = FontWeight.Bold) }
                             Slider(opacity, { opacity = it }, valueRange = .25f..1f, colors = SliderDefaults.colors(thumbColor = Blue, activeTrackColor = Blue))

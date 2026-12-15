@@ -49,8 +49,14 @@ class TextInputActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
-        FloatingButtonService.prepareCompletionOverlay(this)
+        if (isFinishing) return
+        FloatingButtonService.prepareCompletionOverlay(this, overlayOwner)
         FloatingButtonManager.suspendForActivity(overlayOwner)
+    }
+
+    override fun onDestroy() {
+        FloatingButtonService.releaseCompletionOverlay(overlayOwner)
+        super.onDestroy()
     }
 
     override fun onStop() {

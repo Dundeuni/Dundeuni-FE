@@ -7,8 +7,6 @@ import android.content.IntentFilter
 import androidx.core.content.ContextCompat
 import com.dundueni.app.feature.analysis.bindInspectionOwner
 import android.os.Bundle
-import android.os.Handler
-import android.os.Looper
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -36,6 +34,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import com.dundueni.app.feature.floatingbutton.FloatingButtonManager
+import com.dundueni.app.feature.floatingbutton.FloatingButtonPreferences
 import com.dundueni.app.feature.auth.LoginActivity
 import com.dundueni.app.data.auth.AuthDependencies
 import com.dundueni.app.data.auth.AuthSessionRuntime
@@ -71,6 +70,9 @@ class MainActivity : ComponentActivity() {
         private const val ONBOARDING_PREFERENCES = "dundueni_onboarding"
         private const val ONBOARDING_COMPLETED = "completed"
         private const val STATE_ONBOARDING_PAGE = "onboarding_page"
+        private const val STATE_OVERLAY_ACTION = "overlay_action"
+        private const val STATE_OVERLAY_OWNER = "overlay_owner"
+        private const val STATE_OVERLAY_RETURNED = "overlay_returned"
     }
 
     private var floatingButtonEnabled by mutableStateOf(false)
@@ -78,7 +80,14 @@ class MainActivity : ComponentActivity() {
     private var showingOnboarding by mutableStateOf(false)
     private var onboardingPage by mutableIntStateOf(1)
     private var pendingOverlayAction: OverlayAction? = null
-    private val mainHandler = Handler(Looper.getMainLooper())
+    private var pendingOverlayOwner: String? = null
+    private var overlaySettingsReturned = false
+    private val floatingPreferences by lazy {
+        getSharedPreferences(FloatingButtonPreferences.PREFERENCES_NAME, MODE_PRIVATE)
+    }
+    private val floatingPreferenceListener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        if (key == FloatingButtonPreferences.KEY_ENABLED) syncFloatingButtonState()
+    }
     private var lastUnauthorizedRevision = 0L
     private var redirectingToLogin by mutableStateOf(false)
     private var sessionCheck by mutableStateOf(SessionCheck.RESTORING)
@@ -108,20 +117,7 @@ class MainActivity : ComponentActivity() {
     private val overlayPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult(),
     ) {
-        val action = pendingOverlayAction
-        pendingOverlayAction = null
-        if (FloatingButtonManager.hasOverlayPermission(this)) {
-            when (action) {
-                OverlayAction.ENABLE -> startFloatingButton()
-                OverlayAction.SCREEN_SCAN -> startScreenScan()
-                null -> syncFloatingButtonState()
-            }
-        } else {
-            syncFloatingButtonState()
-            if (action == OverlayAction.SCREEN_SCAN) {
-                showMessage("화면 검사를 사용하려면 오버레이 권한이 필요합니다.")
-            }
-        }
+        if (pendingOverlayAction != null) overlaySettingsReturned = true
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -135,6 +131,11 @@ class MainActivity : ComponentActivity() {
             ?: requestedDestination(intent) ?: HomeDestination.HOME
         lastUnauthorizedRevision = AuthSessionRuntime.unauthorizedRevision.value
         onboardingPage = savedInstanceState?.getInt(STATE_ONBOARDING_PAGE, 1) ?: 1
+
+        pendingOverlayAction = OverlayAction.entries.firstOrNull { it.name == savedInstanceState?.getString(STATE_OVERLAY_ACTION) }
+        pendingOverlayOwner = savedInstanceState?.getString(STATE_OVERLAY_OWNER)
+        overlaySettingsReturned = savedInstanceState?.getBoolean(STATE_OVERLAY_RETURNED) == true
+        floatingPreferences.registerOnSharedPreferenceChangeListener(floatingPreferenceListener)
 
         setContent {
             DundueniFETheme {
@@ -256,9 +257,11 @@ class MainActivity : ComponentActivity() {
                         sessionInitialized = true
                     }
                     sessionCheck = SessionCheck.READY
-                    if (restoreOverlayOnResume && restoredOwner != null) {
+                    if (restoreOverlayOnResume) {
                         restoreOverlayOnResume = false
-                        restoreFloatingButton()
+                        if (!consumeOverlayPermission() && restoredOwner != null) restoreFloatingButton()
+                    } else {
+                        consumeOverlayPermission()
                     }
                     val nextCheck = result.session?.nextCheckAtEpochMillis()
                     nextSessionCheckAt = nextCheck
@@ -322,6 +325,9 @@ class MainActivity : ComponentActivity() {
     override fun onSaveInstanceState(outState: Bundle) {
         outState.putString(STATE_DESTINATION, currentDestination.name)
         outState.putInt(STATE_ONBOARDING_PAGE, onboardingPage)
+        outState.putString(STATE_OVERLAY_ACTION, pendingOverlayAction?.name)
+        outState.putString(STATE_OVERLAY_OWNER, pendingOverlayOwner)
+        outState.putBoolean(STATE_OVERLAY_RETURNED, overlaySettingsReturned)
         super.onSaveInstanceState(outState)
     }
 
@@ -345,6 +351,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        floatingPreferences.unregisterOnSharedPreferenceChangeListener(floatingPreferenceListener)
         unregisterReceiver(clockChanges)
         super.onDestroy()
     }
@@ -352,6 +359,7 @@ class MainActivity : ComponentActivity() {
     private fun redirectToLogin() {
         if (redirectingToLogin || isFinishing) return
         redirectingToLogin = true
+        clearOverlayRequest()
         FloatingButtonManager.stop(this)
         stopService(Intent(this, MediaProjectionService::class.java))
         floatingButtonEnabled = false
@@ -361,8 +369,9 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun onFloatingButtonChange(enabled: Boolean) {
+        if (pendingOverlayAction != null) return
         if (!enabled) {
-            FloatingButtonManager.stop(this)
+            FloatingButtonManager.disableButton(this)
             floatingButtonEnabled = false
             return
         }
@@ -375,7 +384,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun requestScreenScan() {
-        if (showLimitIfExhausted(this)) return
+        if (pendingOverlayAction != null || showLimitIfExhausted(this)) return
         if (FloatingButtonManager.hasOverlayPermission(this)) {
             startScreenScan()
         } else {
@@ -384,20 +393,46 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun requestOverlayPermission(action: OverlayAction) {
+        val owner = restoredOwner ?: return
+        if (pendingOverlayAction != null || !AuthSessionRuntime.isOwner(this, owner)) return
         pendingOverlayAction = action
+        pendingOverlayOwner = owner
         try {
             overlayPermissionLauncher.launch(FloatingButtonManager.createOverlayPermissionIntent(this))
         } catch (_: Exception) {
-            pendingOverlayAction = null
+            clearOverlayRequest()
             syncFloatingButtonState()
             showMessage("오버레이 권한 설정을 열지 못했습니다.")
         }
     }
 
+    private fun consumeOverlayPermission(): Boolean {
+        val action = pendingOverlayAction ?: return false
+        if (!overlaySettingsReturned) return false
+        val owner = pendingOverlayOwner
+        clearOverlayRequest()
+        syncFloatingButtonState()
+        if (owner != restoredOwner || !AuthSessionRuntime.isOwner(this, owner)) return true
+        if (!FloatingButtonManager.hasOverlayPermission(this)) {
+            if (action == OverlayAction.SCREEN_SCAN) showMessage("화면 검사를 사용하려면 오버레이 권한이 필요합니다.")
+            return true
+        }
+        when (action) {
+            OverlayAction.ENABLE -> startFloatingButton()
+            OverlayAction.SCREEN_SCAN -> startScreenScan()
+        }
+        return true
+    }
+
+    private fun clearOverlayRequest() {
+        pendingOverlayAction = null
+        pendingOverlayOwner = null
+        overlaySettingsReturned = false
+    }
+
     private fun startFloatingButton() {
         try {
             FloatingButtonManager.start(this)
-            verifyFloatingButtonStarted()
         } catch (_: Exception) {
             syncFloatingButtonState()
             showMessage("안심 버튼을 시작하지 못했습니다.")
@@ -414,23 +449,15 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun verifyFloatingButtonStarted() {
-        floatingButtonEnabled = true
-        mainHandler.postDelayed({
-            if (!FloatingButtonManager.isUserEnabled(this)) return@postDelayed
-            syncFloatingButtonState()
-            if (!floatingButtonEnabled) showMessage("안심 버튼을 표시하지 못했습니다.")
-        }, 700L)
-    }
-
     private fun syncFloatingButtonState() {
-        floatingButtonEnabled = FloatingButtonManager.isUserEnabled(this)
+        floatingButtonEnabled = FloatingButtonManager.hasOverlayPermission(this) && FloatingButtonManager.isUserEnabled(this)
     }
 
     private fun openPhotoPicker() {
         if (showLimitIfExhausted(this)) return
         try {
             startActivity(Intent(this, PhotoPickerActivity::class.java).bindInspectionOwner(this, restoredOwner).apply {
+                addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
                 putExtra(PhotoPickerActivity.EXTRA_OPEN_PICKER, true)
             })
         } catch (_: Exception) {

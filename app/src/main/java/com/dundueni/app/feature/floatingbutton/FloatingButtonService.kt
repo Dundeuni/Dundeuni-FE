@@ -21,6 +21,7 @@ import com.dundueni.app.ui.theme.DundueniFETheme
 import android.animation.AnimatorListenerAdapter
 import android.animation.ValueAnimator
 import android.app.Activity
+import android.app.AppOpsManager
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -29,6 +30,7 @@ import android.app.Service
 import android.content.ComponentName
 import android.content.Intent
 import com.dundueni.app.data.auth.AuthSessionRuntime
+import com.dundueni.app.data.auth.AuthSessionSource
 import com.dundueni.app.feature.analysis.EXTRA_INSPECTION_OWNER
 import com.dundueni.app.feature.analysis.bindInspectionOwner
 import android.content.SharedPreferences
@@ -106,7 +108,9 @@ class FloatingButtonService : Service() {
     private val overlaySuspensions = mutableSetOf<String>()
     private val captureHandler = Handler(Looper.getMainLooper())
     private var scanInProgress = false
-    private var homeInitiatedScan = false
+    private var scanToken: String? = null
+    private var approvalClaimed = false
+    private var captureConnectionRequested = false
     private var scanGeneration = 0
     private var captureService: MediaProjectionService? = null
     private var captureConnection: ServiceConnection? = null
@@ -114,6 +118,17 @@ class FloatingButtonService : Service() {
     private var destroyed = false
     private var sessionOwner: String? = null
     private val analysisHandoffScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val overlayPermissionChanged = Runnable {
+        if (!destroyed && !Settings.canDrawOverlays(this)) {
+            finishScreenScan()
+            stopSelf()
+        }
+    }
+    private val overlayPermissionListener = AppOpsManager.OnOpChangedListener { _, _ ->
+        captureHandler.post(overlayPermissionChanged)
+    }
+    private var watchingOverlayPermission = false
+    private val stopWhenIdle = Runnable { stopIfIdle() }
     private val errorMessageTimeout = Runnable { dismissErrorMessage() }
     private val scanTimeout = Runnable { finishScreenScan("화면 검사를 시작하지 못했습니다.") }
     private val settingsPreferences by lazy {
@@ -135,15 +150,40 @@ class FloatingButtonService : Service() {
         private const val ACTION_PREPARE_COMPLETION = "com.dundueni.app.action.PREPARE_COMPLETION"
 
         /** Called only while an inspection Activity is visible; never requests permission. */
-        fun prepareCompletionOverlay(context: Context) {
-            if (!Settings.canDrawOverlays(context) || activeInstance != null) return
+        fun prepareCompletionOverlay(context: Context, requester: String) {
+            if (!Settings.canDrawOverlays(context) || AuthSessionRuntime.owner(context) == null) return
+            completionRequesters.add(requester)
+            if (activeInstance != null) return
             try {
-                Log.d("FloatingButtonService", "ACTION_PREPARE_COMPLETION requested ${debugState(context)}")
                 ContextCompat.startForegroundService(context,
                     Intent(context, FloatingButtonService::class.java).bindInspectionOwner(context).setAction(ACTION_PREPARE_COMPLETION))
             } catch (error: RuntimeException) {
+                completionRequesters.remove(requester)
                 Log.w("FloatingButtonService", "완료 오버레이 서비스 준비 실패", error)
             }
+        }
+
+        fun releaseCompletionOverlay(requester: String) {
+            if (completionRequesters.remove(requester)) activeInstance?.stopIfIdle()
+        }
+
+        internal fun claimCaptureApproval(token: String?): Boolean {
+            val service = activeInstance ?: return false
+            if (!isCaptureApprovalCurrent(token) || service.approvalClaimed) return false
+            service.approvalClaimed = true
+            service.captureHandler.postDelayed(service.scanTimeout, 10_000L)
+            return true
+        }
+
+        internal fun hasClaimedCaptureApproval(token: String?): Boolean =
+            activeInstance?.approvalClaimed == true && isCaptureApprovalCurrent(token)
+
+        private fun isCaptureApprovalCurrent(token: String?): Boolean {
+            val service = activeInstance ?: return false
+            return token != null && token == service.scanToken && service.scanInProgress && !service.destroyed &&
+                Settings.canDrawOverlays(service) && AuthSessionRuntime.store(service).read()?.let {
+                    it.localId == service.sessionOwner && it.source == AuthSessionSource.BACKEND && it.isValid()
+                } == true
         }
 
         fun showInspectionCompleted(id: String, resultIntent: Intent, onHandled: () -> Unit = {}): Boolean =
@@ -155,6 +195,8 @@ class FloatingButtonService : Service() {
 
         private const val CHANNEL_ID = "floating_button_channel"
         private const val NOTIFICATION_ID = 1001
+        const val ACTION_ENABLE = "com.dundueni.app.action.ENABLE_FLOATING_BUTTON"
+        private val completionRequesters = mutableSetOf<String>()
         const val ACTION_SCREEN_SCAN = "com.dundueni.app.action.SCREEN_SCAN"
         private var activeInstance: FloatingButtonService? = null
         private val pendingOverlaySuspensions = mutableSetOf<String>()
@@ -181,6 +223,14 @@ class FloatingButtonService : Service() {
                 }
             }
         }
+        fun disableButton(context: Context) {
+            context.getSharedPreferences(FloatingButtonPreferences.PREFERENCES_NAME, MODE_PRIVATE)
+                .edit().putBoolean(FloatingButtonPreferences.KEY_ENABLED, false).apply()
+            val instance = activeInstance
+            if (instance == null) context.stopService(Intent(context, FloatingButtonService::class.java))
+            else instance.removePersistentButton()
+        }
+
         fun suspendForActivity(owner: String) {
             pendingOverlaySuspensions.add(owner)
             activeInstance?.suspendOverlay(owner)
@@ -218,6 +268,7 @@ class FloatingButtonService : Service() {
         }
         view.disposeComposition()
         owner.destroy()
+        stopIfIdle()
     }
 
     private fun showCompletionWindow(id: String, resultIntent: Intent, onHandled: () -> Unit): Boolean {
@@ -296,7 +347,13 @@ class FloatingButtonService : Service() {
         createNotificationChannel()
 
         // 2. Service를 Foreground Service로 전환
-        startAsForegroundService()
+        try {
+            startAsForegroundService()
+        } catch (error: RuntimeException) {
+            Log.w("FloatingButtonService", "안심 버튼 서비스 시작 실패", error)
+            stopSelf()
+            return
+        }
 
         // 3. Overlay 권한이 없으면 버튼을 띄울 수 없으므로 Service 종료
         if (!Settings.canDrawOverlays(this)) {
@@ -311,24 +368,40 @@ class FloatingButtonService : Service() {
         Log.d("FloatingButtonService", "onCreate ${debugState(this)}")
         settingsPreferences.registerOnSharedPreferenceChangeListener(settingsListener)
         settingsListenerRegistered = true
-
+        getSystemService(AppOpsManager::class.java).startWatchingMode(
+            AppOpsManager.OPSTR_SYSTEM_ALERT_WINDOW, packageName, overlayPermissionListener,
+        )
+        watchingOverlayPermission = true
+        overlayPermissionChanged.run()
     }
 
     // 실제 Floating Button 생성 + 화면에 추가
     private fun isButtonEnabled(): Boolean = settingsPreferences.getBoolean(FloatingButtonPreferences.KEY_ENABLED, false)
 
-    private fun restoreButton() {
-        if (destroyed || !::windowManager.isInitialized || scanInProgress || !Settings.canDrawOverlays(this)) return
+    private fun stopIfIdle() {
+        if (!destroyed && !isButtonEnabled() && !scanInProgress &&
+            completionRequesters.isEmpty() && completionWindows.isEmpty()) stopSelf()
+    }
+
+    private fun restoreButton(enableRequested: Boolean = false) {
+        if (destroyed || (!enableRequested && !isButtonEnabled())) return
+        if (!::windowManager.isInitialized || !Settings.canDrawOverlays(this)) {
+            stopSelf()
+            return
+        }
         try {
             showFloatingButton()
+            if (enableRequested) settingsPreferences.edit().putBoolean(FloatingButtonPreferences.KEY_ENABLED, true).apply()
         } catch (error: RuntimeException) {
-            Log.w("FloatingButtonService", "플로팅 버튼 Overlay 생성 실패 ${debugState(this)}", error)
+            settingsPreferences.edit().putBoolean(FloatingButtonPreferences.KEY_ENABLED, false).apply()
+            Log.w("FloatingButtonService", "플로팅 버튼 Overlay 생성 실패", error)
+            Toast.makeText(this, "안심 버튼을 표시하지 못했습니다.", Toast.LENGTH_SHORT).show()
+            stopSelf()
         }
     }
 
     private fun showFloatingButton() {
-
-        if (!isButtonEnabled() || floatingButton != null || overlaySuspensions.isNotEmpty()) return
+        if (floatingButton != null || scanInProgress || overlaySuspensions.isNotEmpty()) return
         // View는 클릭만 전달하고, 메뉴 전환과 검사 중 입력 제한은 서비스가 결정한다.
         val button = FloatingButtonView.create(
             context = this,
@@ -356,8 +429,10 @@ class FloatingButtonService : Service() {
             gravity = Gravity.END or Gravity.CENTER_VERTICAL
 
             // 오른쪽에서 약간 떨어뜨림
-            x = floatingButtonX
-            y = floatingButtonY
+            val maxX = (resources.displayMetrics.widthPixels - buttonSize).coerceAtLeast(0)
+            val maxY = ((resources.displayMetrics.heightPixels - buttonSize) / 2).coerceAtLeast(0)
+            x = floatingButtonX.coerceIn(0, maxX)
+            y = floatingButtonY.coerceIn(-maxY, maxY)
         }
 
         installDragHandling(button, params, buttonSize)
@@ -396,8 +471,6 @@ class FloatingButtonService : Service() {
 
     private fun installDragHandling(button: ImageButton, params: WindowManager.LayoutParams, buttonSize: Int) {
         val touchSlop = ViewConfiguration.get(this).scaledTouchSlop
-        val maxX = (resources.displayMetrics.widthPixels - buttonSize).coerceAtLeast(0)
-        val maxY = ((resources.displayMetrics.heightPixels - buttonSize) / 2).coerceAtLeast(0)
         var downX = 0f
         var downY = 0f
         var startX = params.x
@@ -406,6 +479,8 @@ class FloatingButtonService : Service() {
         var positionLocked = false
 
         button.setOnTouchListener { view, event ->
+            val maxX = (resources.displayMetrics.widthPixels - buttonSize).coerceAtLeast(0)
+            val maxY = ((resources.displayMetrics.heightPixels - buttonSize) / 2).coerceAtLeast(0)
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     edgeSnapAnimator?.cancel()
@@ -437,6 +512,7 @@ class FloatingButtonService : Service() {
                     }
                 }
                 MotionEvent.ACTION_UP -> {
+                    dragging = dragging || abs(event.rawX - downX) > touchSlop || abs(event.rawY - downY) > touchSlop
                     if (isMenuOpen) {
                         if (!dragging) view.performClick()
                     } else if (dragging) {
@@ -492,6 +568,15 @@ class FloatingButtonService : Service() {
 
     private fun suspendOverlay(owner: String) {
         if (!overlaySuspensions.add(owner)) return
+        detachButton()
+    }
+
+    private fun removePersistentButton() {
+        detachButton()
+        stopIfIdle()
+    }
+
+    private fun detachButton() {
         hideFloatingMenu()
         closingFloatingMenu?.animate()?.cancel()
         removeOverlay(closingFloatingMenu)
@@ -531,7 +616,7 @@ class FloatingButtonService : Service() {
             context = this,
             opensTowardLeft = !buttonOnLeft,
             // 화면 검사 선택은 별도의 캡처 흐름으로 넘긴다.
-            onScreenScanClick = { startScreenScan() },
+            onScreenScanClick = { if (isMenuOpen) startScreenScan() },
             // 이미지 검사 선택은 메뉴를 닫고 사진 선택 화면으로 넘긴다.
             onImageScanClick = {
                 if (showLimitIfExhausted(this)) { hideFloatingMenu(); return@create }
@@ -540,8 +625,7 @@ class FloatingButtonService : Service() {
                     try {
                         startActivity(
                         Intent(this, PhotoPickerActivity::class.java).bindInspectionOwner(this, sessionOwner).apply {
-                            // Service에서 실행하고, 기존 Picker 화면이 있으면 새 요청으로 교체한다.
-                            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS
+                            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS or Intent.FLAG_ACTIVITY_SINGLE_TOP
                             // 다음 화면이 열리자마자 시스템 사진 선택기를 띄우도록 요청한다.
                             putExtra(PhotoPickerActivity.EXTRA_OPEN_PICKER, true)
                         }
@@ -667,9 +751,13 @@ class FloatingButtonService : Service() {
     // 메뉴의 화면 검사 요청부터 승인·캡처·정리까지 이 서비스가 진행 순서를 관리한다.
     private fun startScreenScan() {
         if (!AuthSessionRuntime.isOwner(this, sessionOwner)) { stopSelf(); return }
-        if (showLimitIfExhausted(this)) { hideFloatingMenu(); return }
         if (scanInProgress || destroyed) return
+        if (showLimitIfExhausted(this)) { hideFloatingMenu(); stopIfIdle(); return }
         scanInProgress = true
+        val token = java.util.UUID.randomUUID().toString()
+        scanToken = token
+        approvalClaimed = false
+        captureConnectionRequested = false
         // 이전 요청의 늦은 응답을 새 검사에 섞지 않도록 요청 번호를 구분한다.
         val generation = ++scanGeneration
         hideFloatingMenu()
@@ -679,15 +767,16 @@ class FloatingButtonService : Service() {
             override fun onReceiveResult(resultCode: Int, resultData: Bundle?) {
                 @Suppress("DEPRECATION")
                 val reply = resultData?.getParcelable<ResultReceiver>(MediaProjectionTestActivity.EXTRA_REPLY)
-                if (!scanInProgress || generation != scanGeneration || destroyed) {
+                if (!isCaptureApprovalCurrent(token)) {
                     reply?.send(Activity.RESULT_CANCELED, null)
+                    if (scanToken == token) finishScreenScan()
                     return
                 }
                 when (resultCode) {
                     MediaProjectionTestActivity.PERMISSION_OPENED -> {
                         // User may take as long as needed to decide. No permission idle timeout.
                         // 승인 창이 열린 뒤에는 사용자의 결정을 기다리므로 시작 대기 제한을 해제한다.
-                        captureHandler.removeCallbacks(scanTimeout)
+                        if (!approvalClaimed) captureHandler.removeCallbacks(scanTimeout)
                         // 검사할 화면에 우리 버튼이 함께 찍히지 않도록 Overlay를 잠시 제거한다.
                         removeOverlay(floatingButton)
                         floatingButton = null
@@ -695,7 +784,8 @@ class FloatingButtonService : Service() {
                     }
                     MediaProjectionTestActivity.CHECK_REQUEST -> reply?.send(Activity.RESULT_OK, null)
                     MediaProjectionTestActivity.PERMISSION_APPROVED -> {
-                        captureHandler.postDelayed(scanTimeout, 10_000L)
+                        if (!approvalClaimed || captureConnectionRequested) return
+                        captureConnectionRequested = true
                         connectCaptureService(generation)
                     }
                     MediaProjectionTestActivity.PERMISSION_CANCELLED -> finishScreenScan()
@@ -711,6 +801,7 @@ class FloatingButtonService : Service() {
             startActivity(Intent(this, MediaProjectionTestActivity::class.java).bindInspectionOwner(this, sessionOwner).apply {
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION
                 putExtra(MediaProjectionTestActivity.EXTRA_RECEIVER, receiver)
+                putExtra(MediaProjectionService.EXTRA_REQUEST_TOKEN, token)
             })
         } catch (error: Exception) {
             Log.e("FloatingButtonService", "화면 공유 승인 Activity 실행 실패", error)
@@ -732,6 +823,7 @@ class FloatingButtonService : Service() {
                 // Permission Activity has been destroyed and overlays are detached.
                 // Allow window removal to pass display frame boundaries, without sleeping.
                 waitForCaptureFrame(generation, 2) {
+                    captureHandler.removeCallbacks(scanTimeout)
                     service.requestCapture { result ->
                         if (!scanInProgress || generation != scanGeneration) {
                             result.getOrNull()?.bitmap?.recycle()
@@ -742,11 +834,7 @@ class FloatingButtonService : Service() {
                         service.stopSession()
                         result.fold(
                             onSuccess = { input ->
-                                try {
-                                    onScreenCaptureReady(input, stopServiceAfterHandoff = homeInitiatedScan)
-                                } finally {
-                                    finishScreenScan(deferTemporaryStop = homeInitiatedScan)
-                                }
+                                onScreenCaptureReady(input, generation)
                             },
                             onFailure = { error ->
                                 Log.w("FloatingButtonService", "화면 캡처 실패", error)
@@ -758,16 +846,17 @@ class FloatingButtonService : Service() {
             }
 
             override fun onServiceDisconnected(name: ComponentName?) {
+                if (captureConnection !== this || generation != scanGeneration) return
                 captureService = null
-                if (generation == scanGeneration) finishScreenScan("화면 공유가 종료되었습니다.")
+                finishScreenScan("화면 공유가 종료되었습니다.")
             }
 
             override fun onNullBinding(name: ComponentName?) {
-                if (generation == scanGeneration) finishScreenScan("캡처 서비스에 연결하지 못했습니다.")
+                if (captureConnection === this && generation == scanGeneration) finishScreenScan("캡처 서비스에 연결하지 못했습니다.")
             }
 
             override fun onBindingDied(name: ComponentName?) {
-                if (generation == scanGeneration) finishScreenScan("캡처 서비스 연결이 종료되었습니다.")
+                if (captureConnection === this && generation == scanGeneration) finishScreenScan("캡처 서비스 연결이 종료되었습니다.")
             }
         }
         try {
@@ -796,17 +885,20 @@ class FloatingButtonService : Service() {
         Choreographer.getInstance().postFrameCallback(callback)
     }
 
-    private fun onScreenCaptureReady(input: ImageInput.ScreenCapture, stopServiceAfterHandoff: Boolean) {
+    private fun onScreenCaptureReady(input: ImageInput.ScreenCapture, generation: Int) {
         // Bitmap을 Binder에 싣지 않고 앱 내부 PNG 캐시를 전달합니다. 기존 PNG 인코딩은 한 번만 수행합니다.
         // 큰 Bitmap의 Intent 전달 용량 제한을 피하고, 파일 쓰기는 화면을 막지 않게 처리한다.
         val owner = sessionOwner
-        if (owner == null || !AuthSessionRuntime.isOwner(this, owner)) {
+        val token = scanToken
+        if (owner == null || !isCaptureApprovalCurrent(token)) {
             input.bitmap.recycle()
+            finishScreenScan()
             return
         }
         analysisHandoffScope.launch(start = CoroutineStart.UNDISPATCHED) {
             var file: File? = null
             var handedOff = false
+            var failure: String? = null
             try {
                 withContext(Dispatchers.IO) {
                     val target = File.createTempFile("capture_", ".png", AnalysisActivity.captureDirectory(this@FloatingButtonService, owner))
@@ -818,31 +910,24 @@ class FloatingButtonService : Service() {
                     }
                 }
                 // PNG 저장이 끝나면 파일 정보를 넘기고, 이후 파일 정리는 분석 화면에 맡긴다.
-                if (!AuthSessionRuntime.isOwner(this@FloatingButtonService, owner)) return@launch
+                if (!isCaptureApprovalCurrent(token)) return@launch
                 startActivity(AnalysisActivity.forCapture(this@FloatingButtonService, checkNotNull(file), owner))
                 handedOff = true
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
                 Log.w("FloatingButtonService", "분석 화면으로 캡처 전달 실패", error)
-                val message = "검사를 시작하지 못했습니다. 다시 시도해 주세요."
-                if (stopServiceAfterHandoff) Toast.makeText(this@FloatingButtonService, message, Toast.LENGTH_SHORT).show()
-                else showErrorMessage(message)
+                failure = "검사를 시작하지 못했습니다. 다시 시도해 주세요."
             } finally {
                 // Bitmap은 여기서 해제하고, 전달하지 못한 임시 파일도 삭제한다.
                 input.bitmap.recycle()
                 if (!handedOff) file?.delete()
-                if (stopServiceAfterHandoff && !handedOff) stopSelf()
+                if (generation == scanGeneration) finishScreenScan(failure, handedOff)
             }
         }
     }
 
-    // 성공·취소·실패가 같은 정리 경로를 거쳐 다음 검사를 받을 수 있게 한다.
-    private fun finishScreenScan(message: String? = null, deferTemporaryStop: Boolean = false) {
-        if (!scanInProgress) return
-        scanInProgress = false
-        val stopAfterScan = homeInitiatedScan
-        homeInitiatedScan = false
+    private fun releaseCaptureService() {
         captureHandler.removeCallbacks(scanTimeout)
         // 예약된 프레임 대기를 취소한 뒤 캡처 세션을 끝내고 서비스 연결을 해제한다.
         captureFrameCallback?.let { Choreographer.getInstance().removeFrameCallback(it) }
@@ -859,23 +944,26 @@ class FloatingButtonService : Service() {
         captureConnection = null
         // Also covers initialization/binding failure before a binder became available.
         stopService(Intent(this, MediaProjectionService::class.java))
-        if (stopAfterScan) {
-            removeOverlay(floatingButton)
-            floatingButton = null
-            if (!deferTemporaryStop) stopSelf()
-        } else if (!destroyed && Settings.canDrawOverlays(this)) {
-            try {
-                showFloatingButton()
-                floatingButton?.isEnabled = true
-            } catch (error: Exception) {
-                Log.w("FloatingButtonService", "플로팅 버튼 복구 실패", error)
-                stopSelf()
-            }
+    }
+
+    // 성공·취소·실패가 같은 정리 경로를 거쳐 다음 검사를 받을 수 있게 한다.
+    private fun finishScreenScan(message: String? = null, handedOff: Boolean = false) {
+        if (!scanInProgress) return
+        scanInProgress = false
+        scanToken = null
+        releaseCaptureService()
+        val persistent = isButtonEnabled() && Settings.canDrawOverlays(this)
+        if (!destroyed && persistent) {
+            restoreButton()
+            floatingButton?.isEnabled = true
         }
         if (message != null && !destroyed) {
-            if (stopAfterScan) Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
-            else showErrorMessage(message)
+            if (persistent) showErrorMessage(message)
+            else Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
         }
+        if (!Settings.canDrawOverlays(this)) stopSelf()
+        else if (handedOff && !persistent) captureHandler.postDelayed(stopWhenIdle, 2_000L)
+        else stopIfIdle()
     }
 
     // Reuse the already-authorized overlay window so errors remain visible above other apps.
@@ -941,6 +1029,7 @@ class FloatingButtonService : Service() {
     private fun startAsForegroundService() {
 
         val intent = Intent(this, MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
 
         // 알림을 누르면 Android가 앱 진입 화면을 열 수 있도록 실행 정보를 전달한다.
         val pendingIntent = PendingIntent.getActivity(
@@ -1007,25 +1096,31 @@ class FloatingButtonService : Service() {
             stopSelf(startId)
             return START_NOT_STICKY
         }
-        if (intent?.action == ACTION_PREPARE_COMPLETION) {
-            Log.d("FloatingButtonService", "ACTION_PREPARE_COMPLETION started ${debugState(this)}")
+        if (!::windowManager.isInitialized || !Settings.canDrawOverlays(this)) {
+            if (intent?.action != ACTION_PREPARE_COMPLETION) {
+                Toast.makeText(this, "안심 버튼 서비스를 시작하지 못했습니다.", Toast.LENGTH_SHORT).show()
+            }
+            stopSelf(startId)
             return START_NOT_STICKY
         }
-
-        // 시스템이 Service를 종료했을 경우 가능한 범위에서 재생성 요청
-        if (intent?.action == ACTION_SCREEN_SCAN) {
-            val temporaryScan = floatingButton == null
-            homeInitiatedScan = temporaryScan
-            startScreenScan()
-            return if (temporaryScan) START_NOT_STICKY else START_STICKY
+        when (intent?.action) {
+            ACTION_PREPARE_COMPLETION -> stopIfIdle()
+            ACTION_SCREEN_SCAN -> startScreenScan()
+            ACTION_ENABLE -> restoreButton(enableRequested = true)
+            else -> if (isButtonEnabled()) restoreButton() else stopIfIdle()
         }
-        restoreButton()
-        return START_STICKY
+        return if (isButtonEnabled()) START_STICKY else START_NOT_STICKY
     }
 
     override fun onDestroy() {
 
         destroyed = true
+        if (watchingOverlayPermission) {
+            getSystemService(AppOpsManager::class.java).stopWatchingMode(overlayPermissionListener)
+        }
+        captureHandler.removeCallbacks(overlayPermissionChanged)
+        captureHandler.removeCallbacks(stopWhenIdle)
+        stopForeground(STOP_FOREGROUND_REMOVE)
         completionWindows.keys.toList().forEach(::dismissCompletionWindow)
         if (settingsListenerRegistered) {
             settingsPreferences.unregisterOnSharedPreferenceChangeListener(settingsListener)

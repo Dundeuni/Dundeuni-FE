@@ -1,6 +1,10 @@
 ﻿package com.dundueni.app.feature.capture
 
 import android.app.Activity
+import android.app.PendingIntent
+import com.dundueni.app.MainActivity
+import com.dundueni.app.feature.floatingbutton.FloatingButtonService
+import java.nio.ByteBuffer
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.Service
@@ -46,6 +50,8 @@ class MediaProjectionService : Service() {
     enum class SessionState { INACTIVE, STARTING, ACTIVE, STOPPING }
 
     companion object {
+        const val EXTRA_REQUEST_TOKEN = "capture_request_token"
+
         const val EXTRA_RESULT_CODE = "resultCode"
         const val EXTRA_DATA = "data"
         private const val CHANNEL_ID = "media_projection_channel"
@@ -68,6 +74,8 @@ class MediaProjectionService : Service() {
     private var densityDpi = 0
     // Never consume consent twice, even if this bound instance outlives stopSelf().
     private var sessionStarted = false
+    private var sessionEnded = false
+    private var hasReportedCaptureSize = false
     private val captureTimeout = Runnable {
         completeCapture(Result.failure(IllegalStateException("새 화면 프레임 수신 시간 초과")))
     }
@@ -92,11 +100,15 @@ class MediaProjectionService : Service() {
     private var sessionOwner: String? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (sessionStarted || sessionEnded) return START_NOT_STICKY
         if (!AuthSessionRuntime.isOwner(this, intent?.getStringExtra(EXTRA_INSPECTION_OWNER))) {
             stopSession()
             return START_NOT_STICKY
         }
-        if (sessionStarted) return START_NOT_STICKY
+        if (!FloatingButtonService.hasClaimedCaptureApproval(intent?.getStringExtra(EXTRA_REQUEST_TOKEN))) {
+            stopSession()
+            return START_NOT_STICKY
+        }
         sessionOwner = intent?.getStringExtra(EXTRA_INSPECTION_OWNER)
         sessionScope.launch {
             AuthSessionRuntime.sessionRevision.collect {
@@ -118,17 +130,21 @@ class MediaProjectionService : Service() {
     }
 
     @MainThread
-    fun startSession(resultCode: Int, resultData: Intent) {
+    private fun startSession(resultCode: Int, resultData: Intent) {
         check(Looper.myLooper() == Looper.getMainLooper())
         if (sessionStarted || sessionState != SessionState.INACTIVE) return
         sessionStarted = true
         sessionState = SessionState.STARTING
         try {
             // 화면 공유 중임을 알리고, 시스템이 요구하는 Foreground Service 상태로 전환한다.
+            val openMain = PendingIntent.getActivity(this, NOTIFICATION_ID,
+                Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
             val notification = NotificationCompat.Builder(this, CHANNEL_ID)
                 .setContentTitle("화면 검사")
                 .setContentText("화면을 캡처하고 있습니다.")
                 .setSmallIcon(android.R.drawable.ic_menu_camera)
+                .setContentIntent(openMain)
                 .setOngoing(true)
                 .build()
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -150,6 +166,7 @@ class MediaProjectionService : Service() {
 
                 override fun onCapturedContentResize(newWidth: Int, newHeight: Int) {
                     if (mediaProjection !== projection || newWidth <= 0 || newHeight <= 0) return
+                    hasReportedCaptureSize = true
                     if (width == newWidth && height == newHeight) return
                     width = newWidth
                     height = newHeight
@@ -195,7 +212,7 @@ class MediaProjectionService : Service() {
         try {
             // A new buffer queue cannot contain frames produced before this request.
             // Reuse the SAME VirtualDisplay, without consuming consent again.
-            updateDisplaySize()
+            if (!hasReportedCaptureSize) updateDisplaySize()
             virtualDisplay!!.resize(width, height, densityDpi)
             replaceReader()
         } catch (error: Exception) {
@@ -266,7 +283,8 @@ class MediaProjectionService : Service() {
     @MainThread
     fun stopSession() {
         check(Looper.myLooper() == Looper.getMainLooper())
-        if (sessionState == SessionState.STOPPING) return
+        if (sessionEnded) return
+        sessionEnded = true
         sessionState = SessionState.STOPPING
         handler.removeCallbacks(clientConnectTimeout)
         handler.removeCallbacks(captureTimeout)
@@ -298,21 +316,17 @@ class MediaProjectionService : Service() {
         try { action() } catch (error: Exception) { Log.w(TAG, "캡처 자원 정리", error) }
     }
 
-    // Existing rowStride / pixelStride padding conversion retained.
     private fun imageToBitmap(image: Image): Bitmap {
-        // 프레임의 행 끝 여백까지 읽은 뒤 실제 화면 크기만 잘라 Bitmap으로 만든다.
         val plane = image.planes[0]
-        val rowPadding = plane.rowStride - plane.pixelStride * image.width
-        val paddedBitmap = Bitmap.createBitmap(
-            image.width + rowPadding / plane.pixelStride, image.height, Bitmap.Config.ARGB_8888
-        )
-        var finalBitmap: Bitmap? = null
+        check(plane.pixelStride == 4)
+        val pixels = packedRgbaPixels(plane.buffer, image.width, image.height, plane.rowStride)
+        val bitmap = Bitmap.createBitmap(image.width, image.height, Bitmap.Config.ARGB_8888)
         try {
-            paddedBitmap.copyPixelsFromBuffer(plane.buffer)
-            finalBitmap = Bitmap.createBitmap(paddedBitmap, 0, 0, image.width, image.height)
-            return finalBitmap
-        } finally {
-            if (paddedBitmap !== finalBitmap) paddedBitmap.recycle()
+            bitmap.copyPixelsFromBuffer(pixels)
+            return bitmap
+        } catch (error: RuntimeException) {
+            bitmap.recycle()
+            throw error
         }
     }
 
@@ -321,4 +335,21 @@ class MediaProjectionService : Service() {
         stopSession()
         super.onDestroy()
     }
+}
+
+// The final row need not include trailing padding in an Image plane buffer.
+internal fun packedRgbaPixels(source: ByteBuffer, width: Int, height: Int, rowStride: Int): ByteBuffer {
+    val rowBytes = width * 4
+    val pixels = source.slice()
+    if (rowStride == rowBytes) return pixels
+    require(rowStride >= rowBytes)
+    val packed = ByteBuffer.allocate(rowBytes * height)
+    repeat(height) { row ->
+        val start = row * rowStride
+        pixels.limit(start + rowBytes)
+        pixels.position(start)
+        packed.put(pixels)
+    }
+    packed.flip()
+    return packed
 }

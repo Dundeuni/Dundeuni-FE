@@ -29,7 +29,10 @@ fun PhotoPickerTestScreen(
     owner: String? = null,
 ) {
     val context = LocalContext.current
+    var resultHandled by rememberSaveable { mutableStateOf(false) }
     val launcher = rememberLauncherForActivityResult(PickVisualMedia()) { uri: Uri? ->
+        if (resultHandled) return@rememberLauncherForActivityResult
+        resultHandled = true
         if (!AuthSessionRuntime.isOwner(context, owner)) {
             onCancel()
             return@rememberLauncherForActivityResult
@@ -43,6 +46,7 @@ fun PhotoPickerTestScreen(
                 (context as? Activity)?.finish()
             } catch (_: Exception) {
                 Toast.makeText(context, "분석 화면을 열지 못했습니다. 다시 시도해 주세요.", Toast.LENGTH_LONG).show()
+                onCancel()
             }
         }
     }

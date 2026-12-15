@@ -5,6 +5,7 @@ import android.content.Intent
 import com.dundueni.app.data.auth.AuthSessionRuntime
 import com.dundueni.app.feature.analysis.bindInspectionOwner
 import com.dundueni.app.feature.analysis.requireInspectionOwner
+import com.dundueni.app.feature.floatingbutton.FloatingButtonService
 import android.media.projection.MediaProjectionConfig
 import android.media.projection.MediaProjectionManager
 import android.os.Build
@@ -55,23 +56,22 @@ class MediaProjectionTestActivity : ComponentActivity() {
             if (completed || !permissionRequested) return@registerForActivityResult
             completed = true
             if (result.resultCode == RESULT_OK && result.data != null) {
-                // Do not start an orphan FGS if the floating flow was cancelled/destroyed.
-                confirmOwner(CHECK_REQUEST) {
-                    if (!AuthSessionRuntime.isOwner(this, sessionOwner)) { finish(); return@confirmOwner }
+                val token = intent.getStringExtra(MediaProjectionService.EXTRA_REQUEST_TOKEN)
+                if (AuthSessionRuntime.isOwner(this, sessionOwner) && FloatingButtonService.claimCaptureApproval(token)) {
                     try {
-                        // 승인 결과를 캡처 서비스에 넘겨 화면 공유 세션을 시작하게 한다.
                         ContextCompat.startForegroundService(this,
                             Intent(this, MediaProjectionService::class.java).bindInspectionOwner(this, sessionOwner).apply {
+                                putExtra(MediaProjectionService.EXTRA_REQUEST_TOKEN, token)
                                 putExtra(MediaProjectionService.EXTRA_RESULT_CODE, result.resultCode)
                                 putExtra(MediaProjectionService.EXTRA_DATA, result.data)
                             })
                         serviceStarted = true
-                    } catch (error: Exception) {
+                    } catch (error: RuntimeException) {
                         Log.e("ProjectionPermission", "캡처 서비스 시작 실패", error)
                         failureCode = CAPTURE_SERVICE_START_FAILED
                     }
-                    finish()
                 }
+                finish()
             } else {
                 finish()
             }
@@ -109,6 +109,7 @@ class MediaProjectionTestActivity : ComponentActivity() {
     }
 
     private fun requestScreenShare() {
+        if (permissionRequested) return
         if (!AuthSessionRuntime.isOwner(this, sessionOwner)) {
             finish()
             return
