@@ -61,8 +61,8 @@ internal fun ResultImageLayout(
     modifier: Modifier = Modifier,
     actions: @Composable ColumnScope.(onSave: () -> Unit, canSave: Boolean) -> Unit,
     saveEnabled: Boolean = true,
-    imageContentAtClick: (() -> (@Composable () -> Unit))? = null,
-    content: @Composable ColumnScope.(forImage: Boolean) -> Unit,
+    exportAtClick: () -> ResultImageExport,
+    content: @Composable ColumnScope.() -> Unit,
 ) {
     val context = LocalContext.current
     val view = LocalView.current
@@ -76,13 +76,16 @@ internal fun ResultImageLayout(
     var saving by remember { mutableStateOf(false) }
     var pendingCapture by remember { mutableStateOf<(() -> Bitmap)?>(null) }
 
-    fun finishSaving(success: Boolean) {
+    fun finishSaving(success: Boolean, permissionDenied: Boolean = false) {
         saving = false
         snackbar.currentSnackbarData?.dismiss()
         scope.launch {
             snackbar.showSnackbar(
-                message = if (success) "검사 결과 이미지가 저장되었어요."
-                    else "이미지 저장에 실패했어요. 다시 시도해 주세요.",
+                message = when {
+                    success -> "검사 결과 이미지가 저장되었어요."
+                    permissionDenied -> "이미지를 저장하려면 저장소 권한을 허용해 주세요."
+                    else -> "이미지 저장에 실패했어요. 다시 시도해 주세요."
+                },
                 duration = SnackbarDuration.Short,
             )
         }
@@ -115,7 +118,7 @@ internal fun ResultImageLayout(
             val capture = pendingCapture
             pendingCapture = null
             if (capture != null) {
-                if (granted) save(capture) else finishSaving(false)
+                if (granted) save(capture) else finishSaving(false, permissionDenied = true)
             }
         }
     } else null
@@ -129,12 +132,12 @@ internal fun ResultImageLayout(
                 .padding(contentPadding),
             verticalArrangement = spacing,
         ) {
-            content(false)
+            content()
             actions(
                 {
                     if (!preview && saveEnabled && !saving && widthPx > 0) {
                         val widthAtClick = widthPx
-                        val imageContent = imageContentAtClick?.invoke()
+                        val export = exportAtClick()
                         val capture = {
                             renderResultBitmap(view, parentComposition, widthAtClick) {
                                 CompositionLocalProvider(LocalDensity provides density, LocalEasyMode provides easy) {
@@ -143,7 +146,7 @@ internal fun ResultImageLayout(
                                         verticalArrangement = spacing,
                                     ) {
                                         Text(title, color = BrandInk, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
-                                        if (imageContent == null) content(true) else imageContent()
+                                        ResultImageExportContent(export)
                                     }
                                 }
                             }

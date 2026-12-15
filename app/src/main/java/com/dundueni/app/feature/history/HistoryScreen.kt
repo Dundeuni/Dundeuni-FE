@@ -47,6 +47,8 @@ import com.dundueni.app.feature.analysisresult.ImageInspectionContent
 import com.dundueni.app.feature.analysisresult.ImageSummaryUiState
 import com.dundueni.app.feature.analysisresult.PhoneInspectionContent
 import com.dundueni.app.feature.analysisresult.ResultImageLayout
+import com.dundueni.app.feature.analysisresult.toImageExport
+import com.dundueni.app.feature.analysisresult.waitsForImageSummary
 import com.dundueni.app.feature.analysisresult.TextInspectionContent
 import com.dundueni.app.feature.analysisresult.ResultGlyph
 import com.dundueni.app.feature.analysisresult.ResultIcon
@@ -497,23 +499,34 @@ internal fun HistoryResultDetail(
     }
 
     val record = detail.record
+    val result = detail.result
+    val summaryState = detail.imageSummaryStatus?.let {
+        ImageSummaryUiState(it, checking = refreshingImageSummary, showRetry = it == ImageSummaryResult.Pending)
+    }
     ResultImageLayout(
         title = "${record.title} 결과",
         maxWidth = 512.dp,
         contentPadding = PaddingValues(16.dp),
         modifier = detailModifier,
+        saveEnabled = result != null && !refreshingImageSummary && !result.waitsForImageSummary(summaryState, null),
+        exportAtClick = {
+            checkNotNull(result).toImageExport(
+                includeScreenText = false,
+                inspectedAt = detail.completedAt ?: Instant.ofEpochMilli(record.savedAt),
+            )
+        },
         actions = { onSave, canSave ->
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 onDelete?.let { DeleteHistoryButton(it) }
                 HistorySaveImageButton(onSave, canSave)
             }
         },
-    ) { forImage ->
+    ) {
         val zone = ZoneId.systemDefault()
         val dateFormat = DateTimeFormatter.ofPattern("yyyy.MM.dd HH:mm")
         val date = (detail.completedAt ?: Instant.ofEpochMilli(record.savedAt)).atZone(zone).format(dateFormat)
         Text("검사 일시 · $date", color = Muted, fontSize = if (easy) 16.sp else 13.sp)
-        if (!forImage && (record.type == HistoryType.IMAGE || record.type == HistoryType.SCREEN)) {
+        if (record.type == HistoryType.IMAGE || record.type == HistoryType.SCREEN) {
             detail.expiresAt?.let { expiration ->
                 Text(
                     "보관 기한 · ${expiration.atZone(zone).format(dateFormat)}",
@@ -526,27 +539,19 @@ internal fun HistoryResultDetail(
             Text("분석 출처 · 화면 캡처", color = Muted, fontSize = if (easy) 16.sp else 13.sp)
         }
 
-        val result = detail.result
-        val retry = onRetry.takeUnless { forImage }
         when {
             result?.historyType == HistoryType.TEXT -> TextInspectionContent(result, fromHistory = true)
             result?.historyType == HistoryType.IMAGE || result?.historyType == HistoryType.SCREEN -> {
                 ImageInspectionContent(
                     result,
-                    summaryState = detail.imageSummaryStatus?.let {
-                        ImageSummaryUiState(
-                            result = it,
-                            checking = refreshingImageSummary,
-                            showRetry = it == ImageSummaryResult.Pending,
-                        )
-                    },
-                    onCheckSummary = retry,
+                    summaryState = summaryState,
+                    onCheckSummary = onRetry,
                     fromHistory = true,
                 )
             }
             result?.historyType == HistoryType.PHONE -> PhoneInspectionContent(result)
             record.status == "QUEUED" || record.status == "ANALYZING" ->
-                EmptyPanel("분석 중이에요", "분석이 완료되면 결과를 확인할 수 있어요.", "다시 확인", retry, easy)
+                EmptyPanel("분석 중이에요", "분석이 완료되면 결과를 확인할 수 있어요.", "다시 확인", onRetry, easy)
             record.status == "FAILED" || detail.imageResultStatus == "FAILED" -> Notice("분석에 실패했어요.", easy)
             else -> {
                 if (record.evidence.isNotEmpty()) {
@@ -605,6 +610,7 @@ private fun LocalHistoryDetail(record: HistoryRecord, easy: Boolean, error: Stri
         maxWidth = 600.dp,
         contentPadding = PaddingValues(20.dp),
         modifier = Modifier.testTag("history-detail"),
+        exportAtClick = { record.toImageExport() },
         actions = { onSave, canSave ->
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 HistoryActionButton("목록으로 돌아가기", onBack)
@@ -612,8 +618,8 @@ private fun LocalHistoryDetail(record: HistoryRecord, easy: Boolean, error: Stri
                 HistorySaveImageButton(onSave, canSave)
             }
         },
-    ) { forImage ->
-        if (error != null && !forImage) {
+    ) {
+        if (error != null) {
             EmptyPanel("기록을 확인하지 못했어요", error, "다시 시도", onRetry, easy)
         }
         Panel {

@@ -1,5 +1,6 @@
-﻿package com.dundueni.app.feature.capture
+package com.dundueni.app.feature.capture
 
+import android.app.AlertDialog
 import android.content.Intent
 import com.dundueni.app.data.auth.AuthSessionRuntime
 import com.dundueni.app.feature.analysis.bindInspectionOwner
@@ -45,12 +46,13 @@ class MediaProjectionTestActivity : ComponentActivity() {
     private var serviceStarted = false
     private var failureCode = 0
     private var permissionRequested = false
+    private var disclosure: AlertDialog? = null
     private val handler = Handler(Looper.getMainLooper())
     private val ownerTimeout = Runnable { finish() }
     private var sessionOwner: String? = null
     private val captureLauncher =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-            if (completed) return@registerForActivityResult
+            if (completed || !permissionRequested) return@registerForActivityResult
             completed = true
             if (result.resultCode == RESULT_OK && result.data != null) {
                 // Do not start an orphan FGS if the floating flow was cancelled/destroyed.
@@ -92,22 +94,39 @@ class MediaProjectionTestActivity : ComponentActivity() {
         confirmOwner(PERMISSION_OPENED) {
             // Activity Result registry restores the in-flight request on recreation.
             if (permissionRequested) return@confirmOwner
-            permissionRequested = true
-            try {
-                // 화면을 직접 읽기 전에 Android가 제공하는 사용자 승인 창을 준비한다.
-                val manager = getSystemService(MediaProjectionManager::class.java)
-                val captureIntent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                    manager.createScreenCaptureIntent(MediaProjectionConfig.createConfigForDefaultDisplay())
-                } else {
-                    manager.createScreenCaptureIntent()
-                }
-                captureLauncher.launch(captureIntent)
-            } catch (error: Exception) {
-                Log.e("ProjectionPermission", "화면 공유 승인 화면 실행 실패", error)
-                failureCode = PERMISSION_LAUNCH_FAILED
-                completed = true
-                finish()
+            disclosure = AlertDialog.Builder(this)
+                .setTitle("화면 검사 전 확인")
+                .setMessage(
+                    "화면 공유를 승인하면 검사 대상 선택 전에 전체 화면 캡처 이미지가 분석 서버로 전송돼요. " +
+                        "부분 검사는 그 전송이 끝난 뒤에 선택할 수 있어요. " +
+                        "계속하기 전에 화면에 보이는 개인정보를 가려 주세요.",
+                )
+                .setNegativeButton("취소") { _, _ -> finish() }
+                .setPositiveButton("계속") { _, _ -> confirmOwner(CHECK_REQUEST, ::requestScreenShare) }
+                .setOnCancelListener { finish() }
+                .show()
+        }
+    }
+
+    private fun requestScreenShare() {
+        if (!AuthSessionRuntime.isOwner(this, sessionOwner)) {
+            finish()
+            return
+        }
+        permissionRequested = true
+        try {
+            val manager = getSystemService(MediaProjectionManager::class.java)
+            val captureIntent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                manager.createScreenCaptureIntent(MediaProjectionConfig.createConfigForDefaultDisplay())
+            } else {
+                manager.createScreenCaptureIntent()
             }
+            captureLauncher.launch(captureIntent)
+        } catch (error: Exception) {
+            Log.e("ProjectionPermission", "화면 공유 승인 화면 실행 실패", error)
+            failureCode = PERMISSION_LAUNCH_FAILED
+            completed = true
+            finish()
         }
     }
 
@@ -134,6 +153,7 @@ class MediaProjectionTestActivity : ComponentActivity() {
 
     override fun onDestroy() {
         handler.removeCallbacks(ownerTimeout)
+        disclosure?.dismiss()
         super.onDestroy()
         // Do not arm capture while this Activity is still alive, or on configuration change.
         if (!isChangingConfigurations) {

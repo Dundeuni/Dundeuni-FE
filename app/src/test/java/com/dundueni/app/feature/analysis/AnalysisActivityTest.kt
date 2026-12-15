@@ -63,7 +63,7 @@ class AnalysisActivityTest {
     }
 
     @Test fun capturedPngLaunchReachesResultAndCleansUpOnClose() {
-        val file = File.createTempFile("capture_", ".png", AnalysisActivity.captureDirectory(context))
+        val file = File.createTempFile("capture_", ".png", AnalysisActivity.captureDirectory(context, java.util.UUID.randomUUID().toString()))
         val bitmap = Bitmap.createBitmap(2, 2, Bitmap.Config.ARGB_8888)
         try {
             file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }

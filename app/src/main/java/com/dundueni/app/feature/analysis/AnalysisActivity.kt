@@ -86,8 +86,7 @@ class AnalysisActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         val owner = requireInspectionOwner() ?: return
         val captureName = intent.getStringExtra(EXTRA_CAPTURE_FILENAME)
-        captureFile = captureName?.takeIf { it.startsWith("capture_") && it == File(it).name }
-            ?.let { File(captureDirectory(this, owner), it) }
+        captureFile = captureName?.let { resolveCapture(this, owner, it) }
         if (captureName != null && captureFile?.isFile != true ||
             captureName == null && intent.data?.scheme != "content") {
             finish()
@@ -108,7 +107,7 @@ class AnalysisActivity : ComponentActivity() {
             }
         })[AnalysisViewModel::class.java]
 
-        // 회전 시 진행 중 요청/결과는 ViewModel에서 유지합니다. 프로세스 재생성 시에는 재시도합니다.
+        // A rotation keeps the ViewModel and capture. Process restart requires a new capture.
         if (viewModel.uiState.value == AnalysisUiState.Idle) {
             if (showLimitIfExhausted(this)) { finish(); return }
             startAnalysis()
@@ -208,7 +207,7 @@ class AnalysisActivity : ComponentActivity() {
 
     @Deprecated("Uses the Activity back callback for upload cleanup")
     override fun onBackPressed() {
-        closeAnalysis()
+        if (::viewModel.isInitialized) closeAnalysis() else finish()
     }
 
     override fun onDestroy() {
@@ -220,10 +219,23 @@ class AnalysisActivity : ComponentActivity() {
     companion object {
         private const val EXTRA_CAPTURE_FILENAME = "analysis_capture_filename"
         private const val EXTRA_SUSPEND_FLOATING_BUTTON = "suspend_floating_button"
-        internal fun captureDirectory(context: Context): File = File(context.cacheDir, "analysis_captures").apply { mkdirs() }
+        private val captureNamePattern = Regex("capture_[0-9]+[.]png")
 
         internal fun captureDirectory(context: Context, owner: String): File =
-            SessionArtifacts.directory(context, "analysis_captures", owner).apply { mkdirs() }
+            SessionArtifacts.directory(context, SessionArtifacts.CAPTURE_ROOT, owner).apply { mkdirs() }
+
+        internal fun resolveCapture(context: Context, owner: String, name: String): File? {
+            if (!captureNamePattern.matches(name) || !AuthSessionRuntime.isOwner(context, owner)) return null
+            val directory = SessionArtifacts.directory(context, SessionArtifacts.CAPTURE_ROOT, owner)
+            val candidate = File(directory, name)
+            return try {
+                val canonicalRoot = File(context.cacheDir.canonicalFile, SessionArtifacts.CAPTURE_ROOT)
+                val expected = File(File(canonicalRoot, owner), name)
+                candidate.takeIf { it.canonicalFile == expected && it.isFile }
+            } catch (_: IOException) {
+                null
+            }
+        }
 
         fun forPhoto(context: Context, uri: Uri, suspendFloatingButton: Boolean = false,
                      owner: String? = AuthSessionRuntime.owner(context)): Intent = Intent(context, AnalysisActivity::class.java)
@@ -236,7 +248,7 @@ class AnalysisActivity : ComponentActivity() {
 
         fun forCapture(context: Context, file: File, owner: String? = AuthSessionRuntime.owner(context)): Intent =
             Intent(context, AnalysisActivity::class.java).bindInspectionOwner(context, owner).apply {
-            if (owner != null) require(file.parentFile?.canonicalFile == captureDirectory(context, owner).canonicalFile)
+            require(owner != null && resolveCapture(context, owner, file.name) == file.absoluteFile)
             putExtra(EXTRA_CAPTURE_FILENAME, file.name)
             putExtra(EXTRA_SUSPEND_FLOATING_BUTTON, true)
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS)

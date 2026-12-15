@@ -1,10 +1,13 @@
 package com.dundueni.app.feature.analysisresult
 
-import com.dundueni.app.data.model.ImageAnalysisSummary
-import com.dundueni.app.data.model.ImageModelDetails
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
 import com.dundueni.app.data.repository.ImageSummaryResult
 import com.dundueni.app.feature.analysis.ScreenResultType
+import com.dundueni.app.feature.analysis.textDisplayRiskLevel
+import com.dundueni.app.feature.history.HistoryRecord
 import com.dundueni.app.feature.history.HistoryType
+import com.dundueni.app.ui.theme.BrandInk
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -15,72 +18,65 @@ internal fun AnalysisResult.waitsForImageSummary(
 ): Boolean {
     val showsImage = historyType == HistoryType.IMAGE ||
         historyType == HistoryType.SCREEN && screenResultType != ScreenResultType.TEXT
-    return showsImage && if (state == null) {
-        initialImageSummary() == ImageSummaryResult.Pending
-    } else {
-        state.checking && (state.result == ImageSummaryResult.Pending || state.result == ImageSummaryResult.LookupError)
-    }
+    return showsImage && (state?.checking ?: (initialImageSummary() == ImageSummaryResult.Pending))
 }
 
-internal fun AnalysisResult.toImageExport(state: ImageSummaryUiState?): AnalysisResult {
-    val summaryResult = if (state == null) initialImageSummary() else state.result
-    val completed = summaryResult as? ImageSummaryResult.Completed
-    val originalValues = buildList {
-        addAll(listOfNotNull(sourceText, sourceUrl))
-        if (historyType == HistoryType.PHONE) add(targetLabel)
-        extractedPhoneNumbers.forEach { phone ->
-            add(phone.phoneNumber)
-            add(phone.displayNumber)
+internal data class ResultImageExport(val inspectedAt: Instant?, val lines: List<String>)
+
+// Only fixed labels, verdicts, bounded scores and a parsed timestamp reach the export renderer.
+// Free text from any result or history record can quote private inputs, including partial OCR.
+internal fun AnalysisResult.toImageExport(
+    includeScreenImage: Boolean = true,
+    includeScreenText: Boolean = true,
+    inspectedAt: Instant? = analyzedAt?.let { runCatching { Instant.parse(it) }.getOrNull() },
+): ResultImageExport {
+    val lines = buildList {
+        if (historyType == HistoryType.IMAGE || historyType == HistoryType.SCREEN && includeScreenImage) {
+            val level = when (imageOverallDecision) {
+                "GENERATION_OR_MANIPULATION_SUSPECTED" -> RiskLevel.DANGER
+                "INCONCLUSIVE" -> RiskLevel.CAUTION
+                "NO_CLEAR_SIGNAL" -> RiskLevel.SAFE
+                else -> if (historyType == HistoryType.IMAGE) riskLevel else RiskLevel.UNKNOWN
+            }
+            add("이미지 생성·변조 판정 · ${level.label}")
+            imageDecisionLabel(imageGenerationDecision, generation = true)?.let { add(it) }
+            imageDecisionLabel(imageManipulationDecision, generation = false)?.let { add(it) }
+            addScore("AI 생성 점수", imageGenerationDisplayScore)
+            addScore("이미지 변조 점수", imageManipulationDisplayScore)
         }
-    }.filter(String::isNotBlank).distinct().sortedByDescending(String::length)
-
-    fun redact(value: String): String {
-        val withoutOriginals = originalValues.fold(value) { text, original -> text.replace(original, REDACTED) }
-        return phoneNumber.replace(webAddressOrEmail.replace(withoutOriginals, REDACTED), REDACTED)
+        if (historyType == HistoryType.TEXT || historyType == HistoryType.SCREEN && includeScreenText) {
+            add("텍스트 피싱 판정 · ${textDisplayRiskLevel(textDecision).label}")
+            addScore("텍스트 위험 점수", textRiskScore?.times(100))
+        }
+        if (historyType != HistoryType.IMAGE && historyType != HistoryType.TEXT && historyType != HistoryType.SCREEN) {
+            add("${historyType.label} 검사 판정 · ${riskLevel.label}")
+            addScore("사기 위험 점수", fraudScore)
+            addScore("AI 분석 점수", aiScore)
+        }
     }
-
-    fun RiskEvidence.redacted() = copy(title = redact(title), description = redact(description))
-    fun ImageModelDetails.redacted() = copy(reasons = reasons.map(::redact), limitations = emptyList())
-    val summaryAtClick = completed?.details?.let { stored ->
-        stored.copy(
-            summaryStatus = "COMPLETED",
-            summary = stored.summary?.let(::redact),
-            detailedReasons = stored.detailedReasons.map { it.copy(title = redact(it.title), description = redact(it.description)) },
-            actionGuides = stored.actionGuides.map { it.copy(title = redact(it.title), description = redact(it.description)) },
-            reassurance = stored.reassurance?.let(::redact),
-            summaryModel = null,
-        )
-    }
-
-    return copy(
-        summary = redact(summary),
-        textSummary = textSummary?.let(::redact),
-        keyFinding = keyFinding?.let(::redact),
-        guidance = guidance.map(::redact),
-        evidence = evidence.map { it.redacted() },
-        screenTextEvidence = screenTextEvidence.map { it.redacted() },
-        textLimitations = textLimitations.map(::redact),
-        imageGenerationDetails = imageGenerationDetails?.redacted(),
-        imageManipulationDetails = imageManipulationDetails?.redacted(),
-        imageOverallDecisionLabel = imageOverallDecisionLabel?.let(::redact),
-        imageSummary = summaryAtClick ?: imageSummary?.let { ImageAnalysisSummary() },
-        sourceText = null,
-        sourceUrl = null,
-        targetLabel = "",
-        extractedPhoneNumbers = emptyList(),
-        aiRiskLabel = null,
-        textReasonCodes = null,
-    )
+    return ResultImageExport(inspectedAt, lines)
 }
 
-internal fun formatImageInspectionTime(value: String?, zone: ZoneId = ZoneId.systemDefault()): String? =
-    value?.let { runCatching { dateFormat.format(Instant.parse(it).atZone(zone)) }.getOrNull() }
+internal fun HistoryRecord.toImageExport() = ResultImageExport(
+    Instant.ofEpochMilli(savedAt),
+    buildList {
+        add("${type.label} 검사 판정 · ${riskLevel.label}")
+        addScore("사기 위험 점수", fraudScore)
+        addScore("AI 분석 점수", aiScore)
+        if (aiLikelihood != AiLikelihood.UNKNOWN) add("AI 분석 단계 · ${aiLikelihood.label}")
+    },
+)
 
-private const val REDACTED = "[가림]"
-private val dateFormat = DateTimeFormatter.ofPattern("yyyy.MM.dd HH:mm")
-private val phoneNumber = Regex(
-    """(?<!\d)(?:(?:\+82[ .-]?(?:0[ .-]?)?|\(?0)(?:1[016-9]|2|[3-6][1-5]|50\d?|60|70|80)\)?[ .-]?\d{3,4}[ .-]?\d{4}|1[568]\d{2}[ .-]?\d{4})(?!\d)""",
-)
-private val webAddressOrEmail = Regex(
-    """(?i)(?:https?://|www\.)[^\s<>"]+|[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}""",
-)
+private fun MutableList<String>.addScore(label: String, value: Double?) {
+    value?.takeIf { it in 0.0..100.0 }?.let { add("$label · ${formatScore(it)}/100") }
+}
+
+private val inspectionTimeFormat = DateTimeFormatter.ofPattern("yyyy.MM.dd HH:mm")
+
+@Composable
+internal fun ResultImageExportContent(export: ResultImageExport) {
+    export.inspectedAt?.let {
+        Text("검사 일시 · ${inspectionTimeFormat.format(it.atZone(ZoneId.systemDefault()))}", color = BrandInk)
+    }
+    export.lines.forEach { Text(it, color = BrandInk) }
+}

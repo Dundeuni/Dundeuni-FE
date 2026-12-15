@@ -351,7 +351,7 @@ private fun AnalysisSelectionScreen(
                         color = BrandInk,
                     )
                     Text(
-                        if (fromScreen) "이미지 전체를 검사하거나, 표시된 사진 또는 텍스트 영역을 선택할 수 있어요."
+                        if (fromScreen) "전체 화면 캡처가 분석 서버로 전송됐어요. 전체 화면 결과를 보거나, 표시된 사진 또는 텍스트 영역을 추가로 검사할 수 있어요."
                         else "이미지 전체를 검사하거나, 표시된 사진 영역을 하나 선택할 수 있어요.",
                         style = if (easy) typography.titleMedium else typography.bodyLarge,
                         color = SecondaryInk,

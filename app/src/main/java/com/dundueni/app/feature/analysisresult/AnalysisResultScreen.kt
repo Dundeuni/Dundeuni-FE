@@ -100,17 +100,11 @@ fun AnalysisResultScreen(
             },
             saveEnabled = hasExportableContent && (isDemo || imageAnalysisError != null ||
                 !result.waitsForImageSummary(imageSummary, screenResultType)),
-            imageContentAtClick = {
-                val resultAtClick = result
-                val summaryAtClick = imageSummary
-                val exportContent: @Composable () -> Unit = {
-                    AnalysisResultContent(
-                        resultAtClick.toImageExport(summaryAtClick),
-                        isDemo, imageAnalysisError, screenCropError, screenResultType,
-                        forImage = true,
-                    )
-                }
-                exportContent
+            exportAtClick = {
+                result.toImageExport(
+                    includeScreenImage = screenResultType != ScreenResultType.TEXT && imageAnalysisError == null,
+                    includeScreenText = screenResultType != ScreenResultType.IMAGE && screenCropError == null,
+                )
             },
         ) {
             AnalysisResultContent(
@@ -132,32 +126,24 @@ private fun AnalysisResultContent(
     onCheckImageSummary: (() -> Unit)? = null,
     onInspectPhone: ((String) -> Unit)? = null,
     phoneInspectionInProgress: Boolean = false,
-    forImage: Boolean = false,
 ) {
-    if (forImage) {
-        formatImageInspectionTime(result.analyzedAt)?.let { InspectionText("검사 일시 · $it") }
-    }
-    val onCheckSummary = onCheckImageSummary.takeUnless { forImage }
-    val selectPhone = onInspectPhone.takeUnless { forImage }
-    val phoneNumbers = if (forImage) emptyList() else result.selectablePhoneNumbers(screenResultType)
+    val phoneNumbers = result.selectablePhoneNumbers(screenResultType)
     when (result.historyType.takeUnless { isDemo }) {
-        HistoryType.IMAGE -> if (!forImage || imageAnalysisError == null) {
-            ImageInspectionContent(result, imageAnalysisError, imageSummary, onCheckSummary)
-        }
+        HistoryType.IMAGE -> ImageInspectionContent(result, imageAnalysisError, imageSummary, onCheckImageSummary)
         HistoryType.TEXT -> TextInspectionContent(
-            result, phoneNumbers = phoneNumbers, onInspectPhone = selectPhone,
-            phoneInspectionInProgress = phoneInspectionInProgress, forImage = forImage,
+            result, phoneNumbers = phoneNumbers, onInspectPhone = onInspectPhone,
+            phoneInspectionInProgress = phoneInspectionInProgress,
         )
         HistoryType.PHONE -> PhoneInspectionContent(result)
         HistoryType.SCREEN -> {
-            if (screenResultType != ScreenResultType.TEXT && (!forImage || imageAnalysisError == null)) {
-                ImageInspectionContent(result, imageAnalysisError, imageSummary, onCheckSummary)
+            if (screenResultType != ScreenResultType.TEXT) {
+                ImageInspectionContent(result, imageAnalysisError, imageSummary, onCheckImageSummary)
             }
-            if (screenResultType != ScreenResultType.IMAGE && (!forImage || screenCropError == null)) {
+            if (screenResultType != ScreenResultType.IMAGE) {
                 TextInspectionContent(
                     result, screenCropError, screenCrop = true,
-                    phoneNumbers = phoneNumbers, onInspectPhone = selectPhone,
-                    phoneInspectionInProgress = phoneInspectionInProgress, forImage = forImage,
+                    phoneNumbers = phoneNumbers, onInspectPhone = onInspectPhone,
+                    phoneInspectionInProgress = phoneInspectionInProgress,
                 )
             }
         }
@@ -591,11 +577,10 @@ internal fun TextInspectionContent(
     phoneNumbers: List<ExtractedPhoneNumber> = emptyList(),
     onInspectPhone: ((String) -> Unit)? = null,
     phoneInspectionInProgress: Boolean = false,
-    forImage: Boolean = false,
 ) {
     val title = if (screenCrop) "화면 문자 피싱 분석" else "텍스트 피싱 분석"
     // A combined Screen result stores the image summary and guides in these shared fields.
-    val summary = (result.textSummary.takeIf { forImage } ?: result.summary.takeUnless { screenCrop }).orEmpty()
+    val summary = result.summary.takeUnless { screenCrop }.orEmpty()
     if (error == null) {
         TextInspectionSummary(result.textDecision, result.keyFinding ?: title, summary)
     }
@@ -955,7 +940,7 @@ private fun ImageModelCard(
     }
 }
 
-private fun imageDecisionLabel(decision: String?, generation: Boolean): String? =
+internal fun imageDecisionLabel(decision: String?, generation: Boolean): String? =
     when (decision?.trim()?.uppercase(Locale.ROOT)) {
         "AI_GENERATED_SUSPECTED" -> if (generation) "AI 생성 의심" else null
         "NO_CLEAR_GENERATION_SIGNAL" -> if (generation) "뚜렷한 AI 생성 신호 없음" else null

@@ -86,7 +86,6 @@ fun SettingsScreen(onNavigationSelected: (HomeDestination) -> Unit) {
     }
     val initialHaptics = remember { prefs.getBoolean(FloatingButtonPreferences.KEY_HAPTICS, true) }
     val initialLocalBackup = remember { prefs.getBoolean("local_backup", true) }
-    val initialRetention = remember { prefs.getString("retention", "90일 보관") ?: "90일 보관" }
     var buttonSize by remember { mutableStateOf(initialButtonSize) }
     var appliedButtonSize by remember { mutableStateOf(initialButtonSize) }
     var edgeSnap by remember { mutableStateOf(initialEdgeSnap) }
@@ -99,10 +98,7 @@ fun SettingsScreen(onNavigationSelected: (HomeDestination) -> Unit) {
     var appliedHaptics by remember { mutableStateOf(initialHaptics) }
     var localBackup by remember { mutableStateOf(initialLocalBackup) }
     var appliedLocalBackup by remember { mutableStateOf(initialLocalBackup) }
-    var retention by remember { mutableStateOf(initialRetention) }
-    var appliedRetention by remember { mutableStateOf(initialRetention) }
     var showClear by remember { mutableStateOf(false) }
-    var showRetention by remember { mutableStateOf(false) }
     var dialog by remember { mutableStateOf<Pair<String, String>?>(null) }
     var family by remember {
         mutableStateOf(runCatching { account?.readFamilyContacts().orEmpty() }.getOrDefault(emptyList()))
@@ -120,7 +116,6 @@ fun SettingsScreen(onNavigationSelected: (HomeDestination) -> Unit) {
         fontSize != appliedFontSize ||
         haptics != appliedHaptics ||
         localBackup != appliedLocalBackup ||
-        retention != appliedRetention ||
         family != appliedFamily
 
     fun applySettings() {
@@ -131,7 +126,6 @@ fun SettingsScreen(onNavigationSelected: (HomeDestination) -> Unit) {
             .putString(FloatingButtonPreferences.KEY_FONT_SIZE, fontSize)
             .putBoolean(FloatingButtonPreferences.KEY_HAPTICS, haptics)
             .putBoolean("local_backup", localBackup)
-            .putString("retention", retention)
         if (family != appliedFamily) {
             val familyJson = JSONArray().apply {
                 family.forEach { (name, phone) -> put(JSONObject().put("name", name).put("phone", phone)) }
@@ -148,7 +142,6 @@ fun SettingsScreen(onNavigationSelected: (HomeDestination) -> Unit) {
         appliedFontSize = fontSize
         appliedHaptics = haptics
         appliedLocalBackup = localBackup
-        appliedRetention = retention
         appliedFamily = family
         onNavigationSelected(HomeDestination.HOME)
     }
@@ -259,11 +252,15 @@ fun SettingsScreen(onNavigationSelected: (HomeDestination) -> Unit) {
                                     color = Muted, fontSize = 11.sp, lineHeight = 16.sp)
                             }
                         } else SettingToggle("검사 기록 기기 내 안전 보관", "기록은 기기에 저장됩니다 · 보관 정책 토글 연동 준비 중", localBackup, badge = "온디바이스") { localBackup = it }
-                        SettingAction("분석 캡처 이미지 즉시 영구 파기 원칙", "분석 종료 시 임시 캡처 파일 정리", "✓") { dialog = "캡처 이미지 파기 정책" to "화면 캡처는 분석을 위해 앱 캐시에 임시 파일로 전달되며, 분석 화면이 종료될 때 삭제됩니다. 검사 기록에는 캡처 이미지가 저장되지 않습니다." }
-                        SettingAction("검사 기록 보관 주기", "보관주기 선택 UI · 자동 삭제 연동 준비 중", retention) { showRetention = true }
+                        SettingAction("기기 내 임시 캡처 파일", "분석 화면 종료 시 정리", "✓") {
+                            dialog = "기기 내 임시 캡처 파일" to "전체 화면 캡처는 분석 서버로 전송돼요. 앱의 임시 캡처 파일은 분석 화면을 닫거나 앱 프로세스를 다시 시작할 때 정리돼요."
+                        }
+                        SettingAction("기기 내 검사 기록 보관", "자동 삭제 기능 미지원", "안내") {
+                            dialog = "기기 내 검사 기록 보관" to "이 앱에서 기기 내 검사 기록을 자동으로 삭제하는 기능은 아직 제공되지 않아요. 아래에서 현재 계정의 기기 내 기록을 직접 지울 수 있어요."
+                        }
                         Row(Modifier.fillMaxWidth().background(Color(0xFFFFF8F7)).clickable { showClear = true }.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Column(Modifier.weight(1f)) { Text("전체 데이터 및 검사 이력 비우기", color = Color(0xFFCA2424), fontWeight = FontWeight.Bold); Text("저장된 모든 기록을 영구 삭제합니다", color = Color(0xFFB66A6A), fontSize = 11.sp) }
-                            Button(onClick = { showClear = true }, colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFBE1E24)), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 7.dp)) { Text("초기화") }
+                            Column(Modifier.weight(1f)) { Text("기기 내 검사 기록 지우기", color = Color(0xFFCA2424), fontWeight = FontWeight.Bold); Text("현재 계정의 기기 내 기록만 삭제해요", color = Color(0xFFB66A6A), fontSize = 11.sp) }
+                            Button(onClick = { showClear = true }, colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFBE1E24)), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 7.dp)) { Text("지우기") }
                         }
                     }
                 }
@@ -306,34 +303,17 @@ fun SettingsScreen(onNavigationSelected: (HomeDestination) -> Unit) {
     }
     if (showClear) AlertDialog(
         onDismissRequest = { showClear = false },
-        title = { Text("전체 데이터 삭제") },
-        text = { Text("저장된 검사 이력을 모두 삭제할까요? 삭제한 기록은 복구할 수 없습니다.") },
+        title = { Text("기기 내 검사 기록 삭제") },
+        text = { Text("현재 계정의 기기 내 검사 기록만 삭제할까요? 서버 기록, 갤러리에 저장한 이미지, 계정은 삭제되지 않아요.") },
         confirmButton = {
             TextButton(onClick = {
-                HistoryStore.forAccount(context).clear()
+                val deleted = runCatching { HistoryStore.forAccount(context).clear() }.getOrDefault(false)
                 showClear = false
-                dialog = "삭제 완료" to "기기 내 검사 기록을 삭제했습니다."
+                dialog = if (deleted) "삭제 완료" to "현재 계정의 기기 내 검사 기록을 삭제했어요."
+                else "삭제 실패" to "로그인 상태를 확인한 뒤 다시 시도해 주세요."
             }) { Text("삭제", color = Color.Red) }
         },
         dismissButton = { TextButton(onClick = { showClear = false }) { Text("취소") } },
-    )
-    if (showRetention) AlertDialog(
-        onDismissRequest = { showRetention = false },
-        title = { Text("검사 기록 보관 주기") },
-        text = {
-            Column {
-                listOf("30일 보관", "90일 보관", "1년 보관", "직접 삭제").forEach { value ->
-                    Row(Modifier.fillMaxWidth().clickable {
-                        retention = value
-                        showRetention = false
-                    }.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        RadioButton(retention == value, { retention = value; showRetention = false })
-                        Text(value)
-                    }
-                }
-            }
-        },
-        confirmButton = {},
     )
     dialog?.let { (title, message) -> AlertDialog(
         onDismissRequest = { dialog = null }, title = { Text(title) }, text = { Text(message) },
