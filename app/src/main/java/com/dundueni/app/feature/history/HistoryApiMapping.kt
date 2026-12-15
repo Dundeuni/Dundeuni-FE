@@ -59,7 +59,8 @@ internal fun HistoryDetailDto.toRecordDetail(): HistoryRecordDetail {
         evidence = descriptions,
     )
     if (kind == HistoryType.IMAGE || kind == HistoryType.SCREEN) return toImageRecordDetail(record)
-    if (status != "COMPLETED") return HistoryRecordDetail(record, null)
+    val metadata = HistoryRecordDetail(record, null, completedAt = completedAt.toStoredInstant())
+    if (status != "COMPLETED") return metadata
     return when (kind) {
         HistoryType.TEXT -> {
             val result = stored?.let {
@@ -75,7 +76,7 @@ internal fun HistoryDetailDto.toRecordDetail(): HistoryRecordDetail {
                     ),
                 ).toDomain().toTextResult(it.textPreview?.takeIf(String::isNotBlank))
             }
-            HistoryRecordDetail(record, result)
+            metadata.copy(result = result)
         }
         HistoryType.PHONE -> {
             val result = stored?.let {
@@ -95,9 +96,9 @@ internal fun HistoryDetailDto.toRecordDetail(): HistoryRecordDetail {
                     analyzedAt = it.analyzedAt ?: completedAt ?: createdAt,
                 )
             }
-            HistoryRecordDetail(record, result)
+            metadata.copy(result = result, completedAt = stored?.analyzedAt.toStoredInstant() ?: metadata.completedAt)
         }
-        else -> HistoryRecordDetail(record, null)
+        else -> metadata
     }
 }
 

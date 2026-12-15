@@ -21,6 +21,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.dundueni.app.BuildConfig
+import com.dundueni.app.data.auth.AccountPreferences
 import com.dundueni.app.data.auth.AuthSessionRuntime
 import com.dundueni.app.data.auth.AuthSessionSource
 import com.dundueni.app.data.auth.SessionRequestResult
@@ -32,6 +33,7 @@ import com.dundueni.app.feature.history.HistoryStore
 import com.dundueni.app.feature.history.toHistoryRecord
 import com.dundueni.app.feature.home.HomeDestination
 import com.dundueni.app.feature.payment.BasicInspectionQuota
+import com.dundueni.app.feature.phone.PhoneInputValidator
 import com.dundueni.app.feature.settings.readFamilyContacts
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -54,13 +56,15 @@ internal fun MyPageRoute(
     val context = LocalContext.current.applicationContext
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val sessionStore = remember(context) { AuthSessionRuntime.store(context) }
-    val historyStore = remember(context) { HistoryStore.forAccount(context) }
     val quota = remember(context) { BasicInspectionQuota(context) }
     val settings = remember(context) {
         context.getSharedPreferences(FloatingButtonPreferences.PREFERENCES_NAME, Context.MODE_PRIVATE)
     }
     val unauthorizedRevision by AuthSessionRuntime.unauthorizedRevision.collectAsStateWithLifecycle()
-    var session by remember(sessionStore) { mutableStateOf(sessionStore.read()?.takeIf { it.isValid() }) }
+    val sessionRevision = AuthSessionRuntime.sessionRevision.collectAsStateWithLifecycle().value
+    var session by remember(sessionStore, sessionRevision, unauthorizedRevision) {
+        mutableStateOf(sessionStore.read()?.takeIf { it.isValid() })
+    }
     var today by remember { mutableStateOf(startOfToday()) }
     var resumeRevision by remember { mutableIntStateOf(0) }
     var localRevision by remember { mutableIntStateOf(0) }
@@ -111,24 +115,22 @@ internal fun MyPageRoute(
     val startMillis = firstDate.atStartOfDay(today.zone).toInstant().toEpochMilli()
     val endMillis = date.plusDays(1).atStartOfDay(today.zone).toInstant().toEpochMilli()
     val period = startMillis until endMillis
-    var localStats by remember(period) { mutableStateOf<LocalStats?>(null) }
-    LaunchedEffect(period, resumeRevision, localRevision) {
-        localStats = withContext(Dispatchers.IO) {
-            val records = runCatching { historyStore.read() }.getOrNull().orEmpty()
-                .filterNot { it.id.startsWith("link-phone-scan-") }
-            val contacts = runCatching { com.dundueni.app.data.auth.AccountPreferences.current(context)?.readFamilyContacts() }.getOrNull()
+    val backendSession = session?.takeIf { it.source == AuthSessionSource.BACKEND }
+    val userId = backendSession?.userId
+    var localStats by remember(sessionRevision, userId, period) { mutableStateOf<LocalStats?>(null) }
+    LaunchedEffect(sessionRevision, userId, period, resumeRevision, localRevision) {
+        val requestRevision = sessionRevision
+        val loaded = withContext(Dispatchers.IO) {
+            val contacts = runCatching { userId?.let { AccountPreferences(context, it).readFamilyContacts() } }.getOrNull()
             LocalStats(
-                savedInspections = records.takeIf { it.isNotEmpty() }?.count { it.savedAt in period },
-                familyCount = contacts?.count { (_, phone) -> phone.any(Char::isDigit) && '*' !in phone }
-                    ?.takeIf { it > 0 },
+                familyCount = guardianCount(contacts),
                 quotaUsage = quota.usage(),
             )
         }
+        if (AuthSessionRuntime.sessionRevision.value == requestRevision) localStats = loaded
     }
-
-    val backendSession = session?.takeIf { it.source == AuthSessionSource.BACKEND }
     val scope = rememberCoroutineScope()
-    var user by remember(unauthorizedRevision, backendSession?.userId) { mutableStateOf<AuthUser?>(null) }
+    var user by remember(unauthorizedRevision, sessionRevision) { mutableStateOf<AuthUser?>(null) }
     var profileLoading by remember { mutableStateOf(false) }
     var profileFailed by remember { mutableStateOf(false) }
     var profileRetry by remember { mutableIntStateOf(0) }
@@ -174,31 +176,25 @@ internal fun MyPageRoute(
         }
     }
 
-    var serverRecords by remember(backendSession) { mutableStateOf<List<HistoryRecord>?>(null) }
-    var serverHasNext by remember(backendSession) { mutableStateOf(false) }
-    LaunchedEffect(backendSession, resumeRevision, inspectionRevision, today) {
-        if (backendSession != null && BuildConfig.ANALYSIS_API_MODE.equals("REAL", ignoreCase = true)) {
-            serverRecords = try {
-                val (records, hasNext) = withContext(Dispatchers.IO) {
-                    val page = AnalysisFlowDependencies.createHistoryRepository(context).list(limit = HISTORY_LIMIT)
-                    page.items.map { it.toHistoryRecord() } to page.hasNext
+    var inspections by remember(sessionRevision, backendSession?.localId, period, resumeRevision, inspectionRevision) {
+        mutableStateOf<Int?>(null)
+    }
+    LaunchedEffect(sessionRevision, backendSession?.localId, resumeRevision, inspectionRevision, period) {
+        if (backendSession != null && BuildConfig.ANALYSIS_API_MODE.trim().equals("REAL", ignoreCase = true)) {
+            val requestRevision = sessionRevision
+            val count = try {
+                withContext(Dispatchers.IO) {
+                    val page = AnalysisFlowDependencies.createHistoryRepository(context, backendSession.localId)
+                        .list(limit = HISTORY_LIMIT)
+                    monthlyCompletedCount(page.items.map { it.toHistoryRecord() }, page.hasNext, period)
                 }
-                serverHasNext = hasNext
-                records
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
                 null
             }
+            if (AuthSessionRuntime.sessionRevision.value == requestRevision) inspections = count
         }
-    }
-
-    val records = serverRecords
-    val inspections = when {
-        records == null -> localStats?.savedInspections
-        records.isEmpty() -> null
-        serverHasNext && records.none { it.savedAt < startMillis } -> null
-        else -> records.count { it.status == "COMPLETED" && it.savedAt in period }
     }
 
     MyPageScreen(
@@ -224,10 +220,20 @@ internal fun MyPageRoute(
     )
 }
 
+internal fun monthlyCompletedCount(records: List<HistoryRecord>, hasNext: Boolean, period: LongRange): Int? {
+    // The history API sorts by createdAt descending. An older row proves the month is covered.
+    if (hasNext && (records.lastOrNull()?.savedAt?.let { it >= period.first } != false ||
+            records.zipWithNext().any { (newer, older) -> newer.savedAt < older.savedAt })) return null
+    if (records.distinctBy(HistoryRecord::id).size != records.size) return null
+    return records.count { it.status == "COMPLETED" && it.savedAt in period }
+}
+
+internal fun guardianCount(contacts: List<Pair<String, String>>?): Int? =
+    contacts?.count { (_, phone) -> PhoneInputValidator.normalize(phone) != null }?.takeIf { it > 0 }
+
 private fun startOfToday(): ZonedDateTime = ZonedDateTime.now().truncatedTo(ChronoUnit.DAYS)
 
 private data class LocalStats(
-    val savedInspections: Int?,
     val familyCount: Int?,
     val quotaUsage: BasicInspectionQuota.Usage,
 )

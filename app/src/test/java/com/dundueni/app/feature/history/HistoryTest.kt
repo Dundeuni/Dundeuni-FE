@@ -27,6 +27,7 @@ class HistoryTest {
     @Test fun textHistoryUsesStoredPreviewAndClassifierFields() {
         val detail = Gson().fromJson("""{
             "analysisId":"history-id","type":"TEXT","status":"COMPLETED","createdAt":"2026-11-11T00:00:00Z",
+            "completedAt":"2026-11-11T00:00:41Z",
             "detail":{"textPreview":"stored preview","decision":"phishing","riskScore":0.87,"needsReview":false}
         }""", HistoryDetailDto::class.java).toRecordDetail()
         val result = requireNotNull(detail.result)
@@ -35,6 +36,7 @@ class HistoryTest {
         assertEquals(HistoryType.TEXT, detail.record.type)
         assertEquals(RiskLevel.CAUTION, result.riskLevel)
         assertEquals("stored preview", result.sourceText)
+        assertEquals("2026-11-11T00:00:41Z", detail.completedAt.toString())
         assertEquals(0.87, result.textRiskScore!!, 0.0)
         assertEquals(false, result.textNeedsReview)
         assertNull(result.textSourceType)

@@ -70,7 +70,12 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.dundueni.app.R
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.dundueni.app.BuildConfig
+import com.dundueni.app.data.auth.AuthSessionRuntime
+import com.dundueni.app.feature.history.HistoryRecord
+import com.dundueni.app.feature.history.HistoryStore
+import kotlinx.coroutines.CancellationException
 import com.dundueni.app.feature.analysis.AnalysisFlowDependencies
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -118,25 +123,40 @@ fun HomeScreen(
     val context = LocalContext.current
     val easy = LocalEasyMode.current
     val lifecycleOwner = LocalLifecycleOwner.current
-    val realHistory = BuildConfig.ANALYSIS_API_MODE.equals("REAL", ignoreCase = true)
-    var recentRecords by remember(context) { mutableStateOf(if (realHistory) emptyList() else loadRecentRecords(context)) }
+    val realHistory = BuildConfig.ANALYSIS_API_MODE.trim().equals("REAL", ignoreCase = true)
+    val sessionRevision = AuthSessionRuntime.sessionRevision.collectAsStateWithLifecycle().value
+    val owner = remember(context, sessionRevision) { AuthSessionRuntime.owner(context) }
     var recentRevision by remember { mutableIntStateOf(0) }
-    LaunchedEffect(realHistory, recentRevision) {
-        if (realHistory) {
-            val fetched = withContext(Dispatchers.IO) { runCatching {
-                AnalysisFlowDependencies.createHistoryRepository(context).list(limit = 2).items.map { item ->
-                    val record = item.toHistoryRecord()
-                    HomeRecentRecord(record.id, record.riskLevel.name, record.savedAt, null, record.status)
+    var recentHistory by remember(context, sessionRevision, recentRevision) {
+        mutableStateOf<Result<List<HistoryRecord>>?>(null)
+    }
+    LaunchedEffect(context, sessionRevision, recentRevision) {
+        val requestRevision = sessionRevision
+        val fetched = try {
+            Result.success(withContext(Dispatchers.IO) {
+                if (realHistory) {
+                    AnalysisFlowDependencies.createHistoryRepository(context, owner).list(limit = 2)
+                        .items.map { it.toHistoryRecord() }
+                } else {
+                    HistoryStore.forAccount(context).read().take(2)
                 }
-            } }
-            fetched.onSuccess { recentRecords = it }.onFailure { recentRecords = emptyList() }
+            })
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            Result.failure(failure)
         }
+        if (AuthSessionRuntime.sessionRevision.value == requestRevision) recentHistory = fetched
+    }
+    fun retryRecent() { recentRevision++ }
+    val openRecent: (String) -> Unit = { id ->
+        if (AuthSessionRuntime.sessionRevision.value == sessionRevision) onRecentHistory(id)
     }
     val remainingInspections = rememberBasicInspectionRemaining()
     DisposableEffect(lifecycleOwner, context) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
-                if (realHistory) recentRevision++ else recentRecords = loadRecentRecords(context)
+                recentRevision++
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -162,7 +182,7 @@ fun HomeScreen(
                     EasyHomeContent(
                         floatingButtonEnabled, onFloatingButtonChange,
                         onScreenScan, onImageScan, onTextScan, onPhoneScan,
-                        onViewAllHistory, recentRecords, onRecentHistory,
+                        onViewAllHistory, recentHistory, openRecent, ::retryRecent,
                         remainingInspections, onMembership, { onNavigationSelected(HomeDestination.CONSULTATION) },
                     )
                 } else {
@@ -184,7 +204,7 @@ fun HomeScreen(
                     }
                 }
                 Spacer(Modifier.height(9.dp))
-                RecentHistoryCard(recentRecords, onRecentHistory)
+                RecentHistoryCard(recentHistory, openRecent, ::retryRecent)
                 Spacer(Modifier.height(22.dp))
                 SectionTitle("이 기기의 이번 달 화면·사진 검사")
                 Spacer(Modifier.height(10.dp))
@@ -347,20 +367,30 @@ internal fun QuickScanCard(icon: String, label: String, modifier: Modifier, onCl
     }
 }
 
-private data class HomeRecentRecord(val id: String, val risk: String, val savedAt: Long, val aiScore: Int?, val status: String? = null)
-
-private fun loadRecentRecords(context: Context): List<HomeRecentRecord> = runCatching {
-    com.dundueni.app.feature.history.HistoryStore.forAccount(context).read().take(2).map { record ->
-        HomeRecentRecord(record.id, record.riskLevel.name, record.savedAt, record.aiScore?.toInt(), record.status)
-    }
-}.getOrDefault(emptyList())
-
 @Composable
-private fun RecentHistoryCard(records: List<HomeRecentRecord>, onRecord: (String) -> Unit) {
+internal fun RecentHistoryCard(
+    history: Result<List<HistoryRecord>>?,
+    onRecord: (String) -> Unit,
+    onRetry: () -> Unit,
+) {
+    val records = history?.getOrNull().orEmpty()
     Surface(shape = RoundedCornerShape(17.dp), color = Color.White, shadowElevation = 1.dp) {
         if (records.isEmpty()) {
-            Box(modifier = Modifier.fillMaxWidth().height(if (LocalEasyMode.current) 92.dp else 64.dp), contentAlignment = Alignment.Center) {
-                Text("아직 저장된 검사 기록이 없어요", color = HomeMuted, fontSize = if (LocalEasyMode.current) 18.sp else 13.sp)
+            val easy = LocalEasyMode.current
+            Column(
+                modifier = Modifier.fillMaxWidth().heightIn(min = if (easy) 92.dp else 64.dp).padding(12.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
+            ) {
+                val message = when {
+                    history == null -> "최근 검사 기록을 불러오는 중이에요"
+                    history.isFailure -> "최근 검사 기록을 불러오지 못했어요"
+                    else -> "아직 저장된 검사 기록이 없어요"
+                }
+                Text(message, color = HomeMuted, fontSize = if (easy) 18.sp else 13.sp)
+                if (history?.isFailure == true) {
+                    TextButton(onClick = onRetry) { Text("다시 시도") }
+                }
             }
         } else {
             Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
@@ -374,18 +404,20 @@ private fun RecentHistoryCard(records: List<HomeRecentRecord>, onRecord: (String
 }
 
 @Composable
-private fun RecentHistoryRow(record: HomeRecentRecord, onRecord: (String) -> Unit) {
-    val badge = when (record.risk.uppercase()) {
-        "DANGER" -> "위험"
-        "CAUTION" -> "주의"
-        "SAFE" -> "안전"
-        else -> when (record.status) {
-            "QUEUED", "ANALYZING" -> "분석 중"
-            "FAILED" -> "분석 실패"
-            else -> record.aiScore?.let { "AI 생성 $it%" } ?: "판정 미확정"
+private fun RecentHistoryRow(record: HistoryRecord, onRecord: (String) -> Unit) {
+    val hasOutcome = record.status == null || record.status == "COMPLETED"
+    val risk = if (hasOutcome) record.riskLevel.name else "UNKNOWN"
+    val badge = when (record.status) {
+        "QUEUED", "ANALYZING" -> "분석 중"
+        "FAILED" -> "분석 실패"
+        else -> when (risk) {
+            "DANGER" -> "위험"
+            "CAUTION" -> "주의"
+            "SAFE" -> "안전"
+            else -> record.aiScore?.takeIf { hasOutcome }?.let { "AI 생성 ${it.toInt()}%" } ?: "판정 미확정"
         }
     }
-    val badgeColor = when (record.risk.uppercase()) {
+    val badgeColor = when (risk) {
         "DANGER" -> SoftDanger
         "CAUTION" -> SoftCaution
         "SAFE" -> SoftSafe
@@ -396,14 +428,14 @@ private fun RecentHistoryRow(record: HomeRecentRecord, onRecord: (String) -> Uni
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(modifier = Modifier.size(42.dp).clip(RoundedCornerShape(12.dp)).background(badgeColor), contentAlignment = Alignment.Center) {
-            HomeGlyph(if (record.aiScore != null) "robot" else "warning", badgeTextColor(record.risk), Modifier.size(23.dp))
+            HomeGlyph(if (record.aiScore != null) "robot" else "warning", badgeTextColor(risk), Modifier.size(23.dp))
         }
         Spacer(Modifier.width(13.dp))
         Column(modifier = Modifier.weight(1f)) {
-            Text("저장한 검사 결과", color = HomeInk, fontSize = if (LocalEasyMode.current) 18.sp else 14.sp, fontWeight = FontWeight.Medium)
+            Text(record.title, color = HomeInk, fontSize = if (LocalEasyMode.current) 18.sp else 14.sp, fontWeight = FontWeight.Medium)
             Text(DateUtils.getRelativeTimeSpanString(record.savedAt, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS).toString(), color = Color(0xFF737984), fontSize = if (LocalEasyMode.current) 16.sp else 11.sp)
         }
-        Text(badge, color = badgeTextColor(record.risk), fontSize = if (LocalEasyMode.current) 16.sp else 11.sp, fontWeight = FontWeight.SemiBold,
+        Text(badge, color = badgeTextColor(risk), fontSize = if (LocalEasyMode.current) 16.sp else 11.sp, fontWeight = FontWeight.SemiBold,
             modifier = Modifier.clip(CircleShape).background(badgeColor).padding(horizontal = 11.dp, vertical = 6.dp))
     }
 }
@@ -618,7 +650,7 @@ private fun EasyHomeContent(
     enabled: Boolean, onEnabledChange: (Boolean) -> Unit,
     onScreen: () -> Unit, onImage: () -> Unit,
     onText: () -> Unit, onPhone: () -> Unit, onHistory: () -> Unit,
-    records: List<HomeRecentRecord>, onRecord: (String) -> Unit,
+    history: Result<List<HistoryRecord>>?, onRecord: (String) -> Unit, onRetry: () -> Unit,
     remaining: Int, onMembership: () -> Unit, onEasyConsultation: () -> Unit,
 ) {
     Surface(color = HomePaleBlue, shape = RoundedCornerShape(16.dp)) {
@@ -670,7 +702,7 @@ private fun EasyHomeContent(
     TextButton(onClick = onHistory, modifier = Modifier.heightIn(min = 48.dp)) {
         Text("전체 기록 보기 ›", fontSize = 18.sp, color = HomeBlue)
     }
-    RecentHistoryCard(records, onRecord)
+    RecentHistoryCard(history, onRecord, onRetry)
     Spacer(Modifier.height(20.dp))
     Text("이 기기의 이번 달 남은 화면·사진 검사 $remaining/${BasicInspectionQuota.LIMIT}회", color = HomeInk, fontSize = 20.sp)
     Spacer(Modifier.height(12.dp))
