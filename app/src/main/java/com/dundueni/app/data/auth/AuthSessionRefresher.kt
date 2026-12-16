@@ -33,6 +33,7 @@ internal class AuthSessionRefresher(
     private val sessionOperations = Mutex()
     private var inFlight: Deferred<SessionRestoreResult>? = null
     private var pending: Rotation? = null
+    private var rejectedAccess: AuthSession? = null
     private var rejectedSession: AuthSession? = null
 
     suspend fun restore(): SessionRestoreResult {
@@ -112,8 +113,11 @@ internal class AuthSessionRefresher(
                     complete(current, data)
                 }
             } catch (failure: PreparedApiHttpException) {
-                if (!failure.invalidSession()) return SessionRequestResult.Retry
-                if (attempt > 0) return endSession(active)
+                if (!failure.rejectedAccessToken()) return SessionRequestResult.Retry
+                if (attempt > 0) {
+                    return if (failure.invalidSession()) endSession(active) else SessionRequestResult.Retry
+                }
+                rejectedAccess = active
             }
         }
         return SessionRequestResult.Retry
@@ -129,6 +133,7 @@ internal class AuthSessionRefresher(
             if (saved == null) {
                 pending = null
                 rejectedSession = null
+                rejectedAccess = null
                 return SessionRestoreResult.Ready(null)
             }
             restore(saved)?.let { return it }
@@ -138,6 +143,8 @@ internal class AuthSessionRefresher(
     private suspend fun restore(saved: AuthSession, forceRefresh: Boolean = false): SessionRestoreResult? {
         if (rejectedSession?.hasSameTokens(saved) == true) return invalidate(saved)
         rejectedSession = null
+        val accessWasRejected = rejectedAccess?.hasSameTokens(saved) == true
+        if (!accessWasRejected) rejectedAccess = null
         val rotation = pending?.takeIf { it.previous.hasSameTokens(saved) }
         pending = rotation
         val current = rotation?.replacement ?: saved
@@ -145,7 +152,7 @@ internal class AuthSessionRefresher(
         val now = nowMillis()
         if (deadline != null && deadline <= now) return invalidate(saved)
 
-        if (current.isValid(now / 1_000L) && (!forceRefresh || rotation != null)) {
+        if (current.isValid(now / 1_000L) && ((!forceRefresh && !accessWasRejected) || rotation != null)) {
             return if (rotation == null) SessionRestoreResult.Ready(saved) else persist(saved, current)
         }
 
@@ -185,6 +192,7 @@ internal class AuthSessionRefresher(
             return@synchronized SessionRestoreResult.Retry(deadline)
         }
         pending = null
+        rejectedAccess = null
         SessionRestoreResult.Ready(updated)
     }
 
@@ -198,6 +206,7 @@ internal class AuthSessionRefresher(
     private fun invalidate(saved: AuthSession): SessionRestoreResult? = synchronized(store) {
         if (store.read()?.hasSameTokens(saved) != true) return@synchronized null
         pending = null
+        rejectedAccess = null
         rejectedSession = saved
         try {
             store.clear()
@@ -208,6 +217,10 @@ internal class AuthSessionRefresher(
         onInvalidated()
         SessionRestoreResult.SignInRequired
     }
+
+    // A 401 without a parsed code justifies refreshing the bearer, but cannot confirm revocation.
+    private fun PreparedApiHttpException.rejectedAccessToken() =
+        httpStatus == 401 && (apiCode == null || apiCode == "AUTH401")
 
     private fun PreparedApiHttpException.invalidSession() = httpStatus == 401 && apiCode == "AUTH401"
 

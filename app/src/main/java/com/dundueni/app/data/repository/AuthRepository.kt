@@ -35,8 +35,8 @@ class AuthRepository(
         api.me("Bearer $accessToken").requireResult(200, "AUTH200").toAuthUser()
 
     suspend fun logout(accessToken: String) {
-        val result = api.logout("Bearer $accessToken").requireSuccess(200, "AUTH200").result
-        checked(result == null || result.isJsonNull, "Unexpected logout result")
+        // The success envelope confirms revocation. Logout has no result data to consume.
+        api.logout("Bearer $accessToken").requireSuccess(200, "AUTH200")
     }
 
     private fun LocalAuthTokenResult.toAuthTokens(): AuthTokens {

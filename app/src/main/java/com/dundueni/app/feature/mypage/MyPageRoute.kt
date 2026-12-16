@@ -60,10 +60,12 @@ internal fun MyPageRoute(
     val settings = remember(context) {
         context.getSharedPreferences(FloatingButtonPreferences.PREFERENCES_NAME, Context.MODE_PRIVATE)
     }
+    fun readSession() = sessionStore.read()?.takeIf { it.source == AuthSessionSource.BACKEND || it.isValid() }
+
     val unauthorizedRevision by AuthSessionRuntime.unauthorizedRevision.collectAsStateWithLifecycle()
     val sessionRevision = AuthSessionRuntime.sessionRevision.collectAsStateWithLifecycle().value
     var session by remember(sessionStore, sessionRevision, unauthorizedRevision) {
-        mutableStateOf(sessionStore.read()?.takeIf { it.isValid() })
+        mutableStateOf(readSession())
     }
     var today by remember { mutableStateOf(startOfToday()) }
     var resumeRevision by remember { mutableIntStateOf(0) }
@@ -106,8 +108,8 @@ internal fun MyPageRoute(
         }
     }
 
-    LaunchedEffect(resumeRevision, unauthorizedRevision) {
-        session = sessionStore.read()?.takeIf { it.isValid() }
+    LaunchedEffect(resumeRevision, unauthorizedRevision, sessionRevision) {
+        session = readSession()
     }
 
     val date = today.toLocalDate()
@@ -135,7 +137,7 @@ internal fun MyPageRoute(
     var profileFailed by remember { mutableStateOf(false) }
     var profileRetry by remember { mutableIntStateOf(0) }
     var loggingOut by remember { mutableStateOf(false) }
-    var logoutFailed by remember { mutableStateOf(false) }
+    var logoutFailed by remember(sessionRevision) { mutableStateOf(false) }
 
     LaunchedEffect(backendSession, resumeRevision, profileRetry) {
         profileFailed = false
@@ -144,12 +146,19 @@ internal fun MyPageRoute(
             user = null
             return@LaunchedEffect
         }
-        when (val result = AuthSessionRuntime.me(context, backendSession)) {
-            is SessionRequestResult.Complete -> user = result.data
-            SessionRequestResult.Retry -> profileFailed = true
+        val result = AuthSessionRuntime.me(context, backendSession)
+        when (result) {
+            is SessionRequestResult.Complete -> {
+                if (AuthSessionRuntime.isOwner(context, backendSession.localId)) user = result.data
+            }
+            SessionRequestResult.Retry -> {
+                profileFailed = AuthSessionRuntime.isOwner(context, backendSession.localId)
+            }
             SessionRequestResult.SignedOut -> {
-                user = null
-                session = null
+                if (sessionStore.read() == null) {
+                    user = null
+                    session = null
+                }
             }
         }
         profileLoading = false
@@ -163,11 +172,15 @@ internal fun MyPageRoute(
                 try {
                     when (AuthSessionRuntime.logout(context, backendSession)) {
                         is SessionRequestResult.Complete, SessionRequestResult.SignedOut -> {
-                            user = null
-                            session = null
-                            if (sessionStore.read() == null) onSignedOut()
+                            if (sessionStore.read() == null) {
+                                user = null
+                                session = null
+                                onSignedOut()
+                            }
                         }
-                        SessionRequestResult.Retry -> logoutFailed = true
+                        SessionRequestResult.Retry -> {
+                            logoutFailed = AuthSessionRuntime.isOwner(context, backendSession.localId)
+                        }
                     }
                 } finally {
                     loggingOut = false

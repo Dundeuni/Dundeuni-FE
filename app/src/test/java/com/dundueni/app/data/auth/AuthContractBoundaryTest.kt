@@ -89,6 +89,18 @@ class AuthContractBoundaryTest {
         }
     }
 
+    @Test fun logoutRequiresTheSuccessEnvelopeRegardlessOfTheUnusedResult() {
+        MockWebServer().use { server ->
+            val repo = AuthRepository(RetrofitClient(server.url("/").toString()).authApiService)
+            server.enqueue(MockResponse().setBody("""{"isSuccess":false,"code":"AUTH200","result":null}"""))
+            assertThrows(PreparedApiProtocolException::class.java) {
+                runBlocking { repo.logout("synthetic-token") }
+            }
+            server.enqueue(MockResponse().setBody("""{"isSuccess":true,"code":"AUTH200","result":{}}"""))
+            runBlocking { repo.logout("synthetic-token") }
+        }
+    }
+
     @Test fun profileRejectsNumericIdAndAcceptsStringId() {
         MockWebServer().use { server ->
             val repo = AuthRepository(RetrofitClient(server.url("/").toString()).authApiService)
