@@ -7,6 +7,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -24,7 +26,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.KeyboardArrowRight
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -54,8 +55,12 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.dundueni.app.BuildConfig
@@ -85,7 +90,6 @@ import com.dundueni.app.ui.theme.SoftBlue
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 
-private const val BASIC_PLAN = "든든이 베이직"
 private val DateFormat = DateTimeFormatter.ofPattern("MM.dd")
 
 @Composable
@@ -307,61 +311,116 @@ private fun StatTile(label: String, value: String, modifier: Modifier, easy: Boo
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun PlanCard(usage: BasicInspectionQuota.Usage?, onUpgrade: () -> Unit, easy: Boolean) {
     val typography = MaterialTheme.typography
+    val detailStyle = if (easy) typography.bodyLarge else typography.bodySmall
     val plan: @Composable (Modifier) -> Unit = { modifier ->
-        Column(modifier) {
-            Text("현재 이용 중인 요금제", color = SecondaryInk, style = if (easy) typography.bodyMedium else typography.labelSmall)
-            Text(BASIC_PLAN, color = BrandInk, style = if (easy) typography.titleLarge else typography.titleMedium)
+        Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text("현재 이용 중인 플랜", color = SecondaryInk, style = detailStyle)
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Text(
+                    "든든이 베이직",
+                    modifier = Modifier.align(Alignment.CenterVertically),
+                    color = BrandInk,
+                    style = if (easy) typography.titleLarge else typography.bodyLarge,
+                    fontWeight = FontWeight.Bold,
+                )
+                Text(
+                    "(평생 무료)",
+                    modifier = Modifier.align(Alignment.CenterVertically),
+                    color = ProtectiveBlue,
+                    style = detailStyle,
+                    fontWeight = FontWeight.Bold,
+                )
+            }
         }
     }
-    val quota: @Composable (Modifier, Alignment.Horizontal) -> Unit = { modifier, alignment ->
-        Column(
-            modifier = modifier,
-            horizontalAlignment = alignment,
-            verticalArrangement = Arrangement.spacedBy(if (easy) 4.dp else 2.dp),
-        ) {
-            val used = usage?.usedInPeriod?.let { "${it}회" } ?: "—"
-            val remaining = usage?.let { "${it.remaining}/${BasicInspectionQuota.LIMIT}회" } ?: "—"
-            Text("이 기기의 이번 달 화면·사진 검사 $used", color = SecondaryInk, style = if (easy) typography.bodyMedium else typography.labelSmall)
-            Text("남은 횟수 $remaining", color = ProtectiveBlue, style = if (easy) typography.titleMedium else typography.labelLarge)
-        }
-    }
-    MyPageCard(easy) {
-        if (easy) {
-            plan(Modifier)
-            quota(
-                Modifier.fillMaxWidth().background(SoftBlue, DundueniDefaultShape).padding(horizontal = 14.dp, vertical = 10.dp),
-                Alignment.Start,
+    val quota: @Composable (Alignment.Horizontal) -> Unit = { alignment ->
+        Column(horizontalAlignment = alignment, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text("이번 달 무료 검사", color = SecondaryInk, style = detailStyle)
+            Text(
+                buildAnnotatedString {
+                    withStyle(
+                        SpanStyle(
+                            color = ProtectiveBlue,
+                            fontSize = typography.titleMedium.fontSize,
+                            fontWeight = FontWeight.Bold,
+                        ),
+                    ) {
+                        append(usage?.let { "${it.remaining}회" } ?: "—")
+                    }
+                    append(" / ${BasicInspectionQuota.LIMIT}회")
+                },
+                color = SecondaryInk,
+                style = detailStyle,
             )
+            Text("기록 7일 보관", color = SecondaryInk, style = detailStyle)
+        }
+    }
+    MyPageCard(easy, contentPadding = PaddingValues(20.dp)) {
+        if (easy || LocalDensity.current.fontScale >= 1.3f) {
+            plan(Modifier)
+            quota(Alignment.Start)
         } else {
             Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 plan(Modifier.weight(1f))
-                quota(Modifier, Alignment.End)
+                quota(Alignment.End)
             }
         }
         Row(
             Modifier.fillMaxWidth().clip(DundueniDefaultShape)
                 .background(Brush.horizontalGradient(listOf(PrimaryMidnight, Color(0xFF0050CC))))
                 .clickable(role = Role.Button, onClick = onUpgrade)
-                .then(if (easy) Modifier.heightIn(min = 76.dp) else Modifier)
                 .padding(16.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(if (easy) 4.dp else 0.dp)) {
-                Text("업그레이드", color = Color.White, style = if (easy) typography.titleMedium else typography.labelLarge)
-                Text("든든이 요금제 보기", color = SoftBlue, style = if (easy) typography.bodyMedium else typography.bodySmall)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Text(
+                        "PRO",
+                        modifier = Modifier.align(Alignment.CenterVertically)
+                            .background(SoftBlue, DundueniPillShape)
+                            .padding(horizontal = 6.dp, vertical = 1.dp),
+                        color = BrandInk,
+                        style = if (easy) typography.labelLarge else typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Text(
+                        "든든이 프로 업그레이드",
+                        modifier = Modifier.align(Alignment.CenterVertically),
+                        color = Color.White,
+                        style = if (easy) typography.titleMedium else typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+                Text(
+                    "월 4,900원으로 월 100회 AI 검사 & 보호자 연동",
+                    color = SoftBlue,
+                    style = if (easy) typography.bodyLarge else typography.bodySmall,
+                )
+                Text(
+                    "패밀리 플랜 월 9,900원 (최대 4인) 선택 가능",
+                    color = SoftBlue,
+                    style = if (easy) typography.bodyMedium else typography.labelSmall,
+                )
             }
             Box(
-                Modifier.size(if (easy) 40.dp else 36.dp).background(Color.White, CircleShape),
+                Modifier.size(if (easy) 44.dp else 40.dp).background(Color.White, CircleShape),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(Icons.Filled.KeyboardArrowRight, contentDescription = null, tint = BrandInk)
+                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = BrandInk)
             }
         }
     }

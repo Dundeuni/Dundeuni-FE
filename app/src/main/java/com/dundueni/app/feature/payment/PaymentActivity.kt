@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
@@ -51,6 +52,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -76,6 +78,8 @@ import com.dundueni.app.ui.theme.SoftBlue
 import com.dundueni.app.ui.theme.SubtleSurface
 import com.dundueni.app.ui.theme.SurfaceLight
 import java.util.UUID
+
+private val ProBlue = Color(0xFF2563EB)
 
 class PaymentActivity : ComponentActivity() {
     private val overlayOwner = "payment:${UUID.randomUUID()}"
@@ -118,6 +122,10 @@ fun PaymentScreen(remaining: Int, onClose: () -> Unit, initialAnnual: Boolean = 
     val easy = LocalEasyMode.current
     val typography = MaterialTheme.typography
     val detailStyle = if (easy) typography.bodyLarge else typography.bodyMedium
+    val proPrice = if (annual) "연 50,000원" else "월 4,900원"
+    val familyPrice = if (annual) "연 110,000원" else "월 9,900원"
+    val proAction = "Pro 플랜 시작하기 ($proPrice)"
+    val familyAction = "Family 플랜 시작하기 ($familyPrice)"
 
     Scaffold(
         containerColor = PageBackground,
@@ -152,23 +160,25 @@ fun PaymentScreen(remaining: Int, onClose: () -> Unit, initialAnnual: Boolean = 
                 .padding(horizontal = 24.dp, vertical = 20.dp),
             verticalArrangement = Arrangement.spacedBy(if (easy) 24.dp else 20.dp),
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (easy) {
-                    PlanBadge("쉬운 모드", SoftBlue, ProtectiveBlue)
-                } else {
-                    Text("금융 안심 보장 케어", color = ProtectiveBlue, style = typography.labelLarge)
-                }
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(
-                    buildAnnotatedString {
-                        append(if (easy) "더 안심하고 쓰실 수 있는\n" else "온 가족 금융사기 걱정 없는\n")
-                        withStyle(SpanStyle(color = ProtectiveBlue)) { append("든든이") }
-                        append(if (easy) " 요금제" else " 멤버십을 만나보세요")
-                    },
-                    color = BrandInk,
-                    style = typography.headlineSmall,
+                    "금융 안심 보장 케어",
+                    color = ProtectiveBlue,
+                    style = if (easy) typography.titleMedium else typography.labelLarge,
+                    fontWeight = FontWeight.Bold,
                 )
                 Text(
-                    if (annual) "연간 결제 · 2개월 무료" else "내게 맞는 보호 기능을 살펴보세요.",
+                    buildAnnotatedString {
+                        append("온 가족 금융사기 걱정 없는\n")
+                        withStyle(SpanStyle(color = ProtectiveBlue)) { append("든든이") }
+                        append(" 멤버십을 만나보세요")
+                    },
+                    color = BrandInk,
+                    style = typography.headlineSmall.copy(lineBreak = LineBreak.Heading),
+                    fontWeight = FontWeight.ExtraBold,
+                )
+                Text(
+                    "내게 맞는 보호 기능을 살펴보세요.",
                     color = SecondaryInk,
                     style = detailStyle,
                 )
@@ -180,46 +190,50 @@ fun PaymentScreen(remaining: Int, onClose: () -> Unit, initialAnnual: Boolean = 
                 badge = "기본 제공",
                 title = "든든이 베이직",
                 price = "0원",
-                priceDetail = "평생 무료",
+                description = "평생 무료",
                 benefits = listOf(
-                    "화면·사진 검사 월 ${BasicInspectionQuota.LIMIT}회",
-                    "의심 스미싱 문자 키워드 감지",
-                    "비상 안심 보호자 1명 등록",
+                    AnnotatedString("화면·사진 검사 월 ${BasicInspectionQuota.LIMIT}회"),
+                    AnnotatedString("의심 스미싱 문자 키워드 감지"),
+                    AnnotatedString("비상 안심 보호자 1명 등록"),
                 ),
-                action = "이 기기의 이번 달 남은 횟수 $remaining/${BasicInspectionQuota.LIMIT}회 · 현재 이용 중인 플랜",
+                action = "이 기기의 이번 달 남은 횟수 $remaining/${BasicInspectionQuota.LIMIT}회\n현재 이용 중인 플랜",
                 onClick = { dialog = "basic" },
             )
             PlanCard(
-                badge = "가장 인기 있는 선택",
-                title = "든든이 프로",
-                price = if (annual) "월 2,900원 상당" else "월 3,900원",
-                priceDetail = if (annual) "연간 결제 · 2개월 무료" else "연 결제 시 월 2,900원 상당",
+                badge = "개인 구독 · 추천",
+                title = "Pro (개인 플랜)",
+                price = proPrice,
+                description = "1인 사용 · 반복 검사 수요 대응",
                 benefits = listOf(
-                    "실시간 무제한 상시 플로팅 화면 검사",
-                    "수신 전화번호 즉시 사기 DB 정밀 대조",
-                    "위험 악성 URL 및 피싱 웹 실시간 차단",
-                    "AI 딥페이크 및 변조 음성/이미지 판별",
+                    planBenefit("AI 이미지 화면 검사: ", "월 100회", ProBlue),
+                    AnnotatedString("텍스트 피싱 분석 & 전화번호 위험 조회"),
+                    AnnotatedString("플로팅 버튼 & 실시간 위험 결과 공유"),
+                    planBenefit("검사 기록 보관: ", "90일"),
+                    planBenefit("가족·보호자 연동: ", "1명 등록", ProBlue),
                 ),
-                action = if (annual) "연간 프로 플랜 선택하기" else "14일 무료 체험으로 시작하기",
-                actionColor = ProtectiveBlue,
-                selected = selectedPlan == "pro",
+                action = proAction,
+                actionColor = ProBlue,
+                recommended = true,
                 onClick = {
                     selectedPlan = "pro"
                     dialog = "payment"
                 },
             )
             PlanCard(
-                badge = "부모님 안심 추천",
-                title = "온가족 든든 패밀리",
-                price = if (annual) "월 5,500원 상당" else "월 6,900원",
-                priceDetail = if (annual) "연간 결제 · 2개월 무료" else "연 결제 시 월 5,500원 상당",
+                badge = "가족 구독 · 안심 케어",
+                title = "Family (가족 플랜)",
+                price = familyPrice,
+                description = "최대 4인 공유 · 보호자 연동 강화",
                 benefits = listOf(
-                    "프로 플랜 기능을 가족 4명까지 이용",
-                    "부모님 위험 감지 즉시 보호자 알림",
+                    planBenefit("AI 이미지 화면 검사: ", "월 200회 공유", ProBlue),
+                    planBenefit("사용 가능 인원: ", "최대 4인"),
+                    AnnotatedString("텍스트 피싱 분석 & 전화번호 위험 조회"),
+                    AnnotatedString("플로팅 버튼 & 구성원 위험 결과 공유"),
+                    planBenefit("검사 기록 보관: ", "180일"),
+                    AnnotatedString("가족 구성원 전체 안심 연동"),
                 ),
-                action = "온가족 안심 패밀리 선택하기",
+                action = familyAction,
                 actionColor = BrandInk,
-                selected = selectedPlan == "family",
                 onClick = {
                     selectedPlan = "family"
                     dialog = "payment"
@@ -257,13 +271,8 @@ fun PaymentScreen(remaining: Int, onClose: () -> Unit, initialAnnual: Boolean = 
                 }
             }
             PaymentButton(
-                text = when {
-                    selectedPlan == "family" && annual -> "연간 패밀리 플랜 선택하기"
-                    selectedPlan == "family" -> "온가족 안심 패밀리 선택하기"
-                    annual -> "연간 프로 플랜 선택하기"
-                    else -> "14일간 0원으로 프로 플랜 시작하기"
-                },
-                color = if (selectedPlan == "family") BrandInk else ProtectiveBlue,
+                text = if (selectedPlan == "family") familyAction else proAction,
+                color = if (selectedPlan == "family") BrandInk else ProBlue,
                 onClick = { dialog = "payment" },
             )
         }
@@ -289,9 +298,9 @@ fun PaymentScreen(remaining: Int, onClose: () -> Unit, initialAnnual: Boolean = 
                         "basic" -> "이번 달 베이직 화면·사진 검사가 $remaining/${BasicInspectionQuota.LIMIT}회 남아 있어요."
                         "privacy" -> "해당 문서가 아직 앱에 연결되지 않았어요."
                         else -> {
-                            val plan = if (selectedPlan == "family") "온가족 든든 패밀리" else "든든이 프로"
+                            val plan = if (selectedPlan == "family") "Family (가족 플랜)" else "Pro (개인 플랜)"
                             val period = if (annual) "연간" else "월간"
-                            "$plan $period 플랜은 현재 앱에서 결제와 무료 체험을 시작할 수 없어요."
+                            "현재 앱에서는 $plan $period 결제를 이용할 수 없어요."
                         }
                     },
                     style = detailStyle,
@@ -345,73 +354,71 @@ private fun PlanCard(
     badge: String,
     title: String,
     price: String,
-    priceDetail: String,
-    benefits: List<String>,
+    description: String,
+    benefits: List<AnnotatedString>,
     action: String,
     actionColor: Color? = null,
-    selected: Boolean = false,
+    recommended: Boolean = false,
     onClick: () -> Unit,
 ) {
     val easy = LocalEasyMode.current
     val typography = MaterialTheme.typography
-    val stackHeader = (easy && actionColor != null) || LocalDensity.current.fontScale >= 1.3f
-    val badgeColor = actionColor ?: SoftBlue
+    val badgeBackground = when {
+        recommended -> ProBlue
+        actionColor == null -> SoftBlue
+        else -> SubtleSurface
+    }
+    val badgeForeground = when {
+        recommended -> SurfaceLight
+        actionColor == null -> ProtectiveBlue
+        else -> BrandInk
+    }
     val titleStyle = if (easy) typography.titleLarge else typography.titleMedium
     val priceStyle = if (easy) typography.headlineSmall.copy(fontSize = 28.sp, lineHeight = 36.sp)
-        else typography.titleLarge
-    val priceColor = if (easy) actionColor ?: BrandInk else BrandInk
+        else typography.headlineSmall
     val benefitStyle = if (easy) typography.bodyLarge.copy(fontSize = 18.sp, lineHeight = 26.sp)
         else typography.bodyMedium
 
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.large,
-        color = if (easy && selected) SoftBlue else SurfaceLight,
-        border = if (selected) BorderStroke(2.dp, ProtectiveBlue) else BorderStroke(1.dp, DisabledSurface),
-        shadowElevation = if (easy && selected) 2.dp else 0.dp,
+        color = SurfaceLight,
+        border = if (recommended) BorderStroke(2.dp, ProBlue) else BorderStroke(1.dp, DisabledSurface),
+        shadowElevation = if (recommended) 2.dp else 0.dp,
     ) {
         Column(
             Modifier.padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(if (easy) 16.dp else 12.dp),
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 FlowRow(
                     Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalArrangement = Arrangement.spacedBy(4.dp),
-                    maxItemsInEachRow = if (stackHeader) 1 else 2,
+                    maxItemsInEachRow = if (easy || LocalDensity.current.fontScale >= 1.3f) 1 else 2,
                 ) {
-                    Column(
-                        Modifier.padding(end = if (stackHeader) 0.dp else 10.dp),
-                        verticalArrangement = Arrangement.spacedBy(if (stackHeader) 4.dp else 6.dp),
-                    ) {
-                        PlanBadge(badge, badgeColor, if (actionColor != null) SurfaceLight else ProtectiveBlue)
-                        Text(title, color = BrandInk, style = titleStyle, fontWeight = FontWeight.Bold)
-                    }
+                    PlanBadge(badge, badgeBackground, badgeForeground, Modifier.align(Alignment.CenterVertically))
                     Text(
                         price,
-                        color = priceColor,
+                        modifier = Modifier.align(Alignment.CenterVertically),
+                        color = BrandInk,
                         style = priceStyle.copy(lineBreak = LineBreak.Heading),
-                        fontWeight = FontWeight.Bold,
+                        fontWeight = FontWeight.ExtraBold,
                     )
                 }
-                Text(priceDetail, color = SecondaryInk, style = if (easy) typography.bodyLarge else typography.bodySmall)
+                Text(title, color = BrandInk, style = titleStyle, fontWeight = FontWeight.Bold)
+                Text(
+                    description,
+                    color = if (recommended) ProBlue else SecondaryInk,
+                    style = if (easy) typography.bodyLarge else typography.bodySmall,
+                )
             }
 
-            val benefitModifier = if (easy) {
-                Modifier.background(if (selected) SurfaceLight else SubtleSurface, DundueniDefaultShape)
-                    .padding(horizontal = 12.dp, vertical = 12.dp)
-            } else {
-                Modifier
-            }
-            Column(
-                Modifier.fillMaxWidth().then(benefitModifier),
-                verticalArrangement = Arrangement.spacedBy(if (easy) 8.dp else 6.dp),
-            ) {
+            Column(verticalArrangement = Arrangement.spacedBy(if (easy) 8.dp else 6.dp)) {
                 benefits.forEach { benefit ->
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text("✓", Modifier.clearAndSetSemantics {}, color = ProtectiveBlue, style = benefitStyle)
-                        Text(benefit, color = BrandInk, style = benefitStyle)
+                        Text(benefit, modifier = Modifier.weight(1f), color = BrandInk, style = benefitStyle)
                     }
                 }
             }
@@ -425,6 +432,7 @@ private fun PlanCard(
                         .heightIn(min = if (easy) 64.dp else DundueniDimens.MinTouchSize),
                     shape = DundueniDefaultShape,
                     border = BorderStroke(1.dp, DisabledSurface),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                     colors = ButtonDefaults.outlinedButtonColors(containerColor = SubtleSurface, contentColor = BrandInk),
                 ) {
                     Text(
@@ -438,13 +446,19 @@ private fun PlanCard(
     }
 }
 
+private fun planBenefit(label: String, value: String, color: Color = BrandInk) = buildAnnotatedString {
+    append(label)
+    withStyle(SpanStyle(color = color, fontWeight = FontWeight.Bold)) { append(value) }
+}
+
 @Composable
-private fun PlanBadge(text: String, background: Color, foreground: Color) {
+private fun PlanBadge(text: String, background: Color, foreground: Color, modifier: Modifier) {
     Text(
         text,
-        Modifier.background(background, DundueniPillShape).padding(horizontal = 8.dp, vertical = 4.dp),
+        modifier.background(background, DundueniPillShape).padding(horizontal = 8.dp, vertical = 4.dp),
         color = foreground,
         style = if (LocalEasyMode.current) MaterialTheme.typography.labelLarge else MaterialTheme.typography.labelMedium,
+        fontWeight = FontWeight.SemiBold,
     )
 }
 
@@ -459,7 +473,8 @@ private fun PaymentButton(text: String, color: Color, onClick: () -> Unit) {
     ) {
         Text(
             text,
-            style = if (easy) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyLarge,
+            style = if (easy) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyMedium,
+            fontWeight = FontWeight.Bold,
             textAlign = TextAlign.Center,
         )
     }
