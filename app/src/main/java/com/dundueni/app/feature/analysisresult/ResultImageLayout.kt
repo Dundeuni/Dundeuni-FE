@@ -6,6 +6,7 @@ import android.graphics.Bitmap
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -45,6 +46,7 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import com.dundueni.app.ui.theme.BrandInk
 import com.dundueni.app.ui.theme.LocalEasyMode
+import com.dundueni.app.ui.theme.PageBackground
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -61,8 +63,8 @@ internal fun ResultImageLayout(
     modifier: Modifier = Modifier,
     actions: @Composable ColumnScope.(onSave: () -> Unit, canSave: Boolean) -> Unit,
     saveEnabled: Boolean = true,
-    exportAtClick: () -> ResultImageExport,
-    content: @Composable ColumnScope.() -> Unit,
+    exportAtClick: (() -> ResultImageExport)? = null,
+    content: @Composable ColumnScope.(exporting: Boolean) -> Unit,
 ) {
     val context = LocalContext.current
     val view = LocalView.current
@@ -132,21 +134,27 @@ internal fun ResultImageLayout(
                 .padding(contentPadding),
             verticalArrangement = spacing,
         ) {
-            content()
+            content(false)
             actions(
                 {
                     if (!preview && saveEnabled && !saving && widthPx > 0) {
                         val widthAtClick = widthPx
-                        val export = exportAtClick()
+                        val export = exportAtClick?.invoke()
                         val capture = {
                             renderResultBitmap(view, parentComposition, widthAtClick) {
                                 CompositionLocalProvider(LocalDensity provides density, LocalEasyMode provides easy) {
                                     Column(
-                                        Modifier.fillMaxWidth().padding(contentPadding),
+                                        Modifier.fillMaxWidth()
+                                            .then(if (export == null) Modifier.background(PageBackground) else Modifier)
+                                            .padding(contentPadding),
                                         verticalArrangement = spacing,
                                     ) {
-                                        Text(title, color = BrandInk, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
-                                        ResultImageExportContent(export)
+                                        if (export == null) {
+                                            content(true)
+                                        } else {
+                                            Text(title, color = BrandInk, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                                            ResultImageExportContent(export)
+                                        }
                                     }
                                 }
                             }

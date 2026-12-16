@@ -43,6 +43,7 @@ import com.dundueni.app.feature.analysisresult.ImageInspectionContent
 import com.dundueni.app.feature.analysisresult.ImageSummaryUiState
 import com.dundueni.app.feature.analysisresult.PhoneInspectionContent
 import com.dundueni.app.feature.analysisresult.ResultImageLayout
+import com.dundueni.app.feature.analysisresult.ResultImageRedaction
 import com.dundueni.app.feature.analysisresult.toImageExport
 import com.dundueni.app.feature.analysisresult.waitsForImageSummary
 import com.dundueni.app.feature.analysisresult.TextInspectionContent
@@ -513,6 +514,7 @@ internal fun HistoryResultDetail(
 
     val record = detail.record
     val result = detail.result
+    val exportsImageDetail = result?.historyType == HistoryType.IMAGE || result?.historyType == HistoryType.SCREEN
     val summaryState = detail.imageSummaryStatus?.let {
         ImageSummaryUiState(it, checking = refreshingImageSummary, showRetry = it == ImageSummaryResult.Pending)
     }
@@ -522,21 +524,21 @@ internal fun HistoryResultDetail(
         contentPadding = PaddingValues(16.dp),
         modifier = detailModifier,
         saveEnabled = result != null && !refreshingImageSummary && !result.waitsForImageSummary(summaryState, null),
-        exportAtClick = {
+        exportAtClick = if (exportsImageDetail) null else ({
             checkNotNull(result).toImageExport(
                 summaryState = summaryState,
                 sourcePreview = record.preview,
                 includeScreenText = false,
                 inspectedAt = detail.completedAt ?: Instant.ofEpochMilli(record.savedAt),
             )
-        },
+        }),
         actions = { onSave, canSave ->
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 onDelete?.let { DeleteHistoryButton(it) }
                 HistorySaveImageButton(onSave, canSave)
             }
         },
-    ) {
+    ) { exporting ->
         val zone = ZoneId.systemDefault()
         val dateFormat = DateTimeFormatter.ofPattern("yyyy.MM.dd HH:mm")
         val date = (detail.completedAt ?: Instant.ofEpochMilli(record.savedAt)).atZone(zone).format(dateFormat)
@@ -559,10 +561,11 @@ internal fun HistoryResultDetail(
         when {
             result?.historyType == HistoryType.TEXT -> TextInspectionContent(result, fromHistory = true)
             result?.historyType == HistoryType.IMAGE || result?.historyType == HistoryType.SCREEN -> {
+                val redaction = if (exporting) ResultImageRedaction(result, record.preview) else null
                 ImageInspectionContent(
-                    result,
-                    summaryState = summaryState,
-                    onCheckSummary = onRetry,
+                    redaction?.result() ?: result,
+                    summaryState = if (redaction == null) summaryState else redaction.summaryState(summaryState),
+                    onCheckSummary = onRetry.takeUnless { exporting },
                     fromHistory = true,
                 )
             }

@@ -74,6 +74,23 @@ class ResultImageExportTest {
         assertTrue("[가림] 접속 금지" in lines)
     }
 
+    @Test fun redactsFullResultSummaryAndReassurance() {
+        val details = ImageAnalysisSummary(
+            summaryStatus = "COMPLETED",
+            summary = "문장 일부가 유출됐어요",
+            reassurance = "010-1234-5678 또는 abc@example.com은 공유하지 마세요.",
+        )
+        val result = image.copy(sourceText = "개인정보 문장 일부가 포함됨", imageSummary = details)
+        val redaction = ResultImageRedaction(result)
+        val expected = details.copy(
+            summary = "[가림] 유출됐어요",
+            reassurance = "[가림] 또는 [가림]은 공유하지 마세요.",
+        )
+        assertEquals(expected, redaction.result().imageSummary)
+        val state = ImageSummaryUiState(ImageSummaryResult.Completed(details), checking = false)
+        assertEquals(state.copy(result = ImageSummaryResult.Completed(expected)), redaction.summaryState(state))
+    }
+
     @Test fun retainsOnlyParseableInspectionTimes() {
         assertEquals(Instant.EPOCH, image.copy(analyzedAt = Instant.EPOCH.toString()).toImageExport().inspectedAt)
         assertNull(image.copy(analyzedAt = "invalid").toImageExport().inspectedAt)

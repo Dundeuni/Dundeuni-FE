@@ -8,7 +8,12 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Rect
 import android.graphics.RectF
+import android.graphics.Matrix
+import android.media.ExifInterface
 import android.net.Uri
+import com.dundueni.app.data.image.ImageUploadPreprocessor
+import com.dundueni.app.data.remote.api.PhotoBox
+import com.dundueni.app.data.remote.api.PhotoImage
 import com.dundueni.app.data.image.ImageMemoryException
 import com.dundueni.app.data.model.PreprocessedImage
 import com.dundueni.app.data.image.ImagePreprocessor
@@ -157,18 +162,58 @@ class AnalysisInputProcessor(contentResolver: ContentResolver, cacheDirectory: F
     }
 
     private fun preview(part: MultipartBody.Part): Bitmap {
-        val buffer = Buffer()
-        checkNotNull(part.body).writeTo(buffer)
-        val bytes = buffer.readByteArray()
+        val bytes = imageBytes(part)
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
         if (bounds.outWidth <= 0 || bounds.outHeight <= 0) error("Unable to display image")
-        val sample = BitmapFactory.Options().apply {
-            inSampleSize = generateSequence(1) { it * 2 }
-                .first { bounds.outWidth / it <= 1200 && bounds.outHeight / it <= 1200 }
-        }
-        return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, sample)
+        val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, previewOptions(bounds.outWidth, bounds.outHeight))
             ?: error("Unable to display image")
+        return orient(bitmap, orientation(bytes))
+    }
+
+    @Suppress("DEPRECATION")
+    internal suspend fun prepareRegionPreview(
+        part: MultipartBody.Part,
+        image: PhotoImage,
+        box: PhotoBox,
+    ): Bitmap? = withContext(Dispatchers.IO) {
+        val bytes = imageBytes(part)
+        val matrix = orientation(bytes)
+        val decoder = BitmapRegionDecoder.newInstance(bytes, 0, bytes.size, false) ?: return@withContext null
+        val bitmap = try {
+            val region = encodedImageRegion(decoder.width, decoder.height, matrix, image, box) ?: return@withContext null
+            decoder.decodeRegion(region, previewOptions(region.width(), region.height())) ?: return@withContext null
+        } finally {
+            decoder.recycle()
+        }
+        orient(bitmap, matrix)
+    }
+
+    private fun imageBytes(part: MultipartBody.Part): ByteArray = Buffer().let {
+        part.body.writeTo(it)
+        it.readByteArray()
+    }
+
+    private fun previewOptions(width: Int, height: Int) = BitmapFactory.Options().apply {
+        inSampleSize = generateSequence(1) { it * 2 }.first { width / it <= 1200 && height / it <= 1200 }
+    }
+
+    private fun orientation(bytes: ByteArray): Matrix {
+        val tag = try {
+            ExifInterface(bytes.inputStream()).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)
+        } catch (_: IOException) {
+            ExifInterface.ORIENTATION_NORMAL
+        }
+        return ImageUploadPreprocessor.orientationMatrix(tag)
+    }
+
+    private fun orient(bitmap: Bitmap, matrix: Matrix): Bitmap {
+        if (matrix.isIdentity) return bitmap
+        return try {
+            Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, matrix, false)
+        } finally {
+            bitmap.recycle()
+        }
     }
 
     private inline fun <T> recoverImageMemory(block: () -> T): T = try {
@@ -176,6 +221,25 @@ class AnalysisInputProcessor(contentResolver: ContentResolver, cacheDirectory: F
     } catch (error: OutOfMemoryError) {
         throw ImageMemoryException(error)
     }
+}
+
+/** Map the server's EXIF-normalized box back to the encoded pixel coordinates. */
+internal fun encodedImageRegion(width: Int, height: Int, orientation: Matrix, image: PhotoImage, box: PhotoBox): Rect? {
+    val full = RectF(0f, 0f, width.toFloat(), height.toFloat())
+    orientation.mapRect(full)
+    if (full.width().roundToInt() != image.width || full.height().roundToInt() != image.height ||
+        box.left !in 0 until image.width || box.top !in 0 until image.height ||
+        box.width !in 1..(image.width - box.left) || box.height !in 1..(image.height - box.top)
+    ) return null
+
+    val crop = RectF(
+        full.left + box.left, full.top + box.top,
+        full.left + box.left + box.width, full.top + box.top + box.height,
+    )
+    val inverse = Matrix()
+    if (!orientation.invert(inverse)) return null
+    inverse.mapRect(crop)
+    return Rect(crop.left.roundToInt(), crop.top.roundToInt(), crop.right.roundToInt(), crop.bottom.roundToInt())
 }
 
 internal fun normalizeScreenTextBounds(bounds: Rect?, width: Int, height: Int): RectF? {

@@ -1,5 +1,7 @@
 package com.dundueni.app.feature.analysisresult
 
+import android.graphics.Bitmap
+import android.graphics.Color
 import com.dundueni.app.feature.history.HistoryType
 import com.dundueni.app.feature.analysis.AnalysisErrorKind
 import com.dundueni.app.feature.analysis.AnalysisUiState
@@ -17,6 +19,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28])
@@ -65,6 +68,35 @@ class AnalysisResultTransportTest {
         )
         val intent = AnalysisResultActivity.createScreenIntent(context, partial, owner, acceptsOwner)
         assertEquals(partial, AnalysisResultActivity.readDelivery(context, intent, acceptsOwner)?.screen)
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun cachedScreenImageIsBoundToItsDeliveryAndCanBeDiscardedIndependently() {
+        val context = RuntimeEnvironment.getApplication()
+        val image = AnalysisDetailDto("image-id", type = "IMAGE", status = "COMPLETED").toDomain()
+        val preview = Bitmap.createBitmap(40, 24, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.MAGENTA) }
+        val state = AnalysisUiState.ScreenSuccess(image, null, null, null, inspectedImage = preview)
+        val intent = AnalysisResultActivity.createScreenIntent(context, state, owner, acceptsOwner)
+        val other = AnalysisResultActivity.createScreenIntent(context, state.copy(inspectedImage = null), owner, acceptsOwner)
+        preview.recycle()
+
+        assertEquals(state.copy(inspectedImage = null), AnalysisResultActivity.readDelivery(context, intent, acceptsOwner)?.screen)
+        assertNull(AnalysisResultActivity.readDeliveryImage(context, other, acceptsOwner))
+        assertNull(AnalysisResultActivity.readDeliveryImage(context, intent) { false })
+        repeat(2) {
+            val restored = requireNotNull(AnalysisResultActivity.readDeliveryImage(context, intent, acceptsOwner))
+            try {
+                assertEquals(40, restored.width)
+                assertEquals(24, restored.height)
+                assertEquals(Color.MAGENTA, restored.getPixel(10, 10))
+            } finally {
+                restored.recycle()
+            }
+        }
+        AnalysisResultActivity.discardDeliveryImage(context, intent)
+        assertNull(AnalysisResultActivity.readDeliveryImage(context, intent, acceptsOwner))
+        assertNotNull(AnalysisResultActivity.readDelivery(context, intent, acceptsOwner)?.screen)
     }
 
     @Test fun integratedImageMetadataSurvivesResultActivityJsonTransport() {

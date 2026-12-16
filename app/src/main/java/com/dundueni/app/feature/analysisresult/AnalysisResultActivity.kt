@@ -2,6 +2,7 @@ package com.dundueni.app.feature.analysisresult
 
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -55,6 +56,7 @@ class AnalysisResultActivity : ComponentActivity() {
     private var loading by mutableStateOf(true)
     private var result by mutableStateOf<AnalysisResult?>(null)
     private var screen by mutableStateOf<AnalysisUiState.ScreenSuccess?>(null)
+    private var inspectedImage by mutableStateOf<Bitmap?>(null)
 
     companion object {
         const val EXTRA_IMAGE_ERROR = "analysis.imageError"
@@ -84,7 +86,10 @@ class AnalysisResultActivity : ComponentActivity() {
 
         internal fun createScreenIntent(context: Context, screen: AnalysisUiState.ScreenSuccess, owner: String,
             isCurrentOwner: (String?) -> Boolean = { AuthSessionRuntime.isOwner(context, it) }): Intent =
-            createDeliveryIntent(context, AnalysisResultDelivery(screen = screen), false, true, owner, isCurrentOwner)
+            createDeliveryIntent(
+                context, AnalysisResultDelivery(screen = screen), false, true, owner, isCurrentOwner,
+                inspectedImage = screen.inspectedImage,
+            )
 
         internal fun createDeliveryIntent(
             context: Context,
@@ -93,11 +98,22 @@ class AnalysisResultActivity : ComponentActivity() {
             suspendFloatingButton: Boolean,
             owner: String?,
             isCurrentOwner: (String?) -> Boolean = { AuthSessionRuntime.isOwner(context, it) },
+            inspectedImage: Bitmap? = null,
         ): Intent {
             if (!(BuildConfig.DEBUG && isDemo) && !isCurrentOwner(owner)) {
                 throw IOException("Result session ended")
             }
-            val key = AnalysisResultDeliveryStore(context.cacheDir, owner).write(delivery)
+            val store = AnalysisResultDeliveryStore(context.cacheDir, owner)
+            val key = store.write(delivery)
+            if (inspectedImage != null) {
+                try {
+                    store.writeImage(key, inspectedImage)
+                } catch (_: Exception) {
+                    // The cached verdict remains usable without its image.
+                } catch (_: OutOfMemoryError) {
+                    // The cached verdict remains usable without its image.
+                }
+            }
             if (!isDemo && !isCurrentOwner(owner)) {
                 owner?.let { com.dundueni.app.data.auth.SessionArtifacts.discard(context, it) }
                 throw IOException("Result session ended")
@@ -116,6 +132,29 @@ class AnalysisResultActivity : ComponentActivity() {
             if (!demo && !isCurrentOwner(owner)) return null
             val key = intent.getStringExtra(EXTRA_RESULT_KEY) ?: return null
             return AnalysisResultDeliveryStore(context.cacheDir, owner).read(key)
+        }
+
+        internal fun readDeliveryImage(
+            context: Context,
+            intent: Intent,
+            isCurrentOwner: (String?) -> Boolean = { AuthSessionRuntime.isOwner(context, it) },
+        ): Bitmap? {
+            val owner = intent.getStringExtra(EXTRA_INSPECTION_OWNER)
+            if (!isCurrentOwner(owner)) return null
+            val key = intent.getStringExtra(EXTRA_RESULT_KEY) ?: return null
+            return try {
+                AnalysisResultDeliveryStore(context.cacheDir, owner).readImage(key)
+            } catch (_: Exception) {
+                null
+            } catch (_: OutOfMemoryError) {
+                null
+            }
+        }
+
+        internal fun discardDeliveryImage(context: Context, intent: Intent) {
+            val owner = intent.getStringExtra(EXTRA_INSPECTION_OWNER) ?: return
+            val key = intent.getStringExtra(EXTRA_RESULT_KEY) ?: return
+            runCatching { AnalysisResultDeliveryStore(context.cacheDir, owner).discardImage(key) }
         }
     }
 
@@ -147,12 +186,12 @@ class AnalysisResultActivity : ComponentActivity() {
                     val status by screenViewModel.uiState.collectAsStateWithLifecycle()
                     ScreenInspectionResult(
                         screenState, displayed, ::finish, ::returnToHome, screenViewModel::refreshPending,
-                        refreshing = status == AnalysisUiState.Loading,
+                        refreshing = status == AnalysisUiState.Loading, inspectedImage = inspectedImage,
                     )
                 } else if (displayed != null) {
                     AnalysisResultRoute(displayed, onReturn = ::finish, onHome = ::returnToHome, isDemo = isDemo,
                         imageAnalysisError = intent.getStringExtra(EXTRA_IMAGE_ERROR),
-                        screenCropError = intent.getStringExtra(EXTRA_TEXT_ERROR))
+                        screenCropError = intent.getStringExtra(EXTRA_TEXT_ERROR), inspectedImage = inspectedImage)
                 } else if (!loading) {
                     Surface(
                         modifier = Modifier.fillMaxSize(),
@@ -173,10 +212,17 @@ class AnalysisResultActivity : ComponentActivity() {
         }
     }
 
+    override fun onDestroy() {
+        if (isFinishing) discardDeliveryImage(applicationContext, intent)
+        super.onDestroy()
+    }
+
     private suspend fun loadResult() {
-        val delivery = withContext(Dispatchers.IO) {
-            runCatching { readDelivery(applicationContext, intent) }.getOrNull()
+        val (delivery, image) = withContext(Dispatchers.IO) {
+            val cached = runCatching { readDelivery(applicationContext, intent) }.getOrNull()
+            cached to cached?.let { readDeliveryImage(applicationContext, intent) }
         }
+        inspectedImage = image
         val initialScreen = delivery?.screen
         if (initialScreen == null) {
             result = withContext(Dispatchers.IO) {

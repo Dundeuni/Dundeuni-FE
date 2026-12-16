@@ -68,6 +68,7 @@ class AnalysisViewModel(
     private var screenText: Result<ScreenCropAnalysis>? = null
     private var screenTextPhoneNumbers: TextAnalysisPhoneNumbers? = null
     private var screenResultType: ScreenResultType? = null
+    private var inspectedImage: Bitmap? = null
     private var selectionPart: MultipartBody.Part? = null
     private var selectionCaptureFile: File? = null
     private var selectionScreenCrop = false
@@ -88,6 +89,7 @@ class AnalysisViewModel(
     fun uploadPrepared(screenCrop: Boolean, prepare: suspend () -> PreparedPhotoUpload) {
         if (isClosing || requestJob?.isActive == true) return
         uploadOutcomeUnknown = false
+        inspectedImage = null
         requestJob = viewModelScope.launch {
             mutableUiState.value = AnalysisUiState.Loading
             var prepared = false
@@ -164,6 +166,11 @@ class AnalysisViewModel(
         requestJob = viewModelScope.launch {
             mutableUiState.value = AnalysisUiState.Loading
             try {
+                inspectedImage = when {
+                    screenType == ScreenResultType.TEXT -> null
+                    isOriginal -> selection.preview
+                    else -> selectedRegionPreview(selection, elementId)
+                }
                 when (screenType) {
                     ScreenResultType.IMAGE -> {
                         val image = attempt { selectPhotoResult(uploadId, elementId) }
@@ -180,7 +187,7 @@ class AnalysisViewModel(
                     null -> {
                         val result = selectPhotoResult(uploadId, elementId)
                         ensureActive()
-                        mutableUiState.value = AnalysisUiState.Success(result)
+                        mutableUiState.value = AnalysisUiState.Success(result, inspectedImage)
                     }
                 }
             } catch (cancelled: CancellationException) {
@@ -190,6 +197,21 @@ class AnalysisViewModel(
                 if (!isActive) ensureActive()
                 mutableUiState.value = exception.toUiState()
             }
+        }
+    }
+
+    private suspend fun selectedRegionPreview(selection: AnalysisUiState.Selection, elementId: String): Bitmap? {
+        val part = selectionPart ?: return null
+        val image = selection.upload.image ?: return null
+        val box = selection.upload.elements.orEmpty().firstOrNull { it.elementId == elementId }?.bbox ?: return null
+        return try {
+            inputProcessor?.prepareRegionPreview(part, image, box)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            null
+        } catch (_: OutOfMemoryError) {
+            null
         }
     }
 
@@ -243,6 +265,7 @@ class AnalysisViewModel(
         val request = requestJob
         return viewModelScope.async {
             request?.cancelAndJoin()
+            inspectedImage = null
             mutableUiState.value = AnalysisUiState.Idle
             deletePendingUpload() && !uploadOutcomeUnknown
         }.also { closing = it }
@@ -278,7 +301,7 @@ class AnalysisViewModel(
             try {
                 val result = findImage(id)
                 ensureActive()
-                mutableUiState.value = AnalysisUiState.Success(result)
+                mutableUiState.value = AnalysisUiState.Success(result, inspectedImage)
             } catch (cancelled: CancellationException) {
                 mutableUiState.value = AnalysisUiState.Idle
                 throw cancelled
@@ -309,6 +332,7 @@ class AnalysisViewModel(
         screenText = null
         screenTextPhoneNumbers = null
         screenResultType = null
+        inspectedImage = null
         attemptId = UUID.randomUUID().toString()
         requestJob = viewModelScope.launch {
             mutableUiState.value = AnalysisUiState.Loading
@@ -416,6 +440,7 @@ class AnalysisViewModel(
             AnalysisUiState.ScreenSuccess(
                 image?.getOrNull(), text?.getOrNull(), imageError?.toPartialError(), textLookupError,
                 resultType = screenResultType,
+                inspectedImage = inspectedImage,
                 pendingTextPhoneNumbers = screenTextPhoneNumbers?.takeIf {
                     it.analysisId == textLookupError?.pendingAnalysisId && it.numbers.isNotEmpty()
                 },

@@ -1,5 +1,6 @@
 package com.dundueni.app.feature.analysis
 
+import android.graphics.Bitmap
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -145,7 +146,10 @@ fun AnalysisFlowScreen(
         if (screen != null) {
             ScreenInspectionResult(screen, presented, onClose, onHome, onRefresh)
         } else {
-            AnalysisResultRoute(presented, onReturn = onClose, onHome = onHome, isDemo = isDemo)
+            AnalysisResultRoute(
+                presented, onReturn = onClose, onHome = onHome, isDemo = isDemo,
+                inspectedImage = (state as? AnalysisUiState.Success)?.inspectedImage,
+            )
         }
         return
     }
@@ -183,6 +187,7 @@ internal fun ScreenInspectionResult(
     onHome: () -> Unit,
     onRefresh: () -> Unit,
     refreshing: Boolean = false,
+    inspectedImage: Bitmap? = state.inspectedImage,
 ) {
     val resultType = state.resultType ?: when {
         state.image == null -> ScreenResultType.TEXT
@@ -202,7 +207,10 @@ internal fun ScreenInspectionResult(
                     enabled = !refreshing,
                 )
             }
-            AnalysisResultRoute(result, onReturn = onReturn, onHome = onHome, screenResultType = resultType)
+            AnalysisResultRoute(
+                result, onReturn = onReturn, onHome = onHome,
+                screenResultType = resultType, inspectedImage = inspectedImage,
+            )
         }
     }
 

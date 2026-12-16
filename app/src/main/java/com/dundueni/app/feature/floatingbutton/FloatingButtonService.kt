@@ -186,8 +186,12 @@ class FloatingButtonService : Service() {
                 } == true
         }
 
-        fun showInspectionCompleted(id: String, resultIntent: Intent, onHandled: () -> Unit = {}): Boolean =
-            activeInstance?.showCompletionWindow(id, resultIntent, onHandled) == true
+        fun showInspectionCompleted(
+            id: String,
+            resultIntent: Intent,
+            onDismissed: () -> Unit = {},
+            onHandled: () -> Unit = {},
+        ): Boolean = activeInstance?.showCompletionWindow(id, resultIntent, onDismissed, onHandled) == true
 
         fun dismissInspectionCompleted(id: String) {
             activeInstance?.dismissCompletionWindow(id)
@@ -271,7 +275,12 @@ class FloatingButtonService : Service() {
         stopIfIdle()
     }
 
-    private fun showCompletionWindow(id: String, resultIntent: Intent, onHandled: () -> Unit): Boolean {
+    private fun showCompletionWindow(
+        id: String,
+        resultIntent: Intent,
+        onDismissed: () -> Unit,
+        onHandled: () -> Unit,
+    ): Boolean {
         val resultOwner = resultIntent.getStringExtra(EXTRA_INSPECTION_OWNER)
         if (resultOwner != sessionOwner || !AuthSessionRuntime.isOwner(this, resultOwner)) return false
         if (completionWindows.containsKey(id)) return true
@@ -304,6 +313,7 @@ class FloatingButtonService : Service() {
                         },
                         onClose = {
                             dismissCompletionWindow(id)
+                            onDismissed()
                             onHandled()
                         },
                     )

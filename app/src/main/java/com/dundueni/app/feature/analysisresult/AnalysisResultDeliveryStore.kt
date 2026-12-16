@@ -1,5 +1,7 @@
 package com.dundueni.app.feature.analysisresult
 
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import com.dundueni.app.feature.analysis.AnalysisUiState
 import com.google.gson.Gson
 import java.io.File
@@ -28,14 +30,42 @@ internal class AnalysisResultDeliveryStore(cacheDir: File, owner: String? = null
             throw IOException("Cannot prepare the result cache")
         }
         directory.listFiles()?.filter(::expired)?.forEach { it.delete() }
+        writeAtomically(target) { temporary ->
+            temporary.bufferedWriter().use { gson.toJson(delivery, it) }
+        }
+        return key
+    }
+
+    fun writeImage(key: String, image: Bitmap) {
+        writeAtomically(file(key, "png")) { temporary ->
+            temporary.outputStream().use {
+                if (!image.compress(Bitmap.CompressFormat.PNG, 100, it)) throw IOException("Cannot cache result image")
+            }
+        }
+    }
+
+    fun readImage(key: String): Bitmap? {
+        val source = file(key, "png")
+        if (!source.isFile) return null
+        if (expired(source)) {
+            source.delete()
+            return null
+        }
+        return BitmapFactory.decodeFile(source.path)
+    }
+
+    fun discardImage(key: String) {
+        file(key, "png").delete()
+    }
+
+    private fun writeAtomically(target: File, write: (File) -> Unit) {
         val temporary = File.createTempFile("delivery-", ".tmp", directory)
         try {
-            temporary.bufferedWriter().use { gson.toJson(delivery, it) }
+            write(temporary)
             Files.move(temporary.toPath(), target.toPath(), ATOMIC_MOVE, REPLACE_EXISTING)
         } finally {
             temporary.delete()
         }
-        return key
     }
 
     fun read(key: String): AnalysisResultDelivery? {
@@ -48,9 +78,9 @@ internal class AnalysisResultDeliveryStore(cacheDir: File, owner: String? = null
         return source.bufferedReader().use { gson.fromJson(it, AnalysisResultDelivery::class.java) }
     }
 
-    private fun file(key: String): File {
+    private fun file(key: String, extension: String = "json"): File {
         require(UUID.fromString(key).toString() == key)
-        return File(directory, "$key.json")
+        return File(directory, "$key.$extension")
     }
 
     private fun expired(file: File): Boolean =

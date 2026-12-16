@@ -44,7 +44,7 @@ sealed interface AnalysisUiState {
         }.orEmpty()
     }
     data class Pending(val analysisId: String, val status: AnalysisExecutionStatus) : AnalysisUiState
-    data class Success(val result: AnalysisResult) : AnalysisUiState
+    data class Success(val result: AnalysisResult, val inspectedImage: Bitmap? = null) : AnalysisUiState
     data class ScreenSuccess(
         val image: AnalysisResult?,
         val text: ScreenCropAnalysis?,
@@ -52,6 +52,7 @@ sealed interface AnalysisUiState {
         val textError: Error?,
         val resultType: ScreenResultType? = null,
         val pendingTextPhoneNumbers: TextAnalysisPhoneNumbers? = null,
+        @Transient val inspectedImage: Bitmap? = null,
     ) : AnalysisUiState
     // Preserve a safe category, never the exception or raw server message.
     data class Error(

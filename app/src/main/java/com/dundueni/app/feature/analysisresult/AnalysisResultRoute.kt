@@ -4,6 +4,7 @@ import android.content.ActivityNotFoundException
 import android.content.Context
 import com.dundueni.app.BuildConfig
 import android.content.Intent
+import android.graphics.Bitmap
 import android.view.HapticFeedbackConstants
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
@@ -50,6 +51,7 @@ fun AnalysisResultRoute(
     imageAnalysisError: String? = null,
     screenCropError: String? = null,
     screenResultType: ScreenResultType? = null,
+    inspectedImage: Bitmap? = null,
 ) {
     val context = LocalContext.current
     val view = LocalView.current
@@ -128,6 +130,7 @@ fun AnalysisResultRoute(
             }
         },
         phoneInspectionInProgress = phoneBusy,
+        inspectedImage = inspectedImage,
         onAction = { action ->
         when (action) {
             ResultAction.RETURN -> leave(onReturn)

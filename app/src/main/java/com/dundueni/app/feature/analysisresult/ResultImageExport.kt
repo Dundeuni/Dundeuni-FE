@@ -2,6 +2,8 @@ package com.dundueni.app.feature.analysisresult
 
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import com.dundueni.app.data.model.ImageAnalysisSummary
+import com.dundueni.app.data.model.ImageModelDetails
 import com.dundueni.app.data.repository.ImageSummaryResult
 import com.dundueni.app.feature.analysis.ScreenResultType
 import com.dundueni.app.feature.analysis.textDisplayRiskLevel
@@ -32,38 +34,10 @@ internal fun AnalysisResult.toImageExport(
 ): ResultImageExport {
     val showsImage = historyType == HistoryType.IMAGE || historyType == HistoryType.SCREEN && includeScreenImage
     val showsText = historyType == HistoryType.TEXT || historyType == HistoryType.SCREEN && includeScreenText
-    val originals = buildList {
-        addAll(listOfNotNull(sourceText, sourcePreview, sourceUrl))
-        if (historyType == HistoryType.PHONE) add(targetLabel)
-        extractedPhoneNumbers.forEach {
-            add(it.phoneNumber)
-            add(it.displayNumber)
-        }
-    }.filter(String::isNotBlank).distinct().sortedByDescending(String::length)
-    val sourcePairs = listOfNotNull(sourceText, sourcePreview).flatMap { source ->
-        words.findAll(source).map { it.value }.zipWithNext().toList()
-    }.toSet()
-
-    fun redact(value: String): String {
-        val exact = originals.fold(value) { text, original -> text.replace(original, REDACTED) }
-        val masked = phoneNumber.replace(webAddressOrEmail.replace(identifier.replace(exact, REDACTED), REDACTED), REDACTED)
-        val matches = words.findAll(masked).toList()
-        val excerpts = mutableListOf<IntRange>()
-        matches.zipWithNext().forEach { (first, second) ->
-            if ((first.value to second.value) in sourcePairs) {
-                val previous = excerpts.lastOrNull()
-                if (previous != null && first.range.first <= previous.last) {
-                    excerpts[excerpts.lastIndex] = previous.first..second.range.last
-                } else {
-                    excerpts.add(first.range.first..second.range.last)
-                }
-            }
-        }
-        return excerpts.asReversed().fold(masked) { text, range -> text.replaceRange(range, REDACTED) }
-    }
+    val redaction = ResultImageRedaction(this, sourcePreview)
 
     fun MutableList<String>.addSection(title: String, values: List<String>) {
-        val content = values.filter(String::isNotBlank).map(::redact).distinct()
+        val content = values.filter(String::isNotBlank).map(redaction::text).distinct()
         if (content.isNotEmpty()) {
             add(title)
             addAll(content)
@@ -116,6 +90,70 @@ internal fun AnalysisResult.toImageExport(
         }
     }
     return ResultImageExport(inspectedAt, lines)
+}
+
+internal class ResultImageRedaction(private val source: AnalysisResult, sourcePreview: String? = null) {
+    private val originals = buildList {
+        addAll(listOfNotNull(source.sourceText, sourcePreview, source.sourceUrl))
+        if (source.historyType == HistoryType.PHONE) add(source.targetLabel)
+        source.extractedPhoneNumbers.forEach {
+            add(it.phoneNumber)
+            add(it.displayNumber)
+        }
+    }.filter(String::isNotBlank).distinct().sortedByDescending(String::length)
+    private val sourcePairs = listOfNotNull(source.sourceText, sourcePreview).flatMap { original ->
+        words.findAll(original).map { it.value }.zipWithNext().toList()
+    }.toSet()
+
+    fun text(value: String): String {
+        val exact = originals.fold(value) { text, original -> text.replace(original, REDACTED) }
+        val masked = phoneNumber.replace(webAddressOrEmail.replace(identifier.replace(exact, REDACTED), REDACTED), REDACTED)
+        val matches = words.findAll(masked).toList()
+        val excerpts = mutableListOf<IntRange>()
+        matches.zipWithNext().forEach { (first, second) ->
+            if ((first.value to second.value) in sourcePairs) {
+                val previous = excerpts.lastOrNull()
+                if (previous != null && first.range.first <= previous.last) {
+                    excerpts[excerpts.lastIndex] = previous.first..second.range.last
+                } else {
+                    excerpts.add(first.range.first..second.range.last)
+                }
+            }
+        }
+        return excerpts.asReversed().fold(masked) { text, range -> text.replaceRange(range, REDACTED) }
+    }
+
+    fun result(): AnalysisResult = source.copy(
+        summary = text(source.summary),
+        keyFinding = source.keyFinding?.let(::text),
+        guidance = source.guidance.map(::text),
+        evidence = source.evidence.map { it.copy(title = text(it.title), description = text(it.description)) },
+        sourceText = source.sourceText?.let { REDACTED },
+        imageOverallDecisionLabel = source.imageOverallDecisionLabel?.let(::text),
+        imageGenerationDetails = source.imageGenerationDetails?.redacted(),
+        imageManipulationDetails = source.imageManipulationDetails?.redacted(),
+        imageSummary = source.imageSummary?.redacted(),
+        textLimitations = source.textLimitations.map(::text),
+        extractedPhoneNumbers = source.extractedPhoneNumbers.map { it.copy(displayNumber = REDACTED) },
+        screenTextEvidence = source.screenTextEvidence.map {
+            it.copy(title = text(it.title), description = text(it.description))
+        },
+    )
+
+    fun summaryState(state: ImageSummaryUiState?): ImageSummaryUiState? {
+        if (state == null) return null
+        val completed = state.result as? ImageSummaryResult.Completed ?: return state
+        return state.copy(result = ImageSummaryResult.Completed(completed.details.redacted()))
+    }
+
+    private fun ImageModelDetails.redacted() = copy(reasons = reasons.map(::text), limitations = limitations.map(::text))
+
+    private fun ImageAnalysisSummary.redacted() = copy(
+        summary = summary?.let(::text),
+        detailedReasons = detailedReasons.map { it.copy(title = text(it.title), description = text(it.description)) },
+        actionGuides = actionGuides.map { it.copy(title = text(it.title), description = text(it.description)) },
+        reassurance = reassurance?.let(::text),
+    )
 }
 
 internal fun HistoryRecord.toImageExport() = ResultImageExport(

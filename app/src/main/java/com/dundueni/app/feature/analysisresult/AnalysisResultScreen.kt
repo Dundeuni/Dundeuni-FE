@@ -1,5 +1,6 @@
 package com.dundueni.app.feature.analysisresult
 
+import android.graphics.Bitmap
 import com.dundueni.app.feature.phone.PhoneInputValidator
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.BorderStroke
@@ -15,6 +16,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import com.dundueni.app.R
@@ -70,6 +73,7 @@ fun AnalysisResultScreen(
     screenResultType: ScreenResultType? = null,
     onInspectPhone: ((String) -> Unit)? = null,
     phoneInspectionInProgress: Boolean = false,
+    inspectedImage: Bitmap? = null,
 ) {
     val title = when {
         result.historyType == HistoryType.SCREEN && screenResultType != null -> "화면 검사 결과"
@@ -85,6 +89,9 @@ fun AnalysisResultScreen(
                 (screenResultType != ScreenResultType.IMAGE && screenCropError == null)
         else -> true
     }
+    val exportWholeImageResult = !isDemo && imageAnalysisError == null &&
+        (result.historyType == HistoryType.IMAGE ||
+            result.historyType == HistoryType.SCREEN && screenResultType != ScreenResultType.TEXT)
     Scaffold(
         modifier = modifier,
         containerColor = PageBackground,
@@ -101,17 +108,20 @@ fun AnalysisResultScreen(
             },
             saveEnabled = hasExportableContent && (isDemo || imageAnalysisError != null ||
                 !result.waitsForImageSummary(imageSummary, screenResultType)),
-            exportAtClick = {
+            exportAtClick = if (exportWholeImageResult) null else ({
                 result.toImageExport(
                     summaryState = imageSummary,
                     includeScreenImage = screenResultType != ScreenResultType.TEXT && imageAnalysisError == null,
                     includeScreenText = screenResultType != ScreenResultType.IMAGE && screenCropError == null,
                 )
-            },
-        ) {
+            }),
+        ) { exporting ->
+            val redaction = if (exporting) ResultImageRedaction(result) else null
             AnalysisResultContent(
-                result, isDemo, imageAnalysisError, screenCropError, screenResultType,
-                imageSummary, onCheckImageSummary, onInspectPhone, phoneInspectionInProgress,
+                redaction?.result() ?: result, isDemo, imageAnalysisError, screenCropError, screenResultType,
+                if (redaction == null) imageSummary else redaction.summaryState(imageSummary),
+                onCheckImageSummary.takeUnless { exporting }, onInspectPhone,
+                phoneInspectionInProgress, inspectedImage, exporting,
             )
         }
     }
@@ -128,10 +138,14 @@ private fun AnalysisResultContent(
     onCheckImageSummary: (() -> Unit)? = null,
     onInspectPhone: ((String) -> Unit)? = null,
     phoneInspectionInProgress: Boolean = false,
+    inspectedImage: Bitmap? = null,
+    exporting: Boolean = false,
 ) {
     val phoneNumbers = result.selectablePhoneNumbers(screenResultType)
     when (result.historyType.takeUnless { isDemo }) {
-        HistoryType.IMAGE -> ImageInspectionContent(result, imageAnalysisError, imageSummary, onCheckImageSummary)
+        HistoryType.IMAGE -> ImageInspectionContent(
+            result, imageAnalysisError, imageSummary, onCheckImageSummary, inspectedImage = inspectedImage,
+        )
         HistoryType.TEXT -> TextInspectionContent(
             result, phoneNumbers = phoneNumbers, onInspectPhone = onInspectPhone,
             phoneInspectionInProgress = phoneInspectionInProgress,
@@ -139,13 +153,16 @@ private fun AnalysisResultContent(
         HistoryType.PHONE -> PhoneInspectionContent(result)
         HistoryType.SCREEN -> {
             if (screenResultType != ScreenResultType.TEXT) {
-                ImageInspectionContent(result, imageAnalysisError, imageSummary, onCheckImageSummary)
+                ImageInspectionContent(
+                    result, imageAnalysisError, imageSummary, onCheckImageSummary, inspectedImage = inspectedImage,
+                )
             }
             if (screenResultType != ScreenResultType.IMAGE) {
                 TextInspectionContent(
                     result, screenCropError, screenCrop = true,
-                    phoneNumbers = phoneNumbers, onInspectPhone = onInspectPhone,
+                    phoneNumbers = phoneNumbers, onInspectPhone = onInspectPhone.takeUnless { exporting },
                     phoneInspectionInProgress = phoneInspectionInProgress,
+                    showPhoneNumbersWithoutActions = exporting && onInspectPhone != null,
                 )
             }
         }
@@ -241,6 +258,7 @@ internal fun ImageInspectionContent(
     summaryState: ImageSummaryUiState? = null,
     onCheckSummary: (() -> Unit)? = null,
     fromHistory: Boolean = false,
+    inspectedImage: Bitmap? = null,
 ) {
     if (error != null) {
         ResultPanel {
@@ -279,7 +297,18 @@ internal fun ImageInspectionContent(
     val summary = completed?.summary ?: result.summary.takeUnless { result.imageModelResult }
 
     InspectionSummaryCard(title, badge, style) {
-        ImageSummaryContent(summary, state, onCheckSummary, showFailure = !result.imageModelResult)
+        ImageSummaryContent(summary, state, showFailure = !result.imageModelResult)
+        if (inspectedImage != null) {
+            Image(
+                bitmap = inspectedImage.asImageBitmap(),
+                contentDescription = "검사 대상 이미지",
+                modifier = Modifier.fillMaxWidth().heightIn(max = 520.dp).clip(RoundedCornerShape(12.dp)),
+                contentScale = ContentScale.Fit,
+            )
+        }
+    }
+    if (state?.showRetry == true && onCheckSummary != null) {
+        DundueniButton("다시 확인", onCheckSummary, type = DundueniButtonType.SECONDARY, enabled = !state.checking)
     }
     ImageInspectionMetrics(result, fromHistory)
     val useLegacyDetails = result.imageSummary == null && completed == null
@@ -305,7 +334,6 @@ internal fun ImageInspectionContent(
 private fun ImageSummaryContent(
     summary: String?,
     state: ImageSummaryUiState?,
-    onCheck: (() -> Unit)?,
     showFailure: Boolean,
 ) {
     val text = summary?.takeIf(String::isNotBlank) ?: when (state?.result) {
@@ -321,9 +349,6 @@ private fun ImageSummaryContent(
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         InspectionHeading("분석 요약")
         InspectionText(text)
-        if (state?.showRetry == true && onCheck != null) {
-            DundueniButton("다시 확인", onCheck, type = DundueniButtonType.SECONDARY, enabled = !state.checking)
-        }
     }
 }
 
@@ -582,6 +607,7 @@ internal fun TextInspectionContent(
     phoneNumbers: List<ExtractedPhoneNumber> = emptyList(),
     onInspectPhone: ((String) -> Unit)? = null,
     phoneInspectionInProgress: Boolean = false,
+    showPhoneNumbersWithoutActions: Boolean = false,
 ) {
     val title = if (screenCrop) "화면 문자 피싱 분석" else "텍스트 피싱 분석"
     // A combined Screen result stores the image summary and guides in these shared fields.
@@ -600,7 +626,7 @@ internal fun TextInspectionContent(
         return
     }
 
-    if (onInspectPhone != null && phoneNumbers.isNotEmpty()) {
+    if (phoneNumbers.isNotEmpty() && (onInspectPhone != null || showPhoneNumbersWithoutActions)) {
         ExtractedPhoneNumbersPanel(phoneNumbers, onInspectPhone, enabled = !phoneInspectionInProgress)
     }
     val evidence = if (screenCrop) result.screenTextEvidence else result.evidence
@@ -640,7 +666,7 @@ internal fun TextInspectionContent(
 @Composable
 private fun ExtractedPhoneNumbersPanel(
     phoneNumbers: List<ExtractedPhoneNumber>,
-    onInspectPhone: (String) -> Unit,
+    onInspectPhone: ((String) -> Unit)?,
     enabled: Boolean,
 ) {
     ResultPanel {
@@ -649,13 +675,15 @@ private fun ExtractedPhoneNumbersPanel(
             Surface(color = SoftBlue, shape = RoundedCornerShape(10.dp)) {
                 Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     InspectionHeading(phone.displayNumber)
-                    DundueniButton(
-                        "전화번호 검사",
-                        onClick = { onInspectPhone(phone.phoneNumber) },
-                        modifier = Modifier.fillMaxWidth(),
-                        type = DundueniButtonType.SECONDARY,
-                        enabled = enabled,
-                    )
+                    if (onInspectPhone != null) {
+                        DundueniButton(
+                            "전화번호 검사",
+                            onClick = { onInspectPhone(phone.phoneNumber) },
+                            modifier = Modifier.fillMaxWidth(),
+                            type = DundueniButtonType.SECONDARY,
+                            enabled = enabled,
+                        )
+                    }
                 }
             }
         }

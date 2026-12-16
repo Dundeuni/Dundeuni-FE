@@ -1,14 +1,16 @@
 package com.dundueni.app.feature.analysis
 
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.graphics.Rect
 import android.graphics.RectF
 import android.media.ExifInterface
 import android.net.Uri
 import androidx.lifecycle.ViewModelStore
+import com.dundueni.app.data.image.ImageUploadPreprocessor
 import com.dundueni.app.data.model.ImageInput
+import com.dundueni.app.data.remote.api.PhotoBox
+import com.dundueni.app.data.remote.api.PhotoImage
 import com.dundueni.app.data.remote.network.RetrofitClient
 import com.dundueni.app.data.repository.AnalysisResultRepository
 import com.dundueni.app.data.repository.PhotoSelectionRepository
@@ -21,7 +23,6 @@ import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withTimeout
-import okhttp3.MultipartBody
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import okio.Buffer
@@ -40,10 +41,14 @@ class AnalysisInputProcessorTest {
     private val context = RuntimeEnvironment.getApplication()
     private val processor = AnalysisInputProcessor(context.contentResolver, context.cacheDir)
 
-    @Test fun previewAndJpegPayloadHaveTheSamePixelOrientationForAllExifTags() = runBlocking {
+    @Test fun previewsAndSelectedRegionsUseNormalizedExifCoordinatesWithoutChangingUploadBytes() = runBlocking {
         val colors = intArrayOf(Color.RED, Color.GREEN, Color.BLUE, Color.YELLOW)
         val expected = listOf(
             "0123", "1032", "3210", "2301", "0213", "2031", "3120", "1302",
+        )
+        val encodedBoxes = listOf(
+            Rect(41, 27, 60, 44), Rect(4, 27, 23, 44), Rect(4, 4, 23, 21), Rect(41, 4, 60, 21),
+            Rect(43, 25, 60, 44), Rect(43, 4, 60, 23), Rect(4, 4, 21, 23), Rect(4, 25, 21, 44),
         )
         withImage(64, 48) { x, y -> colors[(if (x < 32) 0 else 1) + (if (y < 24) 0 else 2)] }
             .use { photo ->
@@ -53,27 +58,39 @@ class AnalysisInputProcessorTest {
                         saveAttributes()
                     }
                     val upload = processor.preparePhotoUpload(ImageInput.PhotoPicker(Uri.fromFile(photo.file)))
-                    val transmitted = decode(upload.part)
+                    val preview = upload.preview
+                    val width = if (orientation >= 5) 48 else 64
+                    val height = if (orientation >= 5) 64 else 48
                     try {
                         assertEquals("image/jpeg", upload.part.body.contentType().toString())
-                        assertTrue(upload.preview.sameAs(transmitted))
-                        assertEquals(if (orientation >= 5) 48 else 64, transmitted.width)
-                        assertEquals(if (orientation >= 5) 64 else 48, transmitted.height)
+                        assertArrayEquals(photo.file.readBytes(), Buffer().also { upload.part.body.writeTo(it) }.readByteArray())
+                        assertEquals(width, preview.width)
+                        assertEquals(height, preview.height)
                         val corners = intArrayOf(
-                            transmitted.getPixel(4, 4),
-                            transmitted.getPixel(transmitted.width - 5, 4),
-                            transmitted.getPixel(4, transmitted.height - 5),
-                            transmitted.getPixel(transmitted.width - 5, transmitted.height - 5),
+                            preview.getPixel(4, 4), preview.getPixel(width - 5, 4),
+                            preview.getPixel(4, height - 5), preview.getPixel(width - 5, height - 5),
                         )
                         corners.forEachIndexed { index, pixel ->
-                            val color = colors[expected[orientation - 1][index].digitToInt()]
-                            assertEquals(Color.red(color).toDouble(), Color.red(pixel).toDouble(), 15.0)
-                            assertEquals(Color.green(color).toDouble(), Color.green(pixel).toDouble(), 15.0)
-                            assertEquals(Color.blue(color).toDouble(), Color.blue(pixel).toDouble(), 15.0)
+                            assertColorNear(colors[expected[orientation - 1][index].digitToInt()], pixel)
                         }
+                        val image = PhotoImage(width, height)
+                        val box = PhotoBox(width - 23, height - 21, 19, 17)
+                        assertEquals(encodedBoxes[orientation - 1], encodedImageRegion(
+                            64, 48, ImageUploadPreprocessor.orientationMatrix(orientation), image, box,
+                        ))
+                        // Robolectric's region decoder provides the crop dimensions and a blank bitmap.
+                        val crop = requireNotNull(processor.prepareRegionPreview(upload.part, image, box))
+                        try {
+                            assertEquals(19, crop.width)
+                            assertEquals(17, crop.height)
+                        } finally {
+                            crop.recycle()
+                        }
+                        assertNull(processor.prepareRegionPreview(
+                            upload.part, PhotoImage(width, height), PhotoBox(width - 10, 0, 20, 20),
+                        ))
                     } finally {
-                        transmitted.recycle()
-                        upload.preview.recycle()
+                        preview.recycle()
                     }
                 }
             }
@@ -137,9 +154,10 @@ class AnalysisInputProcessorTest {
         }
     }
 
-    private fun decode(part: MultipartBody.Part): Bitmap {
-        val bytes = Buffer().also { part.body.writeTo(it) }.readByteArray()
-        return checkNotNull(BitmapFactory.decodeByteArray(bytes, 0, bytes.size))
+    private fun assertColorNear(expected: Int, actual: Int) {
+        assertEquals(Color.red(expected).toDouble(), Color.red(actual).toDouble(), 15.0)
+        assertEquals(Color.green(expected).toDouble(), Color.green(actual).toDouble(), 15.0)
+        assertEquals(Color.blue(expected).toDouble(), Color.blue(actual).toDouble(), 15.0)
     }
 
     private fun withImage(

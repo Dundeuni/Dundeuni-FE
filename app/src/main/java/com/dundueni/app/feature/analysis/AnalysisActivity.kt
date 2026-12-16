@@ -35,6 +35,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.withContext
 import com.dundueni.app.feature.floatingbutton.FloatingButtonService
 import com.dundueni.app.feature.analysisresult.AnalysisResultActivity
+import com.dundueni.app.feature.analysisresult.AnalysisResultDelivery
 import com.google.gson.Gson
 
 internal fun InspectionCompletionDelivery.deliverImageResult(
@@ -145,28 +146,37 @@ class AnalysisActivity : ComponentActivity() {
                         null -> return@collect
                     }
 
-                    val destination = try {
-                        withContext(Dispatchers.IO) {
+                    var cachedIntent: Intent? = null
+                    var delivered = false
+                    try {
+                        val destination = withContext(Dispatchers.IO) {
                             if (state is AnalysisUiState.ScreenSuccess) {
                                 AnalysisResultActivity.createScreenIntent(applicationContext, state, owner)
                             } else {
-                                AnalysisResultActivity.createIntent(applicationContext,
-                                    Gson().toJson(result), false, suspendFloatingButton = true, owner = owner)
+                                AnalysisResultActivity.createDeliveryIntent(
+                                    applicationContext, AnalysisResultDelivery(resultJson = Gson().toJson(result)),
+                                    isDemo = false, suspendFloatingButton = true, owner = owner,
+                                    inspectedImage = (state as? AnalysisUiState.Success)?.inspectedImage,
+                                )
+                            }.also { cachedIntent = it }
+                        }
+                        if (!canDeliver(state, attempt, owner)) return@collect
+                        // A resume during cache preparation makes the foreground path eligible instead.
+                        when (inspectionCompletionTarget(lifecycle.currentState, movingInspectionToBackground)) {
+                            InspectionCompletionTarget.FOREGROUND -> showForegroundResult(attempt, key)
+                            InspectionCompletionTarget.OVERLAY -> {
+                                delivered = viewModel.completionDelivery.deliverImageResult(attempt, BasicInspectionQuota(this@AnalysisActivity)) {
+                                    FloatingButtonService.showInspectionCompleted(key, destination, onDismissed = {
+                                        AnalysisResultActivity.discardDeliveryImage(applicationContext, destination)
+                                    })
+                                }
                             }
+                            null -> Unit
                         }
                     } catch (_: IOException) {
                         return@collect
-                    }
-                    if (!canDeliver(state, attempt, owner)) return@collect
-                    // A resume during cache preparation makes the foreground path eligible instead.
-                    when (inspectionCompletionTarget(lifecycle.currentState, movingInspectionToBackground)) {
-                        InspectionCompletionTarget.FOREGROUND -> showForegroundResult(attempt, key)
-                        InspectionCompletionTarget.OVERLAY -> {
-                            viewModel.completionDelivery.deliverImageResult(attempt, BasicInspectionQuota(this@AnalysisActivity)) {
-                                FloatingButtonService.showInspectionCompleted(key, destination)
-                            }
-                        }
-                        null -> Unit
+                    } finally {
+                        if (!delivered) cachedIntent?.let { AnalysisResultActivity.discardDeliveryImage(applicationContext, it) }
                     }
                 }
         }
