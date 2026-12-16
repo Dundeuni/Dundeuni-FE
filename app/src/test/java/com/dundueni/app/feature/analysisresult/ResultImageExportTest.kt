@@ -36,9 +36,25 @@ class ResultImageExportTest {
         val screen = image.copy(historyType = HistoryType.SCREEN, textDecision = "phishing", textRiskScore = .91)
         assertEquals(listOf("이미지 생성·변조 판정 · 주의", "AI 생성 점수 · 76/100"),
             screen.toImageExport(includeScreenText = false).lines)
-        assertEquals(listOf("텍스트 피싱 판정 · 주의", "텍스트 위험 점수 · 91/100", "권장 대응 방법",
+        assertEquals(listOf("텍스트 피싱 판정 · 주의", "텍스트 위험 점수 · 0.91", "권장 대응 방법",
             "송금하거나 개인정보를 보내기 전에 발신자를 공식 연락처로 확인해 주세요."),
             screen.toImageExport(includeScreenImage = false).lines)
+    }
+
+    @Test fun exportsTextRiskScoreRoundedToTwoDecimalPlaces() {
+        val text = AnalysisResult("text-id", RiskLevel.UNKNOWN, "", historyType = HistoryType.TEXT)
+        val examples = listOf(
+            0.534355353 to "0.53",
+            0.876543211 to "0.88",
+            0.535 to "0.54",
+            0.1 to "0.10",
+            0.0 to "0.00",
+            1.0 to "1.00",
+        )
+        examples.forEach { (score, expected) ->
+            assertTrue("텍스트 위험 점수 · $expected" in text.copy(textRiskScore = score).toImageExport().lines)
+        }
+        assertFalse(text.toImageExport().lines.any { it.startsWith("텍스트 위험 점수") })
     }
 
     @Test fun retainsCompletedImageDetailsAndMasksKnownPrivateValues() {

@@ -99,7 +99,7 @@ internal fun AnalysisResult.toImageExport(
         }
         if (showsText) {
             add("텍스트 피싱 판정 · ${textDisplayRiskLevel(textDecision).label}")
-            addScore("텍스트 위험 점수", textRiskScore?.times(100))
+            textRiskScore?.let { add("텍스트 위험 점수 · ${formatTextRiskScore(it)}") }
             val isScreen = historyType == HistoryType.SCREEN
             val textEvidence = if (isScreen) screenTextEvidence else evidence
             addSection("분석 요약", listOfNotNull(textSummary ?: summary.takeUnless { isScreen }, keyFinding))

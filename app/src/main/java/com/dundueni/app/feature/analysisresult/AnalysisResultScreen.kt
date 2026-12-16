@@ -691,7 +691,7 @@ private fun TextInspectionScore(score: Double) {
         Surface(color = SoftBlue, shape = RoundedCornerShape(12.dp)) {
             Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    score.toString(), color = Ink, fontWeight = FontWeight.SemiBold,
+                    formatTextRiskScore(score), color = Ink, fontWeight = FontWeight.SemiBold,
                     fontSize = if (LocalEasyMode.current) 24.sp else 20.sp,
                 )
                 if (score in 0.0..1.0) {
@@ -915,7 +915,7 @@ private fun LevelCard(title: String, label: String) {
 private fun TextClassifierScoreCard(score: Double) {
     ResultPanel {
         Text("텍스트 분류 점수", color = Muted, fontSize = 12.sp)
-        Text(score.toString(), color = Ink, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+        Text(formatTextRiskScore(score), color = Ink, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
         Text("0~1 범위의 미보정 분류 점수이며 사기 확률이 아닙니다.", color = Muted, fontSize = 11.sp)
     }
 }
@@ -992,6 +992,8 @@ private fun MetricCard(
         }
     }
 }
+
+internal fun formatTextRiskScore(score: Double): String = String.format(Locale.ROOT, "%.2f", score)
 
 internal fun formatScore(score: Double): String = if (score % 1.0 == 0.0) score.toInt().toString() else String.format(Locale.ROOT, "%.1f", score)
 
