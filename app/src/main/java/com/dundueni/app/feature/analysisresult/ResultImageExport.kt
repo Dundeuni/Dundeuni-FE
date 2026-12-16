@@ -77,6 +77,10 @@ internal fun AnalysisResult.toImageExport(
             val isScreen = historyType == HistoryType.SCREEN
             val textEvidence = if (isScreen) screenTextEvidence else evidence
             addSection("분석 요약", listOfNotNull(textSummary ?: summary.takeUnless { isScreen }, keyFinding))
+            if (!isScreen) maskedText?.takeIf(String::isNotBlank)?.let { savedText ->
+                add("보관된 검사 대상 문자 (일부 가림)")
+                add(redaction.maskIdentifiers(savedText))
+            }
             addSection("판단 근거", textEvidence.flatMap { listOf(it.title, it.description) })
             addSection("권장 대응 방법", guidance.takeUnless { isScreen }.orEmpty() + listOfNotNull(textResponseAdvice()))
         }
@@ -105,9 +109,12 @@ internal class ResultImageRedaction(private val source: AnalysisResult, sourcePr
         words.findAll(original).map { it.value }.zipWithNext().toList()
     }.toSet()
 
+    fun maskIdentifiers(value: String): String =
+        phoneNumber.replace(webAddressOrEmail.replace(identifier.replace(value, REDACTED), REDACTED), REDACTED)
+
     fun text(value: String): String {
         val exact = originals.fold(value) { text, original -> text.replace(original, REDACTED) }
-        val masked = phoneNumber.replace(webAddressOrEmail.replace(identifier.replace(exact, REDACTED), REDACTED), REDACTED)
+        val masked = maskIdentifiers(exact)
         val matches = words.findAll(masked).toList()
         val excerpts = mutableListOf<IntRange>()
         matches.zipWithNext().forEach { (first, second) ->

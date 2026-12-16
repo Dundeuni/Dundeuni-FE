@@ -48,6 +48,9 @@ fun AnalysisDetailDto.toDomain(): AnalysisResult {
         createdAt = createdAt,
         completedAt = completedAt,
         expiresAt = expiresAt,
+        imagePath = imagePath.takeIf { type == "IMAGE" },
+        thumbnailPath = thumbnailPath.takeIf { type == "IMAGE" },
+        maskedText = maskedText.takeIf { type == "TEXT" },
         recommendedActions = (guides ?: normalized?.guidance).orEmpty()
             .filterNotNull().filter { it.isNotBlank() },
         summary = text?.summary ?: normalized?.summary,

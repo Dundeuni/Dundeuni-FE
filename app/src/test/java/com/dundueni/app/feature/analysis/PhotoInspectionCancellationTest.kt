@@ -204,7 +204,7 @@ class PhotoInspectionCancellationTest {
             )))
         }
 
-        override suspend fun select(uploadId: String, request: PhotoSelectionRequest): Response<okhttp3.ResponseBody> {
+        override suspend fun select(uploadId: String, request: PhotoSelectionRequest, historyConsent: String?): Response<okhttp3.ResponseBody> {
             posts++
             onSelect()
             return Response.success(202, """{"isSuccess":true,"code":"ANALYSIS202","result":{

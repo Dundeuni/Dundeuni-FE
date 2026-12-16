@@ -43,6 +43,29 @@ class HistoryTest {
         assertNull(result.textOcrUsed)
     }
 
+    @Test fun materialUsesTopLevelPathsAndMaskedBodyWithoutRestoringMissingPreview() {
+        val listing = Gson().fromJson("""{
+            "analysisId":"image-id","type":"IMAGE","createdAt":"2026-11-11T00:00:00Z",
+            "imagePath":"/api/history/image-id/image","thumbnailPath":"/api/history/image-id/image?size=thumbnail",
+            "targetSummary":"Gemini summary"
+        }""", HistoryPageItemDto::class.java).toHistoryRecord()
+        assertEquals("Gemini summary", listing.preview)
+        assertEquals("/api/history/image-id/image?size=thumbnail", listing.thumbnailPath)
+
+        val dto = Gson().fromJson("""{
+            "analysisId":"text-id","type":"TEXT","status":"COMPLETED","createdAt":"2026-11-11T00:00:00Z",
+            "maskedText":"문의 010-****-5678. 마스킹된 본문 뒷부분",
+            "imagePath":"/api/history/image-id/image",
+            "detail":{"textPreview":"","decision":"phishing"}
+        }""", HistoryDetailDto::class.java)
+        val detail = dto.toRecordDetail()
+        assertEquals(dto.maskedText, detail.result?.maskedText)
+        assertNull(detail.result?.sourceText)
+        assertNull(detail.record.imagePath)
+        assertTrue(requireNotNull(detail.result).extractedPhoneNumbers.isEmpty())
+        assertNull(dto.copy(maskedText = null).toRecordDetail().result?.maskedText)
+    }
+
     @Test fun imageHistoryKeepsAiRiskSeparateAndReadsStoredSummary() {
         val payload = """{
             "analysisId":"image-id","type":"IMAGE","status":"COMPLETED","createdAt":"2026-11-11T00:00:00Z",

@@ -56,6 +56,8 @@ class AnalysisViewModel(
     private val repository: AnalysisResultRepository,
     photoSelectionProvider: (() -> PhotoSelectionRepository)? = null,
     private val inputProcessor: AnalysisInputProcessor? = null,
+    private val imageConsent: () -> String? = { null },
+    private val textConsent: () -> String? = { null },
     private val screenCropApi: (() -> TextAnalysisApiService)? = null,
 ) : ViewModel() {
     private val photoSelection by lazy { photoSelectionProvider?.invoke() }
@@ -158,6 +160,7 @@ class AnalysisViewModel(
         val regionType = screenType ?: ScreenResultType.IMAGE
         val region = selection.regions.firstOrNull { it.resultType == regionType && it.elementId == elementId }
         if (!isOriginal && region == null) return
+        val consent = if (screenType == ScreenResultType.TEXT) textConsent() else imageConsent()
         screenResultType = screenType
         screenImage = null
         screenText = null
@@ -173,19 +176,19 @@ class AnalysisViewModel(
                 }
                 when (screenType) {
                     ScreenResultType.IMAGE -> {
-                        val image = attempt { selectPhotoResult(uploadId, elementId) }
+                        val image = attempt { selectPhotoResult(uploadId, elementId, consent) }
                         ensureActive()
                         screenImage = image
                         publishScreenResult()
                     }
                     ScreenResultType.TEXT -> {
-                        val text = attempt { analyzeSelectedScreenText(region?.bounds) }
+                        val text = attempt { analyzeSelectedScreenText(region?.bounds, consent) }
                         ensureActive()
                         screenText = text
                         publishScreenResult()
                     }
                     null -> {
-                        val result = selectPhotoResult(uploadId, elementId)
+                        val result = selectPhotoResult(uploadId, elementId, consent)
                         ensureActive()
                         mutableUiState.value = AnalysisUiState.Success(result, inspectedImage)
                     }
@@ -215,12 +218,12 @@ class AnalysisViewModel(
         }
     }
 
-    private suspend fun selectPhotoResult(uploadId: String, elementId: String): AnalysisResult {
+    private suspend fun selectPhotoResult(uploadId: String, elementId: String, consent: String?): AnalysisResult {
         val selection = checkNotNull(photoSelection)
         // Once selection is sent, even a lost response can mean the upload was consumed.
         pendingUploadId = null
         return try {
-            selection.select(uploadId, elementId)
+            selection.select(uploadId, elementId, consent)
         } catch (pending: AnalysisNotCompletedException) {
             pollPendingInspection(pending, ::findImage)
         } catch (error: AnalysisHttpException) {
@@ -235,18 +238,18 @@ class AnalysisViewModel(
     private suspend fun findImage(id: String): AnalysisResult =
         repository.findResultForDisplay(id, expectedType = "IMAGE")
 
-    private suspend fun analyzeSelectedScreenText(bounds: RectF?): ScreenCropAnalysis = try {
+    private suspend fun analyzeSelectedScreenText(bounds: RectF?, consent: String?): ScreenCropAnalysis = try {
         val part = if (bounds == null) checkNotNull(selectionPart)
         else checkNotNull(inputProcessor).prepareScreenTextRegion(checkNotNull(selectionCaptureFile), bounds)
-        analyzeScreenText(part)
+        analyzeScreenText(part, consent)
     } catch (pending: AnalysisNotCompletedException) {
         pollPendingInspection(pending, ::findScreenText)
     }
 
-    private suspend fun analyzeScreenText(image: MultipartBody.Part): ScreenCropAnalysis {
+    private suspend fun analyzeScreenText(image: MultipartBody.Part, consent: String?): ScreenCropAnalysis {
         val api = checkNotNull(screenCropApi) { "Screen crop API is unavailable" }.invoke()
         return try {
-            val response = decodeAnalysisResponse { api.analyzeScreenCrop(image) }
+            val response = decodeAnalysisResponse { api.analyzeScreenCrop(image, historyConsent = consent) }
             response.toCompletedScreenCrop(repository, screenTextPhoneNumbers) {
                 screenTextPhoneNumbers = it
             }
@@ -334,6 +337,9 @@ class AnalysisViewModel(
         screenResultType = null
         inspectedImage = null
         attemptId = UUID.randomUUID().toString()
+        val submissionId = attemptId
+        val retainImage = imageConsent()
+        val retainText = if (screenCrop) textConsent() else null
         requestJob = viewModelScope.launch {
             mutableUiState.value = AnalysisUiState.Loading
             var inputPrepared = false
@@ -343,8 +349,8 @@ class AnalysisViewModel(
                 inputPrepared = true
                 if (screenCrop) {
                     val (imageOutcome, textOutcome) = coroutineScope {
-                        val imageRequest = async { attempt { checkNotNull(repository.analyzeResult(image)) } }
-                        val textRequest = async { attempt { analyzeScreenText(image) } }
+                        val imageRequest = async { attempt { checkNotNull(repository.analyzeResult(image, retainImage, submissionId)) } }
+                        val textRequest = async { attempt { analyzeScreenText(image, retainText) } }
                         imageRequest.await() to textRequest.await()
                     }
                     ensureActive()
@@ -352,7 +358,7 @@ class AnalysisViewModel(
                     screenText = textOutcome
                     publishScreenResult()
                 } else {
-                    val result = checkNotNull(repository.analyzeResult(image))
+                    val result = checkNotNull(repository.analyzeResult(image, retainImage, submissionId))
                     ensureActive()
                     // 서버 값은 보존하고, 최종 판정 표시 여부는 화면 매핑에서 결정합니다.
                     mutableUiState.value = AnalysisUiState.Success(result)

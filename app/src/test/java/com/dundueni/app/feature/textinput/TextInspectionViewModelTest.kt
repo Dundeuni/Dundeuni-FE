@@ -80,13 +80,13 @@ class TextInspectionViewModelTest {
         try {
             var posts = 0
             val api = object : TextAnalysisApiService {
-                override suspend fun analyzeText(request: TextAnalysisRequest): Response<TextAnalysisResponse> {
+                override suspend fun analyzeText(request: TextAnalysisRequest, historyConsent: String?): Response<TextAnalysisResponse> {
                     posts++
                     throw IOException("mock transport lost create response")
                 }
 
                 override suspend fun analyzeScreenCrop(
-                    file: MultipartBody.Part, type: RequestBody, sourceType: RequestBody,
+                    file: MultipartBody.Part, type: RequestBody, sourceType: RequestBody, historyConsent: String?,
                 ): Response<TextAnalysisResponse> = error("Unexpected capture")
             }
             val model = TextInspectionViewModel(RuntimeEnvironment.getApplication(), SavedStateHandle(),
@@ -111,7 +111,7 @@ class TextInspectionViewModelTest {
             val gets = mutableListOf<String>()
             val phone = ExtractedPhoneNumber("01012345678", "010-1234-5678", "TEXT")
             val api = object : TextAnalysisApiService {
-                override suspend fun analyzeText(request: TextAnalysisRequest): Response<TextAnalysisResponse> {
+                override suspend fun analyzeText(request: TextAnalysisRequest, historyConsent: String?): Response<TextAnalysisResponse> {
                     posts += request.text
                     val result = if (posts.size == 1) {
                         TextAnalysisResponseResult(
@@ -125,7 +125,7 @@ class TextInspectionViewModelTest {
                 }
 
                 override suspend fun analyzeScreenCrop(
-                    file: MultipartBody.Part, type: RequestBody, sourceType: RequestBody,
+                    file: MultipartBody.Part, type: RequestBody, sourceType: RequestBody, historyConsent: String?,
                 ): Response<TextAnalysisResponse> = error("Unexpected capture")
             }
             val repository = object : AnalysisResultRepository {

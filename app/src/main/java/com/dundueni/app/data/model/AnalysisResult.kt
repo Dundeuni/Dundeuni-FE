@@ -37,6 +37,9 @@ data class AnalysisResult(
     /** Integrated IMAGE detail summary. The legacy summary remains available to existing callers. */
     val imageSummary: ImageAnalysisSummary? = null,
     val textAnalysisPhoneNumbers: TextAnalysisPhoneNumbers? = null,
+    val imagePath: String? = null,
+    val thumbnailPath: String? = null,
+    val maskedText: String? = null,
 ) {
     val extractedPhoneNumbers: List<ExtractedPhoneNumber>
         get() = textAnalysisPhoneNumbers?.takeIf { it.analysisId == analysisId }?.numbers.orEmpty()

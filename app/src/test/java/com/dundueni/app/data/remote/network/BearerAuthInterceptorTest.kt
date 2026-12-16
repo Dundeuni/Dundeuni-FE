@@ -77,6 +77,47 @@ class BearerAuthInterceptorTest {
         }
     }
 
+    @Test fun materialConsentIsScopedToEligibleSubmissionAndRedirectsNeverCarryHistoryAuth() = runTest {
+        val backend = session(AuthSessionSource.BACKEND)
+        sessions.save(backend)
+        val client = RetrofitClient(server.url("/api/").toString(), sessions)
+        val file = MultipartBody.Part.createFormData("file", "sample.webp", byteArrayOf(1).toRequestBody())
+        val consent = "history-v1"
+        repeat(6) { server.enqueue(MockResponse().setResponseCode(200).setBody("{}")) }
+
+        client.analysisApiService.analyzeImage(file, historyConsent = consent, idempotencyKey = "stable-key").body()?.close()
+        client.photoSelectionApiService.upload(file)
+        client.photoSelectionApiService.select("upload-id", com.dundueni.app.data.remote.api.PhotoSelectionRequest("original"), consent).body()?.close()
+        client.textAnalysisApiService.analyzeText(TextAnalysisRequest(text = "example text"), consent)
+        client.textAnalysisApiService.analyzeScreenCrop(file, historyConsent = consent)
+        client.textAnalysisApiService.analyzeText(TextAnalysisRequest(text = "example text"))
+
+        val requests = List(6) { server.takeRequest() }
+        assertEquals(listOf(consent, null, consent, consent, consent, null), requests.map { it.getHeader("X-History-Consent") })
+        assertEquals("stable-key", requests.first().getHeader("Idempotency-Key"))
+        assertTrue(requests.all { it.getHeader("Authorization") == "Bearer ${backend.accessToken}" })
+        assertTrue(requests.none { it.body.readUtf8().contains("X-History-Consent") })
+
+        val path = "/api/history/record-id/image"
+        val base = server.url("/api/")
+        val url = checkNotNull(com.dundueni.app.data.repository.historyImageUrl(base, "record-id", path, false))
+        assertEquals(path, url.encodedPath)
+        assertNull(com.dundueni.app.data.repository.historyImageUrl(base, "record-id", "https://other.invalid$path", false))
+        assertNull(com.dundueni.app.data.repository.historyImageUrl(base, "another-id", path, false))
+        assertNull(com.dundueni.app.data.repository.historyImageUrl(base, "record-id", path, true))
+        assertEquals("size=thumbnail",
+            com.dundueni.app.data.repository.historyImageUrl(base, "record-id", "$path?size=thumbnail", true)?.encodedQuery)
+        server.enqueue(MockResponse().setResponseCode(302).setHeader("Location", "https://other.invalid/"))
+        val response = client.historyImageApiService.image(url)
+        response.errorBody()?.close()
+        assertEquals(302, response.code())
+        assertEquals(7, server.requestCount)
+        val imageRequest = server.takeRequest()
+        assertEquals("Bearer ${backend.accessToken}", imageRequest.getHeader("Authorization"))
+        assertEquals("no-store", imageRequest.getHeader("Cache-Control"))
+        assertNull(imageRequest.getHeader("X-History-Consent"))
+    }
+
     @Test fun onlyAuthFailuresForProtectedCallsWithBackendTokenInvalidateTheSession() = runTest {
         sessions.save(session(AuthSessionSource.MOCK))
         server.enqueue(MockResponse().setResponseCode(401).setBody("{\"code\":\"AUTH401\"}"))

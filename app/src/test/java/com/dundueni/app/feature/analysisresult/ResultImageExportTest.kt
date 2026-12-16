@@ -41,6 +41,17 @@ class ResultImageExportTest {
             screen.toImageExport(includeScreenImage = false).lines)
     }
 
+    @Test fun historyExportIncludesMaskedBodyAndNeverIncludesOriginalInput() {
+        val text = AnalysisResult(
+            "text-id", RiskLevel.CAUTION, "결제 요청", historyType = HistoryType.TEXT,
+            sourceText = "원래 입력한 민감한 본문", maskedText = "연락처 010-****-5678, 추가 확인",
+        )
+        val lines = text.toImageExport().lines
+        assertTrue("연락처 010-****-5678, 추가 확인" in lines)
+        assertTrue(lines.none { it.contains(requireNotNull(text.sourceText)) })
+        assertTrue(text.copy(maskedText = null).toImageExport().lines.none { it.contains("010-****-5678") })
+    }
+
     @Test fun exportsTextRiskScoreRoundedToTwoDecimalPlaces() {
         val text = AnalysisResult("text-id", RiskLevel.UNKNOWN, "", historyType = HistoryType.TEXT)
         val examples = listOf(

@@ -85,6 +85,9 @@ private fun AnalysisResult.toRealPb05Result(): PresentedResult {
         extractedPhoneNumbers = if (isText) extractedPhoneNumbers else emptyList(),
         analyzedAt = completedAt ?: createdAt,
         textSummary = summary?.takeIf { isText && it.isNotBlank() },
+        imagePath = imagePath.takeUnless { isText },
+        thumbnailPath = thumbnailPath.takeUnless { isText },
+        maskedText = maskedText.takeIf { isText },
     )
 }
 

@@ -354,8 +354,8 @@ class AnalysisViewModelTest {
                 }
             }
             val api = object : com.dundueni.app.data.remote.api.TextAnalysisApiService {
-                override suspend fun analyzeText(request: com.dundueni.app.data.remote.api.TextAnalysisRequest): retrofit2.Response<com.dundueni.app.data.remote.api.TextAnalysisResponse> = error("Unexpected direct text")
-                override suspend fun analyzeScreenCrop(file: MultipartBody.Part, type: okhttp3.RequestBody, sourceType: okhttp3.RequestBody): retrofit2.Response<com.dundueni.app.data.remote.api.TextAnalysisResponse> {
+                override suspend fun analyzeText(request: com.dundueni.app.data.remote.api.TextAnalysisRequest, historyConsent: String?): retrofit2.Response<com.dundueni.app.data.remote.api.TextAnalysisResponse> = error("Unexpected direct text")
+                override suspend fun analyzeScreenCrop(file: MultipartBody.Part, type: okhttp3.RequestBody, sourceType: okhttp3.RequestBody, historyConsent: String?): retrofit2.Response<com.dundueni.app.data.remote.api.TextAnalysisResponse> {
                     textPosts++
                     val post = if (textPosts == 1) {
                         com.dundueni.app.data.remote.api.TextAnalysisResponseResult(

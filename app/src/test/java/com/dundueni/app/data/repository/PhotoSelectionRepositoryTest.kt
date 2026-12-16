@@ -110,7 +110,7 @@ class PhotoSelectionRepositoryTest {
             override suspend fun upload(file: MultipartBody.Part): Response<PhotoUploadResponse> =
                 error("Unexpected upload")
 
-            override suspend fun select(uploadId: String, request: PhotoSelectionRequest): Response<ResponseBody> =
+            override suspend fun select(uploadId: String, request: PhotoSelectionRequest, historyConsent: String?): Response<ResponseBody> =
                 error("Unexpected selection")
 
             override suspend fun cancel(uploadId: String): Response<ResponseBody> = cancelResponse

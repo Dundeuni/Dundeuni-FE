@@ -33,6 +33,8 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.dundueni.app.BuildConfig
+import com.dundueni.app.data.auth.HistoryMaterialConsent
+import com.dundueni.app.feature.analysis.HistoryMaterialConsentDialog
 import com.dundueni.app.data.auth.AccountPreferences
 import com.dundueni.app.data.auth.AuthSessionRuntime
 import com.dundueni.app.feature.analysis.AnalysisFlowDependencies
@@ -181,6 +183,14 @@ internal fun SettingsScreen(
     var localBackup by remember { mutableStateOf(initialLocalBackup) }
     var appliedLocalBackup by remember { mutableStateOf(initialLocalBackup) }
     var showClear by remember(owner) { mutableStateOf(false) }
+    var materialSetting by remember(owner) { mutableStateOf<HistoryMaterialConsent?>(null) }
+    var materialRevision by remember(owner) { mutableIntStateOf(0) }
+    if (owner != null) materialSetting?.let { kind ->
+        HistoryMaterialConsentDialog(kind, owner, onClose = { materialSetting = null }) {
+            materialSetting = null
+            materialRevision++
+        }
+    }
     val deletingHistory = historyDeletion?.deleting == true
     val historyFeedback = historyDeletion?.feedback?.takeIf { it.owner == owner }
     var showOpenSourceLicenses by remember { mutableStateOf(false) }
@@ -351,6 +361,13 @@ internal fun SettingsScreen(
                     }
                 }
                 SettingsSection("개인정보 및 데이터 보안") {
+                    if (BuildConfig.HISTORY_MATERIAL_ENABLED && owner != null && !preview) {
+                        HistoryMaterialConsent.entries.forEach { kind ->
+                            val allowed = remember(owner, kind, materialRevision) { kind.choice(context, owner) == true }
+                            SettingAction("${kind.label} 검사 자료 보관", "앞으로 진행할 검사에 적용돼요",
+                                if (allowed) "동의" else "미동의") { materialSetting = kind }
+                        }
+                    }
                     Column(Modifier.background(Color.White, RoundedCornerShape(16.dp))) {
                         if (easy) {
                             Column(

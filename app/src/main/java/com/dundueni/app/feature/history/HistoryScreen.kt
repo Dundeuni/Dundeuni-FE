@@ -6,7 +6,14 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
+import android.graphics.Bitmap
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -107,6 +114,7 @@ fun HistoryScreen(
     loadingMore: Boolean = false,
     loadMoreError: String? = null,
     onLoadMore: (() -> Unit)? = null,
+    loadThumbnail: (suspend (HistoryRecord) -> Pair<Bitmap, Instant>?)? = null,
 ) {
     val easy = initialEasyMode
     var filterName by rememberSaveable { mutableStateOf("ALL") }
@@ -231,17 +239,12 @@ fun HistoryScreen(
                                                     color = if (easy) Ink else Muted, fontSize = 11.sp)
                                             }
                                         }
-                                        if (easy) {
-                                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                                group.forEach { record -> key(record.id) { HistoryCard(record, true) { selectedId = record.id; onSelect(record.id) } } }
-                                            }
-                                        } else {
-                                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                                group.forEach { record ->
-                                                    key(record.id) { HistoryCard(record, false) { selectedId = record.id; onSelect(record.id) } }
-                                                }
-                                            }
-                                        }
+                                    }
+                                }
+                                items(group, key = HistoryRecord::id) { record ->
+                                    HistoryCard(record, easy, loadThumbnail) {
+                                        selectedId = record.id
+                                        onSelect(record.id)
                                     }
                                 }
                             }
@@ -403,7 +406,11 @@ private fun recordColor(record: HistoryRecord): Color = when {
 }
 
 @Composable
-private fun EasyHistoryCard(record: HistoryRecord, onClick: () -> Unit) {
+private fun EasyHistoryCard(
+    record: HistoryRecord,
+    onClick: () -> Unit,
+    thumbnail: @Composable () -> Unit,
+) {
     val danger = record.riskLevel == RiskLevel.DANGER
     val tint = riskColor(record.riskLevel)
     Surface(onClick = onClick, shape = RoundedCornerShape(16.dp), color = Color.White,
@@ -429,6 +436,7 @@ private fun EasyHistoryCard(record: HistoryRecord, onClick: () -> Unit) {
                     }, color = if (danger) tint else if (record.riskLevel == RiskLevel.SAFE) Blue else Muted,
                         style = MaterialTheme.typography.bodyLarge, lineHeight = 22.sp, fontWeight = FontWeight.Bold)
                 }
+                thumbnail()
                 Box(Modifier.size(36.dp).background(Color(0xFFE8EDFA), CircleShape), contentAlignment = Alignment.Center) {
                     Text("›", color = Ink, fontSize = 24.sp)
                 }
@@ -438,9 +446,16 @@ private fun EasyHistoryCard(record: HistoryRecord, onClick: () -> Unit) {
 }
 
 @Composable
-private fun HistoryCard(record: HistoryRecord, easy: Boolean, onClick: () -> Unit) {
+private fun HistoryCard(
+    record: HistoryRecord,
+    easy: Boolean,
+    loadThumbnail: (suspend (HistoryRecord) -> Pair<Bitmap, Instant>?)?,
+    onClick: () -> Unit,
+) {
     if (easy) {
-        EasyHistoryCard(record, onClick)
+        EasyHistoryCard(record, onClick) {
+            if (loadThumbnail != null) HistoryThumbnail(record, loadThumbnail) {}
+        }
         return
     }
     Surface(onClick = onClick, color = Color.White, shape = RoundedCornerShape(16.dp),
@@ -448,7 +463,8 @@ private fun HistoryCard(record: HistoryRecord, easy: Boolean, onClick: () -> Uni
         modifier = Modifier.fillMaxWidth().testTag("record-${record.id}")) {
         Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp).heightIn(min = 40.dp), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            RecordTypeIcon(record, 40.dp)
+            if (loadThumbnail == null) RecordTypeIcon(record, 40.dp)
+            else HistoryThumbnail(record, loadThumbnail) { RecordTypeIcon(record, 40.dp) }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(buildAnnotatedString {
                     append(record.title)
@@ -488,6 +504,9 @@ internal fun HistoryResultDetail(
     error: String? = null,
     onDelete: (() -> Unit)? = null,
     refreshingImageSummary: Boolean = false,
+    inspectedImage: Bitmap? = null,
+    loadingImage: Boolean = false,
+    canPublish: () -> Boolean = { true },
 ) {
     val easy = LocalEasyMode.current
     val detailModifier = Modifier.testTag("history-detail")
@@ -514,6 +533,20 @@ internal fun HistoryResultDetail(
 
     val record = detail.record
     val result = detail.result
+    var zoomed by remember(record.id, inspectedImage) { mutableStateOf(false) }
+    if (zoomed && inspectedImage != null) {
+        Dialog(onDismissRequest = { zoomed = false }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+            Surface(Modifier.fillMaxSize(), color = Color.Black) {
+                Column(Modifier.fillMaxSize().padding(12.dp), horizontalAlignment = Alignment.End) {
+                    TextButton(onClick = { zoomed = false }) { Text("닫기", color = Color.White) }
+                    Image(
+                        inspectedImage.asImageBitmap(), "확대된 검사 대상 이미지",
+                        Modifier.fillMaxWidth().weight(1f), contentScale = ContentScale.Fit,
+                    )
+                }
+            }
+        }
+    }
     val exportsImageDetail = result?.historyType == HistoryType.IMAGE || result?.historyType == HistoryType.SCREEN
     val summaryState = detail.imageSummaryStatus?.let {
         ImageSummaryUiState(it, checking = refreshingImageSummary, showRetry = it == ImageSummaryResult.Pending)
@@ -523,7 +556,9 @@ internal fun HistoryResultDetail(
         maxWidth = 512.dp,
         contentPadding = PaddingValues(16.dp),
         modifier = detailModifier,
-        saveEnabled = result != null && !refreshingImageSummary && !result.waitsForImageSummary(summaryState, null),
+        canPublish = canPublish,
+        saveEnabled = result != null && !loadingImage && !refreshingImageSummary &&
+            !result.waitsForImageSummary(summaryState, null),
         exportAtClick = if (exportsImageDetail) null else ({
             checkNotNull(result).toImageExport(
                 summaryState = summaryState,
@@ -567,6 +602,8 @@ internal fun HistoryResultDetail(
                     summaryState = if (redaction == null) summaryState else redaction.summaryState(summaryState),
                     onCheckSummary = onRetry.takeUnless { exporting },
                     fromHistory = true,
+                    inspectedImage = inspectedImage,
+                    onInspectImage = if (!exporting && inspectedImage != null) ({ zoomed = true }) else null,
                 )
             }
             result?.historyType == HistoryType.PHONE -> PhoneInspectionContent(result)

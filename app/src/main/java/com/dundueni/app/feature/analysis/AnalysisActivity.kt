@@ -14,6 +14,7 @@ import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.getValue
+import com.dundueni.app.data.auth.HistoryMaterialConsent
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
@@ -104,12 +105,14 @@ class AnalysisActivity : ComponentActivity() {
             override fun <T : ViewModel> create(modelClass: Class<T>): T {
                 require(modelClass == AnalysisViewModel::class.java)
                 @Suppress("UNCHECKED_CAST")
-                val results = AnalysisFlowDependencies.createRepository(applicationContext)
+                val results = AnalysisFlowDependencies.createRepository(applicationContext, owner)
                 return AnalysisViewModel(
                     results,
                     screenCropApi = { AnalysisFlowDependencies.createTextApiService(applicationContext, owner) },
                     photoSelectionProvider = { AnalysisFlowDependencies.createPhotoSelectionRepository(applicationContext, results, owner) },
                     inputProcessor = inputProcessor,
+                    imageConsent = { HistoryMaterialConsent.IMAGE.header(applicationContext, owner) },
+                    textConsent = { HistoryMaterialConsent.TEXT.header(applicationContext, owner) },
                 ) as T
             }
         })[AnalysisViewModel::class.java]
@@ -184,12 +187,17 @@ class AnalysisActivity : ComponentActivity() {
         setContent {
             DundueniFETheme {
                 val state by viewModel.uiState.collectAsStateWithLifecycle()
+                val withConsent = rememberHistoryConsentGate(owner)
                 val isResult = state.toPresentedResult(false, historyType) != null
                 Box(Modifier.safeDrawingPadding()) {
                     if (!isResult || viewModel.foregroundResultId == viewModel.attemptId) {
                         AnalysisFlowScreen(state, onRetry = ::startAnalysis, onClose = ::closeAnalysis,
                             onHome = { closeAnalysis(goHome = true) }, historyType = historyType,
-                            onRefresh = viewModel::refreshPending, onChoosePhoto = viewModel::choosePhoto,
+                            onRefresh = viewModel::refreshPending, onChoosePhoto = { id, type ->
+                                val kind = if (type == ScreenResultType.TEXT) HistoryMaterialConsent.TEXT
+                                    else HistoryMaterialConsent.IMAGE
+                                withConsent(kind) { viewModel.choosePhoto(id, type) }
+                            },
                             onContinueInBackground = { movingInspectionToBackground = moveTaskToBack(true) })
                     }
                 }

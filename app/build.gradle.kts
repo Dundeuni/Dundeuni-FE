@@ -33,6 +33,8 @@ android {
         versionCode = 1
         versionName = "1.0"
 
+        buildConfigField("boolean", "HISTORY_MATERIAL_ENABLED",
+            localApiConfig.getProperty("history.material.enabled", "false").trim().equals("true", ignoreCase = true).toString())
         buildConfigField("String", "ANALYSIS_API_MODE", buildConfigString(analysisApiMode))
         buildConfigField("String", "AUTH_API_MODE", buildConfigString(authApiMode))
         buildConfigField("String", "AUTH_API_BASE_URL", buildConfigString(authApiBaseUrl))

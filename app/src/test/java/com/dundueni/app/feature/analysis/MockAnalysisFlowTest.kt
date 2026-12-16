@@ -29,6 +29,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 import okhttp3.RequestBody
 import okhttp3.MultipartBody
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -40,6 +41,7 @@ import okhttp3.mockwebserver.MockWebServer
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28], manifest = Config.NONE)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
 @OptIn(ExperimentalCoroutinesApi::class)
 class MockAnalysisFlowTest {
     private val dispatcher = UnconfinedTestDispatcher()
@@ -53,12 +55,19 @@ class MockAnalysisFlowTest {
         val server = MockWebServer()
         server.start()
         val file = File.createTempFile("retrofit-image", ".png", RuntimeEnvironment.getApplication().cacheDir)
-        val bitmap = Bitmap.createBitmap(2, 2, Bitmap.Config.ARGB_8888)
+        val bitmap = Bitmap.createBitmap(32, 32, Bitmap.Config.ARGB_8888)
         try {
             file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
             for (capture in listOf(false, true)) {
                 server.enqueue(MockResponse().setResponseCode(202).setBody("""{
                     "isSuccess":true,"code":"ANALYSIS202","result":{
+                        "analysisId":"server-id","type":"IMAGE","status":"COMPLETED",
+                        "aiGenerationScore":82.4,"aiRiskLevel":"CAUTION",
+                        "reasons":[{"description":"server AI finding"}]
+                    }
+                }"""))
+                server.enqueue(MockResponse().setResponseCode(200).setBody("""{
+                    "isSuccess":true,"code":"ANALYSIS200","result":{
                         "analysisId":"server-id","type":"IMAGE","status":"COMPLETED",
                         "aiGenerationScore":82.4,"aiRiskLevel":"CAUTION",
                         "reasons":[{"description":"server AI finding"}]
@@ -85,6 +94,7 @@ class MockAnalysisFlowTest {
                 assertTrue(body.contains("IMAGE"))
                 assertTrue(body.contains("name=\"file\""))
                 assertTrue(body.contains("Content-Type: image/png"))
+                assertEquals("/api/analysis/server-id", server.takeRequest().path)
             }
         } finally {
             bitmap.recycle()
@@ -107,7 +117,7 @@ class MockAnalysisFlowTest {
         for (response in responses) {
             val responseGate = CompletableDeferred<Unit>()
             val api = object : AnalysisApiService {
-                override suspend fun analyzeImage(image: MultipartBody.Part, type: RequestBody): Response<ResponseBody> {
+                override suspend fun analyzeImage(image: MultipartBody.Part, type: RequestBody, historyConsent: String?, idempotencyKey: String?): Response<ResponseBody> {
                     responseGate.await()
                     return response
                 }
@@ -138,14 +148,19 @@ class MockAnalysisFlowTest {
         val server = MockWebServer()
         server.start()
         val file = File.createTempFile("retry-capture", ".png", RuntimeEnvironment.getApplication().cacheDir)
-        val bitmap = Bitmap.createBitmap(2, 2, Bitmap.Config.ARGB_8888)
+        val bitmap = Bitmap.createBitmap(32, 32, Bitmap.Config.ARGB_8888)
         try {
             file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
             val bytes = file.readBytes()
             server.enqueue(MockResponse().setResponseCode(503).setBody("""{"isSuccess":false,"code":"UNAVAILABLE"}"""))
             server.enqueue(MockResponse().setResponseCode(202).setBody("""{
                 "isSuccess":true,"code":"ANALYSIS202","result":{
-                    "status":"COMPLETED","analysisId":null,"type":null,
+                    "status":"COMPLETED","analysisId":"retry-id","type":"IMAGE"
+                }
+            }"""))
+            server.enqueue(MockResponse().setResponseCode(200).setBody("""{
+                "isSuccess":true,"code":"ANALYSIS200","result":{
+                    "status":"COMPLETED","analysisId":"retry-id","type":"IMAGE",
                     "aiGenerationScore":null,"aiRiskLevel":null,"reasons":null
                 }
             }"""))
@@ -158,7 +173,7 @@ class MockAnalysisFlowTest {
             runCurrent()
             vm.analyzePrepared(prepare)
             val success = vm.uiState.first { it is AnalysisUiState.Success || it is AnalysisUiState.Error } as AnalysisUiState.Success
-            assertNull(success.result.analysisId)
+            assertEquals("retry-id", success.result.analysisId)
             assertNull(success.result.aiGenerationScore)
             assertNull(success.result.aiRiskLevel)
             assertTrue(success.result.reasons.isEmpty())
@@ -173,8 +188,9 @@ class MockAnalysisFlowTest {
                 assertTrue(body.contains("name=\"file\"; filename=\"capture.png\""))
                 assertTrue(body.contains(bytes.toString(Charsets.ISO_8859_1)))
             }
+            assertEquals("/api/analysis/retry-id", server.takeRequest().path)
             assertArrayEquals(bytes, file.readBytes())
-            assertEquals(2, server.requestCount)
+            assertEquals(3, server.requestCount)
         } finally {
             bitmap.recycle()
             file.delete()

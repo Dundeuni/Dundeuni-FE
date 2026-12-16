@@ -183,7 +183,7 @@ class AnalysisApiResponseTest {
     private fun repository(response: Response<ResponseBody>) = repository { response }
     private fun repository(call: suspend (MultipartBody.Part) -> Response<ResponseBody>) =
         AnalysisRepository(object : AnalysisApiService {
-            override suspend fun analyzeImage(image: MultipartBody.Part, type: RequestBody) = call(image)
+            override suspend fun analyzeImage(image: MultipartBody.Part, type: RequestBody, historyConsent: String?, idempotencyKey: String?) = call(image)
         })
 
     private fun body(json: String) = json.toResponseBody("application/json".toMediaType())

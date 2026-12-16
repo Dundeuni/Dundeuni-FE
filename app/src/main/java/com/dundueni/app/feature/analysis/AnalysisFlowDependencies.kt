@@ -9,6 +9,7 @@ import com.dundueni.app.data.remote.api.AnalysisApiService
 import com.dundueni.app.data.remote.api.TextAnalysisApiService
 import com.dundueni.app.data.remote.api.PhoneAnalysisApiService
 import com.dundueni.app.data.repository.HistoryApiRepository
+import com.dundueni.app.data.repository.HistoryImageRepository
 import com.dundueni.app.data.repository.ServerHistoryRepository
 import com.dundueni.app.data.remote.network.RetrofitClient
 import com.dundueni.app.data.repository.AnalysisRepository
@@ -51,6 +52,12 @@ object AnalysisFlowDependencies {
 
     fun createHistoryRepository(context: Context, owner: String? = AuthSessionRuntime.owner(context)): HistoryApiRepository =
         HistoryApiRepository(inspectionClient(context, owner).historyApiService)
+
+    internal fun createHistoryImageRepository(context: Context, owner: String): HistoryImageRepository =
+        HistoryImageRepository(
+            validateBaseUrl(BuildConfig.ANALYSIS_API_BASE_URL).toHttpUrl(),
+            inspectionClient(context, owner).historyImageApiService,
+        )
 
     internal fun createDemoPhoneResultRepository(context: Context, owner: String? = AuthSessionRuntime.owner(context)): ServerHistoryRepository =
         ServerHistoryRepository(inspectionClient(context, owner).demoPhoneResultApiService)
@@ -134,6 +141,8 @@ private class ConfigurationErrorApiService(
 ) : AnalysisApiService {
     override suspend fun analyzeImage(
         image: MultipartBody.Part,
-        type: RequestBody
+        type: RequestBody,
+        historyConsent: String?,
+        idempotencyKey: String?,
     ): Response<ResponseBody> = throw configurationError
 }

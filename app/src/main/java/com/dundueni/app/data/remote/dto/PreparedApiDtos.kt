@@ -20,6 +20,10 @@ data class HistoryPageItemDto(
     val analysisId: String? = null,
     val type: String? = null,
     val targetSummary: String? = null,
+    val textPreview: String? = null,
+    val imagePath: String? = null,
+    val thumbnailPath: String? = null,
+    val expiresAt: String? = null,
     val status: String? = null,
     val aiRiskLevel: String? = null,
     val createdAt: String? = null,
@@ -35,6 +39,9 @@ data class HistoryDetailDto(
     val createdAt: String? = null,
     val completedAt: String? = null,
     val detail: HistoryTypeDetailDto? = null,
+    val imagePath: String? = null,
+    val thumbnailPath: String? = null,
+    val maskedText: String? = null,
     val expiresAt: String? = null,
 )
 

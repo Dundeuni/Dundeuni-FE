@@ -49,6 +49,8 @@ import com.dundueni.app.ui.theme.LocalEasyMode
 import com.dundueni.app.ui.theme.PageBackground
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -63,6 +65,7 @@ internal fun ResultImageLayout(
     modifier: Modifier = Modifier,
     actions: @Composable ColumnScope.(onSave: () -> Unit, canSave: Boolean) -> Unit,
     saveEnabled: Boolean = true,
+    canPublish: () -> Boolean = { true },
     exportAtClick: (() -> ResultImageExport)? = null,
     content: @Composable ColumnScope.(exporting: Boolean) -> Unit,
 ) {
@@ -96,9 +99,16 @@ internal fun ResultImageLayout(
     fun save(capture: () -> Bitmap) {
         scope.launch {
             val success = try {
+                check(canPublish())
                 val bitmap = capture()
                 try {
-                    withContext(Dispatchers.IO) { saveResultPng(context.applicationContext, bitmap) }
+                    withContext(Dispatchers.IO) {
+                        val jobContext = currentCoroutineContext()
+                        saveResultPng(context.applicationContext, bitmap) {
+                            jobContext.ensureActive()
+                            canPublish()
+                        }
+                    }
                 } finally {
                     bitmap.recycle()
                 }

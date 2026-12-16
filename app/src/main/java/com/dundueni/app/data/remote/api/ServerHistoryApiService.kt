@@ -25,6 +25,9 @@ data class HistoryEntryDto(
     val type: String? = null,
     val status: String? = null,
     val phoneResult: HistoryPhoneResultDto? = null,
+    val imagePath: String? = null,
+    val thumbnailPath: String? = null,
+    val maskedText: String? = null,
 )
 
 data class HistoryPhoneResultDto(

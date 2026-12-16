@@ -26,13 +26,22 @@ class AnalysisRepository(
     private val queryApiService: AnalysisQueryApiService? = null,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) : AnalysisResultRepository {
-    suspend fun analyzeImage(image: MultipartBody.Part): Response<ResponseBody> =
-        apiService.analyzeImage(image)
+    suspend fun analyzeImage(
+        image: MultipartBody.Part,
+        historyConsent: String? = null,
+        idempotencyKey: String? = null,
+    ): Response<ResponseBody> = apiService.analyzeImage(
+        image, historyConsent = historyConsent, idempotencyKey = idempotencyKey,
+    )
 
     /** Transport-level response for callers/tests that need to distinguish completion from pending. */
-    suspend fun analyzeResponse(image: MultipartBody.Part): AnalysisRequestOutcome =
+    suspend fun analyzeResponse(
+        image: MultipartBody.Part,
+        historyConsent: String? = null,
+        idempotencyKey: String? = null,
+    ): AnalysisRequestOutcome =
         withContext(Dispatchers.IO) {
-            val response = analyzeImage(image)
+            val response = analyzeImage(image, historyConsent, idempotencyKey)
             if (response.code() != HTTP_ACCEPTED) {
                 response.body()?.close()
                 throw response.analysisHttpFailure()
@@ -68,7 +77,16 @@ class AnalysisRepository(
 
     /** A pending or failed analysis is never exposed to the UI as a completed result. */
     override suspend fun analyzeResult(image: MultipartBody.Part): AnalysisResult =
-        when (val outcome = analyzeResponse(image)) {
+        completeAnalysis(analyzeResponse(image))
+
+    override suspend fun analyzeResult(
+        image: MultipartBody.Part,
+        historyConsent: String?,
+        idempotencyKey: String,
+    ): AnalysisResult = completeAnalysis(analyzeResponse(image, historyConsent, idempotencyKey))
+
+    private suspend fun completeAnalysis(outcome: AnalysisRequestOutcome): AnalysisResult =
+        when (outcome) {
             is AnalysisRequestOutcome.Completed -> {
                 val id = outcome.response.result?.analysisId?.takeIf { it.isNotBlank() }
                     ?: throw AnalysisProtocolException("Analysis ID is missing")

@@ -15,6 +15,8 @@ import retrofit2.http.POST
 import retrofit2.http.GET
 import retrofit2.http.Path
 import retrofit2.http.DELETE
+import retrofit2.http.Header
+import com.dundueni.app.data.auth.HistoryMaterialConsent
 import com.dundueni.app.data.remote.dto.AnalysisDetailResponseDto
 import com.dundueni.app.data.remote.dto.TextAnalysisTextResultDto
 
@@ -33,7 +35,9 @@ interface AnalysisApiService {
         @Part image: MultipartBody.Part,
         // RequestBody를 사용해 Gson의 JSON 문자열 인코딩 없이 IMAGE를 전송한다.
         @Part(AnalysisApiContract.TYPE_FIELD) type: RequestBody =
-            AnalysisApiContract.IMAGE_TYPE.toRequestBody("text/plain".toMediaType())
+            AnalysisApiContract.IMAGE_TYPE.toRequestBody("text/plain".toMediaType()),
+        @Header(HistoryMaterialConsent.HEADER) historyConsent: String? = null,
+        @Header("Idempotency-Key") idempotencyKey: String? = null,
     ): Response<ResponseBody>
 }
 
@@ -54,6 +58,7 @@ interface PhotoSelectionApiService {
     suspend fun select(
         @Path("uploadId") uploadId: String,
         @Body request: PhotoSelectionRequest,
+        @Header(HistoryMaterialConsent.HEADER) historyConsent: String? = null,
     ): Response<ResponseBody>
 
     @retrofit2.http.Headers("${BearerAuthInterceptor.REQUIRES_AUTH_HEADER}: true")
@@ -86,7 +91,10 @@ data class PhotoBox(val left: Int = 0, val top: Int = 0, val width: Int = 0, val
 interface TextAnalysisApiService {
     @retrofit2.http.Headers("${BearerAuthInterceptor.REQUIRES_AUTH_HEADER}: true")
     @POST(AnalysisApiContract.PATH)
-    suspend fun analyzeText(@Body request: TextAnalysisRequest): Response<TextAnalysisResponse>
+    suspend fun analyzeText(
+        @Body request: TextAnalysisRequest,
+        @Header(HistoryMaterialConsent.HEADER) historyConsent: String? = null,
+    ): Response<TextAnalysisResponse>
 
     @Multipart
     @retrofit2.http.Headers("${BearerAuthInterceptor.REQUIRES_AUTH_HEADER}: true")
@@ -96,6 +104,7 @@ interface TextAnalysisApiService {
         @Part("type") type: RequestBody = "TEXT".toRequestBody("text/plain".toMediaType()),
         @Part("sourceType") sourceType: RequestBody =
             "SCREEN_CROP".toRequestBody("text/plain".toMediaType()),
+        @Header(HistoryMaterialConsent.HEADER) historyConsent: String? = null,
     ): Response<TextAnalysisResponse>
 }
 

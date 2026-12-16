@@ -16,6 +16,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.runtime.getValue
+import com.dundueni.app.data.auth.HistoryMaterialConsent
+import com.dundueni.app.feature.analysis.rememberHistoryConsentGate
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -124,6 +126,7 @@ class TextInputActivity : ComponentActivity() {
             DundueniFETheme {
                 val state by viewModel.uiState.collectAsStateWithLifecycle()
                 val inputText by viewModel.inputText.collectAsStateWithLifecycle()
+                val withConsent = rememberHistoryConsentGate(owner)
                 var loadingPopupDismissed by rememberSaveable { mutableStateOf(false) }
                 Box(modifier = Modifier.background(PageBackground).safeDrawingPadding()) {
                     TextInputScreen(
@@ -131,7 +134,7 @@ class TextInputActivity : ComponentActivity() {
                         onTextChange = viewModel::updateInputText,
                         onInspect = { text ->
                             loadingPopupDismissed = false
-                            viewModel.inspect(text)
+                            withConsent(HistoryMaterialConsent.TEXT) { viewModel.inspect(text) }
                         },
                         onClose = { viewModel.cancel(); finish() },
                         isInspecting = state == TextInspectionUiState.Loading || state is TextInspectionUiState.Pending,

@@ -72,6 +72,7 @@ class TextInspectionViewModel @JvmOverloads constructor(
     val inputText: StateFlow<String> = draft.value
     private var requestJob: Job? = null
     private var submittedText: String? = null
+    private var submittedConsent: String? = null
     private var resultPendingOpen: String? = null
     private var pendingAnalysisId: String? = null
     private var postPhoneNumbers: TextAnalysisPhoneNumbers? = null
@@ -99,6 +100,7 @@ class TextInspectionViewModel @JvmOverloads constructor(
             return
         }
         submittedText = normalized
+        submittedConsent = com.dundueni.app.data.auth.HistoryMaterialConsent.TEXT.header(getApplication(), owner)
         savedStateHandle[INSPECTION_OPEN] = true
         startInspection(normalized)
     }
@@ -127,6 +129,7 @@ class TextInspectionViewModel @JvmOverloads constructor(
         requestJob?.cancel()
         requestJob = null
         submittedText = null
+        submittedConsent = null
         resultPendingOpen = null
         pendingAnalysisId = null
         postPhoneNumbers = null
@@ -172,7 +175,7 @@ class TextInspectionViewModel @JvmOverloads constructor(
     }
 
     private suspend fun inspectWithApi(text: String): AnalysisResult = try {
-        val response = decodeAnalysisResponse { textApi().analyzeText(TextAnalysisRequest(text = text)) }
+        val response = decodeAnalysisResponse { textApi().analyzeText(TextAnalysisRequest(text = text), submittedConsent) }
         val accepted = response.acceptedTextAnalysis()
         kotlinx.coroutines.currentCoroutineContext().ensureActive()
         postPhoneNumbers = accepted.phones.retaining(postPhoneNumbers)

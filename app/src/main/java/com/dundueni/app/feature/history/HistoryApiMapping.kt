@@ -13,6 +13,7 @@ import com.dundueni.app.data.repository.ImageSummaryResult
 import com.dundueni.app.data.repository.toImageSummaryResult
 import com.dundueni.app.feature.analysis.textDisplayRiskLevel
 import com.dundueni.app.feature.analysis.toTextResult
+import com.dundueni.app.feature.analysis.toPb05Result
 import com.dundueni.app.feature.analysisresult.AnalysisResult
 import com.dundueni.app.feature.analysisresult.RiskEvidence
 import com.dundueni.app.feature.analysisresult.RiskLevel
@@ -27,7 +28,10 @@ internal fun HistoryPageItemDto.toHistoryRecord(): HistoryRecord {
             phoneRiskLevel(aiRiskLevel)
         } else RiskLevel.UNKNOWN,
         savedAt = Instant.parse(requireNotNull(createdAt)).toEpochMilli(),
-        preview = targetSummary?.takeIf { it.isNotBlank() },
+        preview = (targetSummary ?: textPreview)?.takeIf(String::isNotBlank),
+        imagePath = imagePath.takeIf { kind == HistoryType.IMAGE || kind == HistoryType.SCREEN },
+        thumbnailPath = thumbnailPath.takeIf { kind == HistoryType.IMAGE || kind == HistoryType.SCREEN },
+        expiresAt = expiresAt.toStoredInstant(),
         status = status,
     )
 }
@@ -57,9 +61,14 @@ internal fun HistoryDetailDto.toRecordDetail(): HistoryRecordDetail {
         savedAt = Instant.parse(requireNotNull(createdAt)).toEpochMilli(),
         status = status,
         evidence = descriptions,
+        imagePath = imagePath.takeIf { kind == HistoryType.IMAGE || kind == HistoryType.SCREEN },
+        thumbnailPath = thumbnailPath.takeIf { kind == HistoryType.IMAGE || kind == HistoryType.SCREEN },
+        expiresAt = expiresAt.toStoredInstant(),
     )
     if (kind == HistoryType.IMAGE || kind == HistoryType.SCREEN) return toImageRecordDetail(record)
-    val metadata = HistoryRecordDetail(record, null, completedAt = completedAt.toStoredInstant())
+    val metadata = HistoryRecordDetail(
+        record, null, completedAt = completedAt.toStoredInstant(), expiresAt = record.expiresAt,
+    )
     if (status != "COMPLETED") return metadata
     return when (kind) {
         HistoryType.TEXT -> {
@@ -68,6 +77,7 @@ internal fun HistoryDetailDto.toRecordDetail(): HistoryRecordDetail {
                     analysisId = record.id,
                     type = type,
                     status = status,
+                    maskedText = maskedText,
                     textResult = TextAnalysisTextResultDto(
                         decision = it.decision,
                         riskScore = it.riskScore,
@@ -145,8 +155,39 @@ private fun HistoryDetailDto.toImageRecordDetail(record: HistoryRecord): History
         imageManipulationDisplayScore = manipulation?.displayScore.validDisplayScore(),
         imageManipulationDetails = manipulation?.toDetails(),
         imageSummary = imageSummary,
+        imagePath = record.imagePath,
+        thumbnailPath = record.thumbnailPath,
     )
     return metadata.copy(result = result, imageSummaryStatus = summaryStatus)
+}
+
+internal fun HistoryRecordDetail.withAnalysisDetail(
+    detail: com.dundueni.app.data.model.AnalysisResult,
+): HistoryRecordDetail {
+    val previous = result ?: return this
+    val updated = when (record.type) {
+        HistoryType.TEXT -> detail.takeIf { it.type == "TEXT" }?.toTextResult(previous.sourceText)
+            ?.copy(maskedText = detail.maskedText ?: previous.maskedText, extractedPhoneNumbers = emptyList())
+        HistoryType.IMAGE -> detail.takeIf { it.type == "IMAGE" }?.toPb05Result(isDemo = false)
+            ?.let { image ->
+                image.copy(
+                    imagePath = detail.imagePath ?: previous.imagePath,
+                    thumbnailPath = detail.thumbnailPath ?: previous.thumbnailPath,
+                    aiRiskLabel = image.aiRiskLabel ?: previous.aiRiskLabel,
+                    summary = image.summary.ifBlank { previous.summary },
+                    imageSummary = image.imageSummary?.takeIf { it.summaryStatus != null || it.summary != null }
+                        ?: previous.imageSummary,
+                    evidence = image.evidence.ifEmpty { previous.evidence },
+                )
+            }
+        else -> null
+    } ?: return this
+    return copy(
+        record = record.copy(textSourceType = updated.textSourceType),
+        result = updated,
+        imageSummaryStatus = updated.imageSummary?.toImageSummaryResult() ?: imageSummaryStatus,
+        expiresAt = detail.expiresAt.toStoredInstant() ?: expiresAt,
+    )
 }
 
 /** The BE image verdict uses model outcomes. Old records can have no usable model outcome. */

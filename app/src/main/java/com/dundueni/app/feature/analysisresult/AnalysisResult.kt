@@ -65,6 +65,9 @@ data class AnalysisResult(
     val extractedPhoneNumbers: List<ExtractedPhoneNumber> = emptyList(),
     val analyzedAt: String? = null,
     val textSummary: String? = null,
+    val imagePath: String? = null,
+    val thumbnailPath: String? = null,
+    val maskedText: String? = null,
 ) {
     init {
         require(id.isNotBlank()) { "결과 ID가 필요합니다." }

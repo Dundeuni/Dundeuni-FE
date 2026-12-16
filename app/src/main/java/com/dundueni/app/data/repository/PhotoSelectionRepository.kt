@@ -49,8 +49,8 @@ class PhotoSelectionRepository(
         result
     }
 
-    suspend fun select(uploadId: String, elementId: String): AnalysisResult = withContext(ioDispatcher) {
-        val response = api.select(uploadId, PhotoSelectionRequest(elementId))
+    suspend fun select(uploadId: String, elementId: String, historyConsent: String? = null): AnalysisResult = withContext(ioDispatcher) {
+        val response = api.select(uploadId, PhotoSelectionRequest(elementId), historyConsent)
         if (response.code() != 202) throw response.analysisHttpFailure()
         val raw = response.body()?.use { it.string() }
             ?: throw AnalysisProtocolException("Selected analysis response is missing")

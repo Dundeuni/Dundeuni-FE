@@ -14,6 +14,12 @@ import okhttp3.MultipartBody
 fun interface AnalysisResultRepository {
     suspend fun analyzeResult(image: MultipartBody.Part): AnalysisResult
 
+    suspend fun analyzeResult(
+        image: MultipartBody.Part,
+        historyConsent: String?,
+        idempotencyKey: String,
+    ): AnalysisResult = analyzeResult(image)
+
     suspend fun findResult(analysisId: String): AnalysisResult =
         throw UnsupportedOperationException("Analysis lookup is unavailable")
 

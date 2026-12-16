@@ -65,7 +65,8 @@ internal fun renderResultBitmap(
 }
 
 @Suppress("DEPRECATION")
-internal fun saveResultPng(context: Context, bitmap: Bitmap) {
+internal fun saveResultPng(context: Context, bitmap: Bitmap, canPublish: () -> Boolean = { true }) {
+    check(canPublish())
     val resolver = context.contentResolver
     val album = "${Environment.DIRECTORY_PICTURES}/Dundueni"
     val scopedStorage = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
@@ -95,6 +96,7 @@ internal fun saveResultPng(context: Context, bitmap: Bitmap) {
         output.use {
             if (!bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) throw IOException("Could not encode PNG")
         }
+        check(canPublish())
         if (scopedStorage) {
             val published = resolver.update(
                 image,

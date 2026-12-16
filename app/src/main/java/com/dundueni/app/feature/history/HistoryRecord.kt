@@ -28,6 +28,9 @@ data class HistoryRecord(
     val textNeedsReview: Boolean? = null,
     val textReasonCodes: List<String>? = null,
     val textOcrUsed: Boolean? = null,
+    val imagePath: String? = null,
+    val thumbnailPath: String? = null,
+    val expiresAt: Instant? = null,
 ) {
     val title: String get() = "${type.label} 검사"
     val statusLabel: String get() = when (status) {

@@ -33,7 +33,7 @@ class AnalysisRepositoryTest {
             override fun source() = source
         }
         val fake = object : AnalysisApiService {
-            override suspend fun analyzeImage(image: MultipartBody.Part, type: RequestBody): Response<ResponseBody> {
+            override suspend fun analyzeImage(image: MultipartBody.Part, type: RequestBody, historyConsent: String?, idempotencyKey: String?): Response<ResponseBody> {
                 assertSame(part, image)
                 return Response.success(202, body)
             }
@@ -68,7 +68,7 @@ class AnalysisRepositoryTest {
         )
         for (response in responses) {
             val fake = object : AnalysisApiService {
-                override suspend fun analyzeImage(image: MultipartBody.Part, type: RequestBody) = response
+                override suspend fun analyzeImage(image: MultipartBody.Part, type: RequestBody, historyConsent: String?, idempotencyKey: String?) = response
             }
             assertThrows(Exception::class.java) {
                 runBlocking { AnalysisRepository(fake).analyzeResult(part) }
@@ -81,7 +81,7 @@ class AnalysisRepositoryTest {
         val response = Response.success("raw response".toResponseBody())
         var calls = 0
         val fake = object : AnalysisApiService {
-            override suspend fun analyzeImage(image: MultipartBody.Part, type: RequestBody): Response<ResponseBody> {
+            override suspend fun analyzeImage(image: MultipartBody.Part, type: RequestBody, historyConsent: String?, idempotencyKey: String?): Response<ResponseBody> {
                 calls++
                 assertSame(part, image)
                 return response
@@ -97,7 +97,7 @@ class AnalysisRepositoryTest {
     fun preservesHttpErrorResponse() = runBlocking {
         val response = Response.error<ResponseBody>(422, "unconfirmed error format".toResponseBody())
         val fake = object : AnalysisApiService {
-            override suspend fun analyzeImage(image: MultipartBody.Part, type: RequestBody) = response
+            override suspend fun analyzeImage(image: MultipartBody.Part, type: RequestBody, historyConsent: String?, idempotencyKey: String?) = response
         }
         val result = AnalysisRepository(fake).analyzeImage(part)
         assertSame(response, result)
@@ -109,7 +109,7 @@ class AnalysisRepositoryTest {
     fun propagatesIoFailureAndCancellation() {
         for (failure in listOf(IOException("offline"), CancellationException("cancelled"))) {
             val fake = object : AnalysisApiService {
-                override suspend fun analyzeImage(image: MultipartBody.Part, type: RequestBody): Response<ResponseBody> = throw failure
+                override suspend fun analyzeImage(image: MultipartBody.Part, type: RequestBody, historyConsent: String?, idempotencyKey: String?): Response<ResponseBody> = throw failure
             }
             val caught = assertThrows(failure.javaClass) {
                 runBlocking { AnalysisRepository(fake).analyzeImage(part) }

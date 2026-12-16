@@ -5,6 +5,7 @@ import com.dundueni.app.feature.phone.PhoneInputValidator
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.progressSemantics
 import androidx.compose.foundation.shape.CircleShape
@@ -259,6 +260,7 @@ internal fun ImageInspectionContent(
     onCheckSummary: (() -> Unit)? = null,
     fromHistory: Boolean = false,
     inspectedImage: Bitmap? = null,
+    onInspectImage: (() -> Unit)? = null,
 ) {
     if (error != null) {
         ResultPanel {
@@ -302,7 +304,9 @@ internal fun ImageInspectionContent(
             Image(
                 bitmap = inspectedImage.asImageBitmap(),
                 contentDescription = "검사 대상 이미지",
-                modifier = Modifier.fillMaxWidth().heightIn(max = 520.dp).clip(RoundedCornerShape(12.dp)),
+                modifier = Modifier.fillMaxWidth().heightIn(max = 520.dp).clip(RoundedCornerShape(12.dp))
+                    .then(if (onInspectImage != null) Modifier.clickable(onClickLabel = "이미지 확대", onClick = onInspectImage)
+                        else Modifier),
                 contentScale = ContentScale.Fit,
             )
         }
@@ -611,12 +615,19 @@ internal fun TextInspectionContent(
 ) {
     val title = if (screenCrop) "화면 문자 피싱 분석" else "텍스트 피싱 분석"
     // A combined Screen result stores the image summary and guides in these shared fields.
-    val summary = result.summary.takeUnless { screenCrop }.orEmpty()
+    val summary = if (fromHistory) result.textSummary ?: result.summary
+        else result.summary.takeUnless { screenCrop }.orEmpty()
     if (error == null) {
         TextInspectionSummary(result.textDecision, result.keyFinding ?: title, summary)
     }
-    if (!screenCrop) result.sourceText?.let { text ->
-        MessageQuote(text, label = if (fromHistory) "저장된 메시지 미리보기" else "분석된 메시지 내용")
+    if (!screenCrop) {
+        val savedText = result.maskedText?.takeIf(String::isNotBlank).takeIf { fromHistory }
+        val text = savedText ?: result.sourceText
+        if (text != null) MessageQuote(text, label = when {
+            savedText != null -> "보관된 검사 대상 문자 (일부 가림)"
+            fromHistory -> "저장된 메시지 미리보기"
+            else -> "분석된 메시지 내용"
+        })
     }
     if (error != null) {
         ResultPanel {

@@ -9,7 +9,12 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.dundueni.app.data.auth.AuthSessionRuntime
+import com.dundueni.app.data.repository.HistoryImageRepository
+import java.time.Instant
+import kotlinx.coroutines.delay
 import com.dundueni.app.BuildConfig
+import com.dundueni.app.data.remote.api.AnalysisHttpException
 import com.dundueni.app.data.remote.api.AnalysisSessionException
 import com.dundueni.app.data.remote.api.AnalysisSessionFailure
 import com.dundueni.app.data.repository.ImageSummaryResult
@@ -26,12 +31,39 @@ fun HistoryRoute(
     onHome: () -> Unit,
     initialRecordId: String? = null,
     onNavigationSelected: ((HomeDestination) -> Unit)? = null,
+    owner: String? = null,
+) {
+    val context = LocalContext.current
+    val revision by AuthSessionRuntime.sessionRevision.collectAsState()
+    val activeOwner = remember(context, revision) { AuthSessionRuntime.owner(context) }
+    if (owner != null && activeOwner != owner) return
+    key(activeOwner, revision) {
+        AccountHistoryRoute(activeOwner, onHome, initialRecordId, onNavigationSelected)
+    }
+}
+
+@Composable
+private fun AccountHistoryRoute(
+    owner: String?,
+    onHome: () -> Unit,
+    initialRecordId: String?,
+    onNavigationSelected: ((HomeDestination) -> Unit)?,
 ) {
     val context = LocalContext.current
     val store = remember(context) { HistoryStore.forAccount(context) }
     val real = BuildConfig.ANALYSIS_API_MODE.trim().equals("REAL", ignoreCase = true)
     val remote = remember(context, real) {
-        if (real) runCatching { AnalysisFlowDependencies.createHistoryRepository(context) }.getOrNull() else null
+        if (real && owner != null) runCatching {
+            AnalysisFlowDependencies.createHistoryRepository(context, owner)
+        }.getOrNull() else null
+    }
+    val images = remember(context, owner, real) {
+        if (real && owner != null) runCatching {
+            AnalysisFlowDependencies.createHistoryImageRepository(context, owner)
+        }.getOrNull() else null
+    }
+    val analyses = remember(context, owner, real) {
+        if (real && owner != null) AnalysisFlowDependencies.createRepository(context, owner) else null
     }
     val scope = rememberCoroutineScope()
     var records by remember { mutableStateOf<List<HistoryRecord>>(emptyList()) }
@@ -111,10 +143,35 @@ fun HistoryRoute(
         onLoadMore = nextPage?.let { next ->
             { if (!loadingMore && !deleting) { requestedPage = next; pageAttempt++ } }
         },
+        loadThumbnail = if (images != null && remote != null && owner != null) {
+            { record ->
+                val expiry = record.expiresAt ?: remote.detail(record.id).expiresAt?.let(Instant::parse)
+                if (expiry == null || historyMaterialExpired(expiry)) null
+                else images.load(record.id, checkNotNull(record.thumbnailPath), thumbnail = true)
+                    ?.takeIf { AuthSessionRuntime.isOwner(context, owner) }?.let { it to expiry }
+            }
+        } else null,
         detailContent = if (real) {
             { id ->
-                ServerHistoryDetail(revision, onDelete = { pendingDelete = id }) {
-                    checkNotNull(remote).detail(id).toRecordDetail()
+                key(id) {
+                    ServerHistoryDetail(revision, images, owner, onDelete = { pendingDelete = id }) {
+                        val saved = checkNotNull(remote).detail(id).toRecordDetail()
+                        if (saved.result == null || analyses == null ||
+                            saved.record.type !in setOf(HistoryType.IMAGE, HistoryType.TEXT)
+                        ) saved else try {
+                            saved.withAnalysisDetail(analyses.findResult(id))
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (error: AnalysisHttpException) {
+                            if (error.httpStatus == 404 || error.httpStatus == 401) throw error
+                            saved
+                        } catch (error: AnalysisSessionException) {
+                            if (error.reason == AnalysisSessionFailure.SIGN_IN_REQUIRED) throw error
+                            saved
+                        } catch (_: Exception) {
+                            saved
+                        }
+                    }
                 }
             }
         } else null,
@@ -166,9 +223,12 @@ fun HistoryRoute(
 @Composable
 private fun ServerHistoryDetail(
     revision: Int,
+    images: HistoryImageRepository?,
+    owner: String?,
     onDelete: () -> Unit,
     load: suspend () -> HistoryRecordDetail,
 ) {
+    val context = LocalContext.current
     var attempt by remember { mutableIntStateOf(0) }
     var response by remember(revision, attempt) { mutableStateOf<Result<HistoryRecordDetail>?>(null) }
     var pendingSnapshot by remember(revision) { mutableStateOf<HistoryRecordDetail?>(null) }
@@ -182,9 +242,30 @@ private fun ServerHistoryDetail(
         }
     }
     val refreshing = response == null && pendingSnapshot != null
+    val detail = response?.getOrNull() ?: pendingSnapshot.takeIf { refreshing }
+    val expiresAt = detail?.expiresAt
+    var expired by remember(expiresAt) { mutableStateOf(historyMaterialExpired(expiresAt)) }
+    LaunchedEffect(expiresAt) {
+        if (expiresAt != null) {
+            delay((expiresAt.toEpochMilli() - System.currentTimeMillis()).coerceAtLeast(0))
+            expired = true
+        }
+    }
+    val imagePath = detail?.result?.imagePath?.takeIf(String::isNotBlank)
+    val image = rememberHistoryMaterialImage(
+        path = imagePath.takeUnless { expired },
+        expiresAt = expiresAt,
+        load = if (images != null && imagePath != null) {
+            { images.load(detail.record.id, imagePath, thumbnail = false) }
+        } else null,
+    )
     HistoryResultDetail(
-        detail = response?.getOrNull() ?: pendingSnapshot.takeIf { refreshing },
-        error = response?.exceptionOrNull()?.historyMessage("기록 상세를 불러오지 못했어요."),
+        detail = detail.takeUnless { expired },
+        error = if (expired) "검사 기록의 보관 기간이 끝났어요."
+            else response?.exceptionOrNull()?.historyMessage("기록 상세를 불러오지 못했어요."),
+        inspectedImage = image.bitmap,
+        loadingImage = image.loading,
+        canPublish = { AuthSessionRuntime.isOwner(context, owner) && !historyMaterialExpired(expiresAt) },
         onRetry = {
             pendingSnapshot = response?.getOrNull()?.takeIf { it.imageSummaryStatus == ImageSummaryResult.Pending }
             attempt++
@@ -197,6 +278,7 @@ private fun ServerHistoryDetail(
 private fun Throwable.requiresHistorySignIn(): Boolean = when (this) {
     is AnalysisSessionException -> reason == AnalysisSessionFailure.SIGN_IN_REQUIRED
     is PreparedApiHttpException -> httpStatus == 401 || apiCode == "AUTH401"
+    is AnalysisHttpException -> httpStatus == 401
     else -> false
 }
 
@@ -207,6 +289,7 @@ private fun Throwable.historyMessage(fallback: String): String {
             "로그인 상태를 갱신했어요. 삭제를 다시 시도해 주세요."
         } else reason.userMessage
     }
+    if (this is AnalysisHttpException && httpStatus == 404) return "검사 기록이 없거나 더 이상 볼 수 없어요."
     val error = this as? PreparedApiHttpException ?: return fallback
     return when {
         error.httpStatus == 400 && error.apiCode == "COMMON400" -> "검사 기록 요청이 올바르지 않아요."

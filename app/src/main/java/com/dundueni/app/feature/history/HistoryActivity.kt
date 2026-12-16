@@ -23,7 +23,7 @@ class HistoryActivity : ComponentActivity() {
     }
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        requireInspectionOwner() ?: return
+        val owner = requireInspectionOwner() ?: return
         enableEdgeToEdge()
         setContent {
             DundueniFETheme {
@@ -31,6 +31,7 @@ class HistoryActivity : ComponentActivity() {
                     onHome = { finish() },
                     initialRecordId = intent.getStringExtra(EXTRA_RECORD_ID),
                     onNavigationSelected = ::onNavigationSelected,
+                    owner = owner,
                 )
             }
         }
