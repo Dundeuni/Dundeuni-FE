@@ -232,7 +232,7 @@ internal fun MyPageRoute(
     MyPageScreen(
         signedIn = session != null,
         nickname = user?.nickname ?: backendSession?.nickname,
-        email = user?.email ?: backendSession?.email,
+        email = user.let { if (it == null) backendSession?.email else it.email },
         firstDate = firstDate,
         today = date,
         inspections = inspections,

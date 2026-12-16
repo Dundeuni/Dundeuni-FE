@@ -20,6 +20,8 @@ class ResetPasswordRequest(
     val confirmPassword: String,
 )
 class LoginRequest(val email: String, val password: String)
+class KakaoLoginRequest(val accessToken: String)
+class GoogleLoginRequest(val idToken: String)
 class LocalSignUpRequest(
     val email: String,
     val password: String,

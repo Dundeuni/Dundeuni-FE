@@ -55,6 +55,37 @@ object AuthDependencies {
         }
     }
 
+    internal val socialBackendAvailable: Boolean
+        get() = backendOrigin?.toHttpUrlOrNull()?.isHttps == true
+
+    internal suspend fun loginWithProvider(provider: SocialLoginProvider, token: String): LoginOutcome {
+        if (!socialBackendAvailable) return LoginOutcome.Rejected(AuthFailure.SOCIAL_UNAVAILABLE)
+        val repository = authRepository ?: return LoginOutcome.Rejected(AuthFailure.SOCIAL_UNAVAILABLE)
+        return try {
+            val result = when (provider) {
+                SocialLoginProvider.KAKAO -> repository.loginKakao(token)
+                SocialLoginProvider.GOOGLE -> repository.loginGoogle(token)
+            }
+            LoginOutcome.Success(result.session)
+        } catch (failure: PreparedApiHttpException) {
+            val reason = when {
+                failure.httpStatus == 409 && failure.apiCode == "AUTH409" -> AuthFailure.SOCIAL_ACCOUNT_CONFLICT
+                failure.httpStatus == 503 && failure.apiCode == "AUTH503" -> AuthFailure.SOCIAL_UNAVAILABLE
+                failure.httpStatus == 400 || failure.httpStatus == 401 -> AuthFailure.SOCIAL_AUTH_FAILED
+                failure.httpStatus == 429 -> AuthFailure.RATE_LIMITED
+                failure.httpStatus in 500..599 -> AuthFailure.SERVER
+                else -> AuthFailure.CONTRACT
+            }
+            LoginOutcome.Rejected(reason)
+        } catch (_: PreparedApiProtocolException) {
+            LoginOutcome.Rejected(AuthFailure.CONTRACT)
+        } catch (_: JsonParseException) {
+            LoginOutcome.Rejected(AuthFailure.CONTRACT)
+        } catch (_: IOException) {
+            LoginOutcome.ConnectionError
+        }
+    }
+
     internal suspend fun refreshSession(refreshToken: String): AuthSession? =
         authRepository?.refresh(refreshToken)?.session
 

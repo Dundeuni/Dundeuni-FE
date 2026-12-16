@@ -13,8 +13,15 @@ okhttp = "4.12.0"
 robolectric = "4.14.1"
 coroutines = "1.10.2"
 mlkitTextRecognitionKorean = "16.0.1"
+kakaoSdk = "2.26.0"
+credentials = "1.5.0"
+googleId = "1.1.1"
 
 [libraries]
+kakao-user = { group = "com.kakao.sdk", name = "v2-user", version.ref = "kakaoSdk" }
+androidx-credential-manager = { group = "androidx.credentials", name = "credentials", version.ref = "credentials" }
+androidx-credential-manager-play-services-auth = { group = "androidx.credentials", name = "credentials-play-services-auth", version.ref = "credentials" }
+google-identity-google-id = { group = "com.google.android.libraries.identity.googleid", name = "googleid", version.ref = "googleId" }
 mlkit-text-recognition-korean = { group = "com.google.mlkit", name = "text-recognition-korean", version.ref = "mlkitTextRecognitionKorean" }
 androidx-lifecycle-runtime-compose = { group = "androidx.lifecycle", name = "lifecycle-runtime-compose", version.ref = "lifecycleRuntimeKtx" }
 androidx-lifecycle-viewmodel-ktx = { group = "androidx.lifecycle", name = "lifecycle-viewmodel-ktx", version.ref = "lifecycleRuntimeKtx" }

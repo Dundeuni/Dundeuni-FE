@@ -1,17 +1,19 @@
 package com.dundueni.app.feature.auth
 
-import android.os.Bundle
 import android.content.Intent
-import android.widget.Toast
+import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
-import com.dundueni.app.ui.theme.DundueniFETheme
+import androidx.lifecycle.lifecycleScope
 import com.dundueni.app.MainActivity
-import com.dundueni.app.data.auth.AuthSessionRuntime
 import com.dundueni.app.data.auth.AuthDependencies
+import com.dundueni.app.data.auth.AuthSessionRuntime
+import com.dundueni.app.ui.theme.DundueniFETheme
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
 
 class LoginActivity : ComponentActivity() {
     private lateinit var loginModel: LoginViewModel
@@ -45,8 +47,8 @@ class LoginActivity : ComponentActivity() {
                         startActivity(Intent(this, SignUpTermsActivity::class.java))
                     },
                     onResetPassword = { startActivity(Intent(this, PasswordResetActivity::class.java)) },
-                    onKakaoLogin = { pending("카카오 로그인") },
-                    onGoogleLogin = { pending("Google 로그인") },
+                    onKakaoLogin = { loginWithProvider(SocialLoginProvider.KAKAO) },
+                    onGoogleLogin = { loginWithProvider(SocialLoginProvider.GOOGLE) },
                 )
             }
         }
@@ -57,7 +59,23 @@ class LoginActivity : ComponentActivity() {
         super.onDestroy()
     }
 
-    private fun pending(feature: String) {
-        Toast.makeText(this, "$feature 기능을 준비 중입니다.", Toast.LENGTH_SHORT).show()
+    private fun loginWithProvider(provider: SocialLoginProvider) {
+        loginModel.loginWithProvider authenticate@{
+            if (!provider.isConfigured || !AuthDependencies.socialBackendAvailable) {
+                return@authenticate LoginOutcome.Rejected(AuthFailure.SOCIAL_UNAVAILABLE)
+            }
+            // The provider UI belongs to this Activity. The backend exchange uses the ViewModel scope.
+            val credential = lifecycleScope.async { provider.requestToken(this@LoginActivity) }
+            val token = try {
+                credential.await()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                return@authenticate LoginOutcome.Rejected(AuthFailure.SOCIAL_AUTH_FAILED)
+            } finally {
+                credential.cancel()
+            }
+            if (token == null) LoginOutcome.Cancelled else AuthDependencies.loginWithProvider(provider, token)
+        }
     }
 }

@@ -15,6 +15,8 @@ object AuthApiPaths {
     const val RESET_PASSWORD = "api/auth/password/reset"
     const val SIGNUP = "api/auth/signup"
     const val LOGIN = "api/auth/login"
+    const val KAKAO = "api/auth/kakao"
+    const val GOOGLE = "api/auth/google"
     const val REFRESH = "api/auth/refresh"
     const val ME = "api/auth/me"
     const val LOGOUT = "api/auth/logout"
@@ -27,6 +29,12 @@ interface AuthApiService {
 
     @POST(AuthApiPaths.LOGIN)
     suspend fun loginLocal(@Body request: LoginRequest): Response<PreparedApiEnvelope<LocalAuthTokenResult>>
+
+    @POST(AuthApiPaths.KAKAO)
+    suspend fun loginKakao(@Body request: KakaoLoginRequest): Response<PreparedApiEnvelope<LocalAuthTokenResult>>
+
+    @POST(AuthApiPaths.GOOGLE)
+    suspend fun loginGoogle(@Body request: GoogleLoginRequest): Response<PreparedApiEnvelope<LocalAuthTokenResult>>
 
     @POST(AuthApiPaths.REFRESH)
     suspend fun refresh(@Body request: RefreshTokenRequest): Response<PreparedApiEnvelope<LocalAuthTokenResult>>

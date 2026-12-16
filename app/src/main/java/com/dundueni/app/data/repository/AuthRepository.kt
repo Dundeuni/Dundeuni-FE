@@ -4,15 +4,18 @@ import com.dundueni.app.data.auth.AuthSession
 import com.dundueni.app.data.auth.AuthSessionSource
 import com.dundueni.app.data.auth.JwtAccessToken
 import com.dundueni.app.data.remote.api.AuthApiService
+import com.dundueni.app.data.remote.dto.GoogleLoginRequest
+import com.dundueni.app.data.remote.dto.KakaoLoginRequest
 import com.dundueni.app.data.remote.dto.LocalAuthTokenResult
 import com.dundueni.app.data.remote.dto.LocalAuthUserDto
 import com.dundueni.app.data.remote.dto.LocalSignUpRequest
 import com.dundueni.app.data.remote.dto.LoginRequest
 import com.dundueni.app.data.remote.dto.RefreshTokenRequest
+import com.dundueni.app.feature.auth.LoginInputValidator
 import java.time.Instant
 import java.time.format.DateTimeParseException
 
-data class AuthUser(val id: String, val email: String, val nickname: String, val createdAt: Instant)
+data class AuthUser(val id: String, val email: String?, val nickname: String, val createdAt: Instant)
 
 data class AuthTokens(val user: AuthUser, val session: AuthSession, val expiresIn: Int)
 
@@ -28,10 +31,16 @@ class AuthRepository(
         emailVerificationToken: String,
     ): AuthTokens =
         api.signUpLocal(LocalSignUpRequest(email, password, nickname, emailVerificationToken))
-            .requireResult(201, "AUTH201").toAuthTokens()
+            .requireResult(201, "AUTH201").toAuthTokens(requireEmail = true)
 
     suspend fun login(email: String, password: String): AuthTokens =
-        api.loginLocal(LoginRequest(email, password)).requireResult(200, "AUTH200").toAuthTokens()
+        api.loginLocal(LoginRequest(email, password)).requireResult(200, "AUTH200").toAuthTokens(requireEmail = true)
+
+    suspend fun loginKakao(accessToken: String): AuthTokens =
+        api.loginKakao(KakaoLoginRequest(accessToken)).requireResult(200, "AUTH200").toAuthTokens()
+
+    suspend fun loginGoogle(idToken: String): AuthTokens =
+        api.loginGoogle(GoogleLoginRequest(idToken)).requireResult(200, "AUTH200").toAuthTokens()
 
     suspend fun refresh(refreshToken: String): AuthTokens =
         api.refresh(RefreshTokenRequest(refreshToken)).requireResult(200, "AUTH200").toAuthTokens()
@@ -44,8 +53,9 @@ class AuthRepository(
         api.logout("Bearer $accessToken").requireSuccess(200, "AUTH200")
     }
 
-    private fun LocalAuthTokenResult.toAuthTokens(): AuthTokens {
+    private fun LocalAuthTokenResult.toAuthTokens(requireEmail: Boolean = false): AuthTokens {
         val publicUser = user?.toAuthUser() ?: throw PreparedApiProtocolException("Missing auth user")
+        checked(!requireEmail || publicUser.email != null, "Missing user email")
         val access = requiredText(accessToken, "access token")
         val accessExpiry = JwtAccessToken.expiresAtEpochSeconds(access)
             ?: throw PreparedApiProtocolException("Invalid access token expiry")
@@ -78,8 +88,8 @@ class AuthRepository(
 
     private fun LocalAuthUserDto.toAuthUser() = AuthUser(
         id = requiredText(id, "user ID"),
-        email = requiredText(email, "user email").also {
-            checked(com.dundueni.app.feature.auth.LoginInputValidator.emailError(it) == null, "Invalid user email")
+        email = email?.also {
+            checked(LoginInputValidator.emailError(it) == null, "Invalid user email")
         },
         nickname = requiredText(nickname, "user nickname"),
         createdAt = parseInstant(createdAt, "user creation time"),

@@ -17,6 +17,8 @@ val analysisApiBaseUrl = localApiConfig.getProperty("analysis.api.baseUrl", "").
 // TODO(BE_CONTRACT): enable HTTP only after the draft contract and deployment URL are confirmed.
 val authApiMode = localApiConfig.getProperty("auth.api.mode", "UNCONNECTED").trim()
 val authApiBaseUrl = localApiConfig.getProperty("auth.api.baseUrl", "").trim()
+val kakaoNativeAppKey = localApiConfig.getProperty("auth.kakao.nativeAppKey", "").trim()
+val googleWebClientId = localApiConfig.getProperty("auth.google.webClientId", "").trim()
 
 android {
     namespace = "com.dundueni.app"
@@ -35,6 +37,11 @@ android {
         buildConfigField("String", "AUTH_API_MODE", buildConfigString(authApiMode))
         buildConfigField("String", "AUTH_API_BASE_URL", buildConfigString(authApiBaseUrl))
         buildConfigField("String", "ANALYSIS_API_BASE_URL", buildConfigString(analysisApiBaseUrl))
+
+        buildConfigField("String", "KAKAO_NATIVE_APP_KEY", buildConfigString(kakaoNativeAppKey))
+        buildConfigField("String", "GOOGLE_WEB_CLIENT_ID", buildConfigString(googleWebClientId))
+        manifestPlaceholders["kakaoRedirectScheme"] = "kakao$kakaoNativeAppKey"
+        manifestPlaceholders["kakaoLoginEnabled"] = kakaoNativeAppKey.isNotEmpty().toString()
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -79,6 +86,10 @@ dependencies {
     implementation(libs.retrofit.converter.gson)
     implementation(libs.okhttp)
     implementation(libs.mlkit.text.recognition.korean)
+    implementation(libs.kakao.user)
+    implementation(libs.androidx.credential.manager)
+    implementation(libs.androidx.credential.manager.play.services.auth)
+    implementation(libs.google.identity.google.id)
 
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)

@@ -66,7 +66,7 @@ class LoginViewModel(
     }
 
     fun login() {
-        if (abandoned || state.value.submitting || state.value.navigationPending || submission?.isActive == true) return
+        if (!canSubmit()) return
         val input = state.value
         val email = input.email.trim().lowercase()
         val emailError = LoginInputValidator.emailError(email)
@@ -75,13 +75,26 @@ class LoginViewModel(
             state.update { it.copy(emailError = emailError, passwordError = passwordError, message = null, credentialsRejected = false) }
             return
         }
-        state.update { it.copy(submitting = true, message = null, credentialsRejected = false) }
+        submitLogin(email) { submitter.submit(email, input.password) }
+    }
+
+    internal fun loginWithProvider(authenticate: suspend () -> LoginOutcome) {
+        if (canSubmit()) submitLogin(authenticate = authenticate)
+    }
+
+    private fun canSubmit(): Boolean =
+        !abandoned && !state.value.submitting && !state.value.navigationPending && submission?.isActive != true
+
+    private fun submitLogin(email: String = "", authenticate: suspend () -> LoginOutcome) {
+        state.update {
+            it.copy(submitting = true, message = null, credentialsRejected = false, emailError = null, passwordError = null)
+        }
         commitSession = beginSessionCommit?.invoke()
         submission = viewModelScope.launch {
             val outcome = try {
-                submitter.submit(email, input.password)
+                authenticate()
             } catch (cancelled: CancellationException) {
-                state.update { it.copy(submitting = false) }
+                finishSubmission()
                 throw cancelled
             } catch (_: Exception) {
                 LoginOutcome.ConnectionError
@@ -89,26 +102,29 @@ class LoginViewModel(
             ensureActive()
             if (abandoned) return@launch
             when (outcome) {
-                is LoginOutcome.Rejected -> state.update { it.copy(submitting = false, message = outcome.reason.message) }
+                LoginOutcome.Cancelled -> finishSubmission()
+                is LoginOutcome.Rejected -> finishSubmission(outcome.reason.message)
                 is LoginOutcome.Success -> {
                     try {
                         if (commitSession != null) pendingSession = outcome.session
                         else saveSession(outcome.session)
                         state.update { LoginUiState(email = outcome.session.email ?: email, navigationPending = true) }
                     } catch (_: Exception) {
-                        state.update { it.copy(submitting = false, message = "로그인 정보를 저장하지 못했습니다. 다시 시도해 주세요.") }
+                        finishSubmission("로그인 정보를 저장하지 못했습니다. 다시 시도해 주세요.")
                     }
                 }
-                LoginOutcome.InvalidCredentials -> state.update {
-                    it.copy(submitting = false, credentialsRejected = true, message = "이메일 또는 비밀번호가 일치하지 않습니다.")
-                }
-                LoginOutcome.Unavailable -> state.update {
-                    it.copy(submitting = false, message = "로그인 연결을 준비 중입니다.")
-                }
-                LoginOutcome.ConnectionError -> state.update {
-                    it.copy(submitting = false, message = "연결하지 못했습니다. 다시 시도해 주세요.")
-                }
+                LoginOutcome.InvalidCredentials -> finishSubmission(
+                    "이메일 또는 비밀번호가 일치하지 않습니다.",
+                    credentialsRejected = true,
+                )
+                LoginOutcome.Unavailable -> finishSubmission("로그인 연결을 준비 중입니다.")
+                LoginOutcome.ConnectionError -> finishSubmission("연결하지 못했습니다. 다시 시도해 주세요.")
             }
         }
+    }
+
+    private fun finishSubmission(message: String? = null, credentialsRejected: Boolean = false) {
+        commitSession = null
+        state.update { it.copy(submitting = false, credentialsRejected = credentialsRejected, message = message) }
     }
 }

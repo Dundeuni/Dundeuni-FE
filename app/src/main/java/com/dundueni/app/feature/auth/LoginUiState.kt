@@ -20,6 +20,7 @@ sealed interface LoginOutcome {
     data class Success(val session: AuthSession) : LoginOutcome
     data object InvalidCredentials : LoginOutcome
     data object Unavailable : LoginOutcome
+    data object Cancelled : LoginOutcome
     data object ConnectionError : LoginOutcome
     data class Rejected(val reason: AuthFailure) : LoginOutcome
 }

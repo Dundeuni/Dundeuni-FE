@@ -33,7 +33,7 @@ class AndroidEncryptedAuthSessionStore(context: Context) : AuthSessionStore {
             AuthSession(token, source,
                 if (json.has("serverExpiresAt")) json.getLong("serverExpiresAt") else null,
                 if (json.has("onboardingCompleted")) json.getBoolean("onboardingCompleted") else null,
-                email = json.optString("email", "").takeIf { it.isNotBlank() },
+                email = if (json.isNull("email")) null else json.getString("email").takeIf { it.isNotBlank() },
                 nickname = json.optString("nickname", "").takeIf { it.isNotBlank() },
                 refreshToken = json.optString("refreshToken", "").takeIf { it.isNotBlank() },
                 refreshExpiresAtEpochMillis = if (json.has("refreshExpiresAtEpochMillis")) {

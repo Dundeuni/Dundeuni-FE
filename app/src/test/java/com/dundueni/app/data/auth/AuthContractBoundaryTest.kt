@@ -89,6 +89,42 @@ class AuthContractBoundaryTest {
         }
     }
 
+    @Test fun socialLoginAndSessionRefreshAcceptNullEmailAndSendOnlyTheExpectedToken() {
+        MockWebServer().use { server ->
+            val repo = AuthRepository(RetrofitClient(server.url("/").toString()).authApiService) { 1_700_000_000_000L }
+            val response = result("1800000000", "2030-01-01T00:00:00Z")
+                .replace(""""email":"qa@example.test"""", """"email":null""")
+            repeat(3) { server.enqueue(MockResponse().setBody(response)) }
+
+            val sessions = runBlocking {
+                listOf(repo.loginKakao("test-access-token"), repo.loginGoogle("test.id.token"), repo.refresh("a".repeat(64)))
+            }
+            sessions.forEach {
+                assertNull(it.user.email)
+                assertNull(it.session.email)
+                assertEquals("test-user", it.session.userId)
+                assertEquals("a".repeat(64), it.session.refreshToken)
+            }
+            val expectedRequests = listOf(
+                "/api/auth/kakao" to """{"accessToken":"test-access-token"}""",
+                "/api/auth/google" to """{"idToken":"test.id.token"}""",
+                "/api/auth/refresh" to """{"refreshToken":"${"a".repeat(64)}"}""",
+            )
+            expectedRequests.forEach { (path, body) ->
+                val request = requireNotNull(server.takeRequest(1, TimeUnit.SECONDS))
+                assertEquals("POST", request.method)
+                assertEquals(path, request.path)
+                assertEquals(body, request.body.readUtf8())
+                assertNull(request.getHeader("Authorization"))
+            }
+
+            server.enqueue(MockResponse().setBody(response))
+            assertThrows(PreparedApiProtocolException::class.java) {
+                runBlocking { repo.login("qa@example.test", "synthetic-password") }
+            }
+        }
+    }
+
     @Test fun logoutRequiresTheSuccessEnvelopeRegardlessOfTheUnusedResult() {
         MockWebServer().use { server ->
             val repo = AuthRepository(RetrofitClient(server.url("/").toString()).authApiService)
@@ -111,6 +147,8 @@ class AuthContractBoundaryTest {
             }
             server.enqueue(MockResponse().setBody(valid))
             assertEquals("test-user", runBlocking { repo.me("synthetic-token") }.id)
+            server.enqueue(MockResponse().setBody(valid.replace(""""email":"qa@example.test"""", """"email":null""")))
+            assertNull(runBlocking { repo.me("synthetic-token") }.email)
         }
     }
 

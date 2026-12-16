@@ -63,6 +63,37 @@ class LoginViewModelTest {
         assertNull(vm.uiState.value.message)
     }
 
+    @Test fun providerCancellationReleasesSubmissionAndEmailLessSessionCommitsOnce() = runTest {
+        val providerResult = CompletableDeferred<LoginOutcome>()
+        val session = success().session.copy(email = null)
+        val saved = mutableListOf<AuthSession>()
+        val vm = LoginViewModel(
+            LoginSubmitter { _, _ -> error("Email login must wait for the provider") },
+            beginSessionCommit = { { saved.add(it) } },
+        ).also { store.put("login", it) }
+        vm.changeEmail("qa@example.test")
+        vm.changePassword("synthetic-password")
+        vm.loginWithProvider { providerResult.await() }
+        vm.loginWithProvider { error("Duplicate provider request") }
+        vm.login()
+        runCurrent()
+        assertTrue(vm.uiState.value.submitting)
+
+        providerResult.complete(LoginOutcome.Cancelled)
+        runCurrent()
+        assertFalse(vm.uiState.value.submitting)
+        assertNull(vm.uiState.value.message)
+        assertFalse(vm.consumeNavigation())
+
+        vm.loginWithProvider { LoginOutcome.Success(session) }
+        runCurrent()
+        assertTrue(vm.uiState.value.navigationPending)
+        assertTrue(saved.isEmpty())
+        assertTrue(vm.consumeNavigation())
+        assertFalse(vm.consumeNavigation())
+        assertEquals(listOf(session), saved)
+    }
+
     @Test fun successClearsPasswordAndNavigatesOnce() = runTest {
         val vm = model { _, _ -> success() }
         vm.changeEmail("example@kau.kr")
