@@ -52,6 +52,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
@@ -105,6 +106,7 @@ private val HomePaleBlue = SoftBlue
 private val HomeInk = BrandInk
 private val HomeMuted = SecondaryInk
 private val HomeBorder = Color(0xFFE9ECF2)
+private val FloatingOffGradient = Brush.linearGradient(listOf(Color.White, Color(0xFFE6E7EA), Color.White))
 
 @Composable
 fun HomeScreen(
@@ -291,13 +293,14 @@ private fun FloatingHeroCard(enabled: Boolean, onEnabledChange: (Boolean) -> Uni
     ) {
         Column(
             modifier = Modifier.fillMaxWidth().background(
-                androidx.compose.ui.graphics.Brush.linearGradient(listOf(Color.White, Color(0xFFEAF0FF), Color.White)),
+                if (enabled) Brush.linearGradient(listOf(Color.White, Color(0xFFEAF0FF), Color.White))
+                else FloatingOffGradient,
             ).padding(horizontal = 22.dp, vertical = 16.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Image(
-                painter = painterResource(R.drawable.dundeuni_mascot_wink),
-                contentDescription = "윙크하는 든든이 캐릭터",
+                painter = painterResource(if (enabled) R.drawable.dundeuni_mascot_wink else R.drawable.dundeuni_mascot_sleep),
+                contentDescription = if (enabled) "윙크하는 든든이 캐릭터" else "잠든 든든이 캐릭터",
                 modifier = Modifier.size(118.dp),
                 contentScale = ContentScale.Fit,
             )
@@ -659,14 +662,19 @@ private fun EasyHomeContent(
     }
     Spacer(Modifier.height(20.dp))
     Surface(color = Color.White, shape = RoundedCornerShape(24.dp)) {
-        Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        val background = if (enabled) Modifier else Modifier.background(FloatingOffGradient)
+        Column(Modifier.fillMaxWidth().then(background).padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(if (enabled) "화면 도우미 켜짐" else "화면 도우미 꺼짐", color = HomeBlue, fontSize = 18.sp)
                     Text("의심되는 화면을\n든든이로 확인하세요", color = HomeInk,
                         fontSize = 24.sp, lineHeight = 34.sp, fontWeight = FontWeight.Bold)
                 }
-                Image(painterResource(R.drawable.dundeuni_mascot_confident), null, Modifier.size(80.dp))
+                Image(
+                    painterResource(if (enabled) R.drawable.dundeuni_mascot_confident else R.drawable.dundeuni_mascot_sleep),
+                    null,
+                    Modifier.size(80.dp),
+                )
             }
             Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(HomePaleBlue).padding(12.dp),
                 verticalAlignment = Alignment.CenterVertically) {

@@ -29,6 +29,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.imageResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.*
@@ -66,21 +67,23 @@ fun LoginScreen(
 ) {
     val focus = LocalFocusManager.current
     val keyboardVisible = WindowInsets.isImeVisible
-    val submit = { focus.clearFocus(); onLogin() }
+    val keyboard = LocalSoftwareKeyboardController.current
+    val submit = {
+        keyboard?.hide()
+        focus.clearFocus()
+        onLogin()
+    }
     CompositionLocalProvider(LocalTextStyle provides MaterialTheme.typography.bodyMedium.copy(
         fontFamily = LoginFont, letterSpacing = 0.sp,
     )) {
     Box(modifier.fillMaxSize().background(LoginColors.Background).safeDrawingPadding().imePadding()) {
         Column(
-            Modifier.fillMaxSize().verticalScroll(rememberScrollState())
-                .padding(bottom = if (keyboardVisible) 88.dp else 0.dp),
+            Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            if (!keyboardVisible) {
-                Spacer(Modifier.height(72.dp))
-                LoginBrand()
-                Spacer(Modifier.height(16.dp))
-            }
+            Spacer(Modifier.height(72.dp))
+            LoginBrand()
+            Spacer(Modifier.height(16.dp))
             Column(Modifier.widthIn(max = 480.dp).fillMaxWidth().padding(horizontal = 20.dp)) {
                 Column(
                     Modifier.fillMaxWidth().shadow(1.dp, RoundedCornerShape(12.dp))
@@ -115,7 +118,7 @@ fun LoginScreen(
                             LoginMessage(message)
                         }
                     }
-                    if (!keyboardVisible) LoginSubmitButton(state, submit)
+                    LoginSubmitButton(state, submit)
                     Row(
                         Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -148,12 +151,6 @@ fun LoginScreen(
             Box(Modifier.align(Alignment.TopCenter).fillMaxWidth().height(64.dp)
                 .shadow(1.dp).background(LoginColors.Background.copy(alpha = .8f)))
         }
-        if (keyboardVisible) {
-            Box(Modifier.align(Alignment.BottomCenter).widthIn(max = 480.dp).fillMaxWidth()
-                .background(LoginColors.Background).padding(horizontal = 20.dp, vertical = 8.dp)) {
-                LoginSubmitButton(state, submit, compact = true)
-            }
-        }
         if (onBack != null) {
             IconButton(
                 onClick = onBack,
@@ -168,8 +165,8 @@ fun LoginScreen(
 }
 
 @Composable
-private fun LoginSubmitButton(state: LoginUiState, onSubmit: () -> Unit, compact: Boolean = false) {
-    val height = if (compact) 48.dp else 56.dp
+private fun LoginSubmitButton(state: LoginUiState, onSubmit: () -> Unit) {
+    val height = 56.dp
     Box(
         Modifier.fillMaxWidth().heightIn(min = height).clip(CircleShape)
             .clickable(enabled = !state.submitting, role = Role.Button, onClick = onSubmit),
