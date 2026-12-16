@@ -27,6 +27,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -47,6 +48,7 @@ import com.dundueni.app.data.repository.FamilyRepository
 import com.dundueni.app.feature.familyshare.FamilyShareRoute
 import com.dundueni.app.feature.home.HomeDestination
 import com.dundueni.app.feature.home.HomeScreen
+import com.dundueni.app.feature.home.NotificationsScreen
 import com.dundueni.app.feature.mypage.MyPageRoute
 import com.dundueni.app.feature.history.HistoryActivity
 import com.dundueni.app.feature.photopicker.PhotoPickerActivity
@@ -227,19 +229,28 @@ class MainActivity : ComponentActivity() {
                         onNavigationSelected = navigate,
                         onSignedOut = ::redirectToLogin,
                     )
-                } else HomeScreen(
-                    floatingButtonEnabled = floatingButtonEnabled,
-                    onFloatingButtonChange = ::onFloatingButtonChange,
-                    onScreenScan = ::requestScreenScan,
-                    onImageScan = ::openPhotoPicker,
-                    onTextScan = { startActivity(Intent(this@MainActivity, TextInputActivity::class.java).bindInspectionOwner(this@MainActivity, restoredOwner)) },
-                    onPhoneScan = { startActivity(Intent(this@MainActivity, PhoneInputActivity::class.java).bindInspectionOwner(this@MainActivity, restoredOwner)) },
-                    onNotifications = { showMessage("준비 중인 기능입니다") },
-                    onMembership = { startActivity(PaymentActivity.createIntent(this@MainActivity)) },
-                    onRecentHistory = { id -> startActivity(HistoryActivity.createIntent(this@MainActivity, id)) },
-                    onViewAllHistory = { startActivity(Intent(this@MainActivity, HistoryActivity::class.java).bindInspectionOwner(this@MainActivity, restoredOwner)) },
-                    onNavigationSelected = navigate,
-                )
+                } else {
+                    var showingNotifications by rememberSaveable(restoredOwner) { mutableStateOf(false) }
+                    if (showingNotifications) {
+                        val goBack = { showingNotifications = false }
+                        BackHandler(onBack = goBack)
+                        NotificationsScreen(onBack = goBack)
+                    } else {
+                        HomeScreen(
+                            floatingButtonEnabled = floatingButtonEnabled,
+                            onFloatingButtonChange = ::onFloatingButtonChange,
+                            onScreenScan = ::requestScreenScan,
+                            onImageScan = ::openPhotoPicker,
+                            onTextScan = { startActivity(Intent(this@MainActivity, TextInputActivity::class.java).bindInspectionOwner(this@MainActivity, restoredOwner)) },
+                            onPhoneScan = { startActivity(Intent(this@MainActivity, PhoneInputActivity::class.java).bindInspectionOwner(this@MainActivity, restoredOwner)) },
+                            onNotifications = { showingNotifications = true },
+                            onMembership = { startActivity(PaymentActivity.createIntent(this@MainActivity)) },
+                            onRecentHistory = { id -> startActivity(HistoryActivity.createIntent(this@MainActivity, id)) },
+                            onViewAllHistory = { startActivity(Intent(this@MainActivity, HistoryActivity::class.java).bindInspectionOwner(this@MainActivity, restoredOwner)) },
+                            onNavigationSelected = navigate,
+                        )
+                    }
+                }
             }
         }
         lifecycleScope.launch {

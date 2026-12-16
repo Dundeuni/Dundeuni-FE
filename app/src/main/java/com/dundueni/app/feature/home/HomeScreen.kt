@@ -25,10 +25,15 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -39,6 +44,8 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -235,6 +242,38 @@ fun HomeScreen(
                 Spacer(Modifier.height(18.dp))
                 }
             }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun NotificationsScreen(onBack: () -> Unit) {
+    Scaffold(
+        containerColor = HomeBackground,
+        topBar = {
+            TopAppBar(
+                title = { Text("알림", style = MaterialTheme.typography.titleMedium) },
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "뒤로가기")
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = HomeBackground,
+                    titleContentColor = HomeInk,
+                    navigationIconContentColor = HomeInk,
+                ),
+            )
+        },
+    ) { padding ->
+        Box(Modifier.padding(padding).fillMaxSize(), contentAlignment = Alignment.Center) {
+            val typography = MaterialTheme.typography
+            Text(
+                "알림이 없습니다.",
+                color = HomeMuted,
+                style = if (LocalEasyMode.current) typography.bodyLarge else typography.bodyMedium,
+            )
         }
     }
 }
@@ -555,10 +594,24 @@ private fun HomeGlyph(name: String, color: Color, modifier: Modifier = Modifier)
                 drawLine(color, p(16f, 19f), p(21f, 14f), strokeWidth = 2f*sx, cap = StrokeCap.Round)
             }
             "chat" -> {
-                drawRoundRect(color, p(2f, 4f), Size(15f*sx, 12f*sy), cornerRadius = androidx.compose.ui.geometry.CornerRadius(4f*sx), style = stroke)
-                val tail = Path().apply { moveTo(6f*sx,16f*sy); lineTo(5f*sx,20f*sy); lineTo(10f*sx,16f*sy) }
-                drawPath(tail, color, style = stroke)
-                drawRoundRect(color, p(9f, 9f), Size(13f*sx, 11f*sy), cornerRadius = androidx.compose.ui.geometry.CornerRadius(4f*sx), style = stroke)
+                val largeBubble = Path().apply {
+                    moveTo(7f * sx, 10f * sy)
+                    cubicTo(7f * sx, 0f * sy, 22f * sx, 0f * sy, 22f * sx, 9f * sy)
+                    cubicTo(22f * sx, 11f * sy, 21f * sx, 13f * sy, 19.5f * sx, 14f * sy)
+                    lineTo(20.5f * sx, 17f * sy)
+                    lineTo(16f * sx, 15.5f * sy)
+                    quadraticBezierTo(14.5f * sx, 16f * sy, 13f * sx, 15.5f * sy)
+                }
+                val smallBubble = Path().apply {
+                    moveTo(5f * sx, 19f * sy)
+                    cubicTo(3f * sx, 18.2f * sy, 2f * sx, 16.8f * sy, 2f * sx, 15f * sy)
+                    cubicTo(2f * sx, 8.6f * sy, 13f * sx, 8.6f * sy, 13f * sx, 15f * sy)
+                    cubicTo(13f * sx, 18f * sy, 10.4f * sx, 20f * sy, 7.4f * sx, 19.7f * sy)
+                    lineTo(3.8f * sx, 21.5f * sy)
+                    close()
+                }
+                drawPath(largeBubble, color, style = stroke)
+                drawPath(smallBubble, color, style = stroke)
             }
             "profile" -> {
                 drawCircle(color, 4f*sx, p(12f, 7f), style = stroke)

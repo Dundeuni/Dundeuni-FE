@@ -3,7 +3,6 @@ package com.dundueni.app.feature.history
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
@@ -26,9 +25,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
@@ -40,7 +37,6 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.dundueni.app.R
 import com.dundueni.app.data.repository.ImageSummaryResult
 import com.dundueni.app.feature.analysisresult.AiLikelihood
 import com.dundueni.app.feature.analysisresult.ImageInspectionContent
@@ -147,33 +143,32 @@ fun HistoryScreen(
     LaunchedEffect(deletedRecordId) {
         if (deletedRecordId != null && deletedRecordId == selectedId) closeDetail()
     }
-    BackHandler {
-        when {
-            selectedId != null -> closeDetail()
-            else -> onHome()
-        }
-    }
+    val onBack: () -> Unit = { if (selectedId != null) closeDetail() else onHome() }
+    BackHandler(onBack = onBack)
     Scaffold(
         containerColor = Background,
         topBar = {
             Surface(color = if (easy) Color.White else Background, border = BorderStroke(1.dp, Outline)) {
                 Row(Modifier.statusBarsPadding().fillMaxWidth().heightIn(min = 64.dp).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    if (showingDetail) {
-                        IconButton(onClick = closeDetail, modifier = Modifier.semantics { contentDescription = if (onCloseDetail != null) "홈으로 돌아가기" else "검사 기록 목록으로 돌아가기" }) {
-                            ResultGlyph(ResultIcon.BACK, Ink, 21.dp)
-                        }
-                    } else {
-                        Image(
-                            painter = painterResource(R.drawable.dundeuni_mascot_search),
-                            contentDescription = "검사 기록 든든이",
-                            modifier = Modifier.padding(start = 8.dp).size(40.dp),
-                            contentScale = ContentScale.Fit,
-                        )
-                        Spacer(Modifier.width(8.dp))
+                    val backLabel = when {
+                        !showingDetail -> "뒤로가기"
+                        onCloseDetail != null -> "홈으로 돌아가기"
+                        else -> "검사 기록 목록으로 돌아가기"
                     }
-                    Text(if (showingDetail) "검사 기록 상세" else "검사 기록",
-                        modifier = if (easy) Modifier.weight(1f) else Modifier, color = Ink, fontSize = 18.sp,
-                        fontWeight = if (easy) FontWeight.Bold else FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    IconButton(onClick = onBack, modifier = Modifier.semantics { contentDescription = backLabel }) {
+                        ResultGlyph(ResultIcon.BACK, Ink, 21.dp)
+                    }
+                    Text(
+                        if (showingDetail) "검사 기록 상세" else "검사 기록",
+                        modifier = if (easy) Modifier.weight(1f) else Modifier,
+                        color = Ink,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontSize = if (easy) 20.sp else 17.sp,
+                        lineHeight = 28.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                     if (showingDetail) {
                         if (!easy) Spacer(Modifier.weight(1f))
                         IconButton(onClick = { navigate(HomeDestination.MY_SHELTER) }, modifier = Modifier.semantics { contentDescription = "내 기록 정보" }) {
@@ -345,13 +340,23 @@ private fun HistoryFilters(selected: String, records: List<HistoryRecord>, easy:
                             append("$label ")
                             withStyle(SpanStyle(
                                 color = if (isSelected) Color.White else Muted,
-                                fontWeight = FontWeight.SemiBold,
+                                fontWeight = when {
+                                    easy -> FontWeight.Bold
+                                    isSelected -> FontWeight.SemiBold
+                                    else -> FontWeight.Normal
+                                },
                             )) {
                                 append(count.toString())
                             }
                         },
+                        style = MaterialTheme.typography.labelMedium,
                         fontSize = if (easy) 16.sp else 12.sp,
-                        fontWeight = FontWeight.Medium,
+                        lineHeight = if (easy) 24.sp else 16.sp,
+                        fontWeight = when {
+                            easy -> FontWeight.Bold
+                            isSelected -> FontWeight.SemiBold
+                            else -> FontWeight.Medium
+                        },
                         maxLines = 1,
                     )
                 },
@@ -375,7 +380,9 @@ private fun CardRiskBadge(level: RiskLevel, easy: Boolean) {
     }
     Surface(color = background, shape = CircleShape) {
         Text(level.label, Modifier.padding(horizontal = if (easy) 12.dp else 8.dp, vertical = if (easy) 7.dp else 4.dp),
-            color = tint, fontSize = if (easy) 16.sp else 12.sp, fontWeight = FontWeight.SemiBold)
+            color = tint, style = MaterialTheme.typography.labelMedium,
+            fontSize = if (easy) 18.sp else 11.sp, lineHeight = if (easy) 28.sp else 16.5.sp,
+            fontWeight = if (easy) FontWeight.Black else FontWeight.Bold)
     }
 }
 
@@ -403,11 +410,12 @@ private fun EasyHistoryCard(record: HistoryRecord, onClick: () -> Unit) {
         modifier = Modifier.fillMaxWidth().testTag("easy-record-${record.id}")) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text(timeLabel(record.savedAt), Modifier.weight(1f), color = Muted, fontSize = 16.sp)
+                Text(timeLabel(record.savedAt), Modifier.weight(1f), color = Muted,
+                    style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
                 CardRiskBadge(record.riskLevel, easy = true)
             }
-            Text(record.title, Modifier.fillMaxWidth(), color = Ink, fontSize = 20.sp, lineHeight = 28.sp,
-                    maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(record.title, Modifier.fillMaxWidth(), color = Ink, style = MaterialTheme.typography.headlineSmall,
+                lineHeight = 33.sp, fontWeight = FontWeight.Black, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(record.preview ?: "${record.riskLevel.label} 판정 · 저장한 분석 지표 확인", color = Ink,
@@ -418,7 +426,7 @@ private fun EasyHistoryCard(record: HistoryRecord, onClick: () -> Unit) {
                         RiskLevel.SAFE -> "안전 판정 기록이에요. 낯선 요청은 한 번 더 확인하세요."
                         RiskLevel.UNKNOWN -> "사기 위험 판정 정보가 없어요. 상세 내용을 확인하세요."
                     }, color = if (danger) tint else if (record.riskLevel == RiskLevel.SAFE) Blue else Muted,
-                        fontSize = 16.sp, lineHeight = 24.sp)
+                        style = MaterialTheme.typography.bodyLarge, lineHeight = 22.sp, fontWeight = FontWeight.Bold)
                 }
                 Box(Modifier.size(36.dp).background(Color(0xFFE8EDFA), CircleShape), contentAlignment = Alignment.Center) {
                     Text("›", color = Ink, fontSize = 24.sp)
@@ -443,10 +451,14 @@ private fun HistoryCard(record: HistoryRecord, easy: Boolean, onClick: () -> Uni
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(buildAnnotatedString {
                     append(record.title)
-                    withStyle(SpanStyle(color = Muted, fontSize = 10.sp)) { append(" · ${timeLabel(record.savedAt)}") }
-                }, color = Ink, fontSize = 12.sp, lineHeight = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(record.preview ?: "${record.riskLevel.label} 판정 · 저장한 분석 지표 확인", color = Ink, fontSize = 11.sp,
-                    lineHeight = 17.sp, maxLines = if (record.type == HistoryType.IMAGE) 2 else 1, overflow = TextOverflow.Ellipsis)
+                    withStyle(SpanStyle(color = Muted, fontSize = 11.sp, fontWeight = FontWeight.Normal)) {
+                        append(" · ${timeLabel(record.savedAt)}")
+                    }
+                }, color = Ink, style = MaterialTheme.typography.titleSmall, fontSize = 15.sp,
+                    lineHeight = 20.63.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(record.preview ?: "${record.riskLevel.label} 판정 · 저장한 분석 지표 확인", color = Ink,
+                    style = MaterialTheme.typography.bodySmall, lineHeight = 19.5.sp,
+                    maxLines = if (record.type == HistoryType.IMAGE) 2 else 1, overflow = TextOverflow.Ellipsis)
             }
             CardRiskBadge(record.riskLevel, easy = false)
             Text("›", color = Muted, fontSize = 22.sp)
@@ -528,18 +540,20 @@ internal fun HistoryResultDetail(
         val zone = ZoneId.systemDefault()
         val dateFormat = DateTimeFormatter.ofPattern("yyyy.MM.dd HH:mm")
         val date = (detail.completedAt ?: Instant.ofEpochMilli(record.savedAt)).atZone(zone).format(dateFormat)
-        Text("검사 일시 · $date", color = Muted, fontSize = if (easy) 16.sp else 13.sp)
+        val metadataStyle = if (easy) MaterialTheme.typography.bodyLarge
+            else MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp, lineHeight = 20.sp)
+        Text("검사 일시 · $date", color = Muted, style = metadataStyle)
         if (record.type == HistoryType.IMAGE || record.type == HistoryType.SCREEN) {
             detail.expiresAt?.let { expiration ->
                 Text(
                     "보관 기한 · ${expiration.atZone(zone).format(dateFormat)}",
-                    color = Muted, fontSize = if (easy) 16.sp else 13.sp,
+                    color = Muted, style = metadataStyle,
                 )
             }
-            Text("신규 이미지 검사 기록은 기본 30일 보관되며, 최대 보관 기간도 30일이에요.", color = Muted, fontSize = if (easy) 16.sp else 13.sp)
+            Text("신규 이미지 검사 기록은 기본 30일 보관되며, 최대 보관 기간도 30일이에요.", color = Muted, style = metadataStyle)
         }
         if (record.textSourceType == "SCREEN_CROP") {
-            Text("분석 출처 · 화면 캡처", color = Muted, fontSize = if (easy) 16.sp else 13.sp)
+            Text("분석 출처 · 화면 캡처", color = Muted, style = metadataStyle)
         }
 
         when {
@@ -574,7 +588,7 @@ private fun DeleteHistoryButton(onDelete: () -> Unit) {
     OutlinedButton(onClick = onDelete, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp), shape = CircleShape,
         border = BorderStroke(1.dp, Red.copy(alpha = .25f))) {
         HistoryGlyph(HistoryIcon.TRASH, Red, 16.dp)
-        Text("이 기록 삭제하기", Modifier.padding(start = 6.dp), color = Red)
+        Text("이 기록 삭제하기", Modifier.padding(start = 6.dp), color = Red, style = MaterialTheme.typography.labelLarge)
     }
 }
 
@@ -629,7 +643,7 @@ private fun LocalHistoryDetail(record: HistoryRecord, easy: Boolean, error: Stri
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 RecordTypeIcon(record, 48.dp)
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                    Text(record.title, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = Ink)
+                    Text(record.title, style = MaterialTheme.typography.titleLarge, fontSize = 20.sp, color = Ink)
                     Text(Instant.ofEpochMilli(record.savedAt).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("yyyy.MM.dd HH:mm")), fontSize = 12.sp, color = Muted)
                 }
                 RiskBadge(record)
@@ -637,7 +651,8 @@ private fun LocalHistoryDetail(record: HistoryRecord, easy: Boolean, error: Stri
             HorizontalDivider(color = Outline)
             Text("최종 위험 단계: ${record.riskLevel.label}", color = riskColor(record.riskLevel), fontSize = 13.sp)
             Text("저장된 검사 내용", color = Muted, fontSize = 12.sp)
-            Text(record.preview ?: "이 기록에는 위험 단계와 제공된 분석 점수가 보관되어 있어요.", color = Ink, fontSize = if (easy) 17.sp else 14.sp, lineHeight = 23.sp)
+            Text(record.preview ?: "이 기록에는 위험 단계와 제공된 분석 점수가 보관되어 있어요.", color = Ink, style = MaterialTheme.typography.bodyMedium,
+                fontSize = if (easy) 17.sp else 14.sp, lineHeight = if (easy) 24.sp else 21.sp)
         }
         if (record.fraudScore != null || record.aiScore != null || record.aiLikelihood != AiLikelihood.UNKNOWN) {
             Panel {
@@ -714,12 +729,16 @@ private fun EmptyPanel(title: String, message: String, action: String, onAction:
         Box(Modifier.size(if (easy) 88.dp else 72.dp).background(PaleBlue, CircleShape), contentAlignment = Alignment.Center) {
             HistoryGlyph(HistoryIcon.HISTORY, Blue, if (easy) 38.dp else 32.dp)
         }
-        Text(title, color = Ink, fontSize = if (easy) 22.sp else 19.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
-        Text(message, color = Muted, fontSize = if (easy) 16.sp else 13.sp, lineHeight = if (easy) 25.sp else 22.sp, textAlign = TextAlign.Center)
+        Text(title, color = Ink, style = MaterialTheme.typography.headlineSmall,
+            fontSize = if (easy) 24.sp else 19.sp, lineHeight = if (easy) 32.sp else 28.5.sp, textAlign = TextAlign.Center)
+        Text(message, color = Muted, style = MaterialTheme.typography.bodyLarge,
+            fontSize = if (easy) 16.sp else 13.5.sp, lineHeight = if (easy) 26.sp else 21.94.sp,
+            fontWeight = if (easy) FontWeight.Medium else FontWeight.Normal, textAlign = TextAlign.Center)
         if (onAction != null) {
             Button(onClick = onAction, modifier = (if (easy) Modifier.fillMaxWidth() else Modifier.widthIn(min = 192.dp)).heightIn(min = if (easy) 56.dp else 48.dp),
                 shape = RoundedCornerShape(12.dp), colors = ButtonDefaults.buttonColors(containerColor = Blue)) {
-                Text(action, fontSize = if (easy) 16.sp else 14.sp)
+                Text(action, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold,
+                    fontSize = if (easy) 18.sp else 15.sp, lineHeight = if (easy) 27.sp else 22.5.sp)
             }
         }
     }
