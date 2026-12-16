@@ -23,6 +23,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.dundueni.app.BuildConfig
 import com.dundueni.app.data.auth.AccountPreferences
 import com.dundueni.app.data.auth.AuthSessionRuntime
+import com.dundueni.app.data.auth.SessionFailure
 import com.dundueni.app.data.auth.AuthSessionSource
 import com.dundueni.app.data.auth.SessionRequestResult
 import com.dundueni.app.data.repository.AuthUser
@@ -133,14 +134,18 @@ internal fun MyPageRoute(
     }
     val scope = rememberCoroutineScope()
     var user by remember(unauthorizedRevision, sessionRevision) { mutableStateOf<AuthUser?>(null) }
-    var profileLoading by remember { mutableStateOf(false) }
-    var profileFailed by remember { mutableStateOf(false) }
+    var profileLoading by remember(sessionRevision) { mutableStateOf(false) }
+    var profileFailure by remember(sessionRevision) { mutableStateOf<SessionFailure?>(null) }
     var profileRetry by remember { mutableIntStateOf(0) }
     var loggingOut by remember { mutableStateOf(false) }
-    var logoutFailed by remember(sessionRevision) { mutableStateOf(false) }
+    var logoutFailure by remember(sessionRevision) { mutableStateOf<SessionFailure?>(null) }
 
-    LaunchedEffect(backendSession, resumeRevision, profileRetry) {
-        profileFailed = false
+    LaunchedEffect(backendSession?.localId, resumeRevision, profileRetry, loggingOut, logoutFailure) {
+        profileFailure = null
+        if (loggingOut || logoutFailure != null) {
+            profileLoading = false
+            return@LaunchedEffect
+        }
         profileLoading = backendSession != null
         if (backendSession == null) {
             user = null
@@ -151,8 +156,8 @@ internal fun MyPageRoute(
             is SessionRequestResult.Complete -> {
                 if (AuthSessionRuntime.isOwner(context, backendSession.localId)) user = result.data
             }
-            SessionRequestResult.Retry -> {
-                profileFailed = AuthSessionRuntime.isOwner(context, backendSession.localId)
+            is SessionRequestResult.Retry -> {
+                if (AuthSessionRuntime.isOwner(context, backendSession.localId)) profileFailure = result.reason
             }
             SessionRequestResult.SignedOut -> {
                 if (sessionStore.read() == null) {
@@ -167,10 +172,11 @@ internal fun MyPageRoute(
     val requestLogout: () -> Unit = {
         if (!loggingOut && backendSession != null) {
             loggingOut = true
-            logoutFailed = false
+            logoutFailure = null
+            profileFailure = null
             scope.launch {
                 try {
-                    when (AuthSessionRuntime.logout(context, backendSession)) {
+                    when (val result = AuthSessionRuntime.logout(context, backendSession)) {
                         is SessionRequestResult.Complete, SessionRequestResult.SignedOut -> {
                             if (sessionStore.read() == null) {
                                 user = null
@@ -178,8 +184,8 @@ internal fun MyPageRoute(
                                 onSignedOut()
                             }
                         }
-                        SessionRequestResult.Retry -> {
-                            logoutFailed = AuthSessionRuntime.isOwner(context, backendSession.localId)
+                        is SessionRequestResult.Retry -> {
+                            if (AuthSessionRuntime.isOwner(context, backendSession.localId)) logoutFailure = result.reason
                         }
                     }
                 } finally {
@@ -192,8 +198,8 @@ internal fun MyPageRoute(
     var inspections by remember(sessionRevision, backendSession?.localId, period, resumeRevision, inspectionRevision) {
         mutableStateOf<Int?>(null)
     }
-    LaunchedEffect(sessionRevision, backendSession?.localId, resumeRevision, inspectionRevision, period) {
-        if (backendSession != null && BuildConfig.ANALYSIS_API_MODE.trim().equals("REAL", ignoreCase = true)) {
+    LaunchedEffect(sessionRevision, backendSession?.localId, resumeRevision, inspectionRevision, period, loggingOut, logoutFailure) {
+        if (!loggingOut && logoutFailure == null && backendSession != null && BuildConfig.ANALYSIS_API_MODE.trim().equals("REAL", ignoreCase = true)) {
             val requestRevision = sessionRevision
             val count = try {
                 withContext(Dispatchers.IO) {
@@ -223,10 +229,10 @@ internal fun MyPageRoute(
         onLogin = onLogin,
         onLogoutConfirmed = requestLogout,
         profileLoading = profileLoading,
-        profileFailed = profileFailed,
+        profileFailure = profileFailure?.message,
         onRetryProfile = { profileRetry++ },
         loggingOut = loggingOut,
-        logoutFailed = logoutFailed,
+        logoutFailure = logoutFailure?.message,
         onWithdrawalConfirmed = onWithdrawalConfirmed,
         onUpgrade = onUpgrade,
         onNavigationSelected = onNavigationSelected,

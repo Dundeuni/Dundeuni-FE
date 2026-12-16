@@ -39,6 +39,7 @@ import com.dundueni.app.feature.floatingbutton.FloatingButtonPreferences
 import com.dundueni.app.feature.auth.LoginActivity
 import com.dundueni.app.data.auth.AuthDependencies
 import com.dundueni.app.data.auth.AuthSessionRuntime
+import com.dundueni.app.data.auth.SessionFailure
 import com.dundueni.app.data.auth.SessionRestoreResult
 import com.dundueni.app.feature.capture.MediaProjectionService
 import com.dundueni.app.data.remote.network.RetrofitClient
@@ -98,6 +99,7 @@ class MainActivity : ComponentActivity() {
     private var lastUnauthorizedRevision = 0L
     private var redirectingToLogin by mutableStateOf(false)
     private var sessionCheck by mutableStateOf(SessionCheck.RESTORING)
+    private var sessionFailure by mutableStateOf<SessionFailure?>(null)
     private var sessionInitialized = false
     private var restoredOwner: String? = null
     private val clockChanges = object : BroadcastReceiver() {
@@ -150,9 +152,12 @@ class MainActivity : ComponentActivity() {
             DundueniFETheme {
                 if (redirectingToLogin) return@DundueniFETheme
                 if (sessionCheck != SessionCheck.READY) {
-                    SessionRestoreContent(sessionCheck == SessionCheck.RESTORING) {
-                        retrySession.trySend(Unit)
-                    }
+                    SessionRestoreContent(
+                        restoring = sessionCheck == SessionCheck.RESTORING,
+                        failure = sessionFailure,
+                        onRetry = { retrySession.trySend(Unit) },
+                        onLogin = ::redirectToLogin,
+                    )
                     return@DundueniFETheme
                 }
                 val step = onboardingStep
@@ -188,6 +193,8 @@ class MainActivity : ComponentActivity() {
                                 currentDestination = HomeDestination.HOME
                             }
                             startActivity(Intent(this@MainActivity, HistoryActivity::class.java).bindInspectionOwner(this@MainActivity, restoredOwner).apply {
+                                addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION)
+                                putExtra(HistoryActivity.EXTRA_FROM_BOTTOM_NAVIGATION, true)
                                 if (fromFamilyShare && !easy) {
                                     putExtra(HistoryActivity.EXTRA_FROM_FAMILY_SHARE, true)
                                 }
@@ -302,6 +309,7 @@ class MainActivity : ComponentActivity() {
                     }
                 }
                 is SessionRestoreResult.Retry -> {
+                    sessionFailure = result.reason
                     sessionCheck = SessionCheck.RETRY
                     val expiresAt = result.expiresAtEpochMillis
                     if (expiresAt == null) {
@@ -562,7 +570,12 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-private fun SessionRestoreContent(restoring: Boolean, onRetry: () -> Unit) {
+private fun SessionRestoreContent(
+    restoring: Boolean,
+    failure: SessionFailure?,
+    onRetry: () -> Unit,
+    onLogin: () -> Unit,
+) {
     Box(Modifier.fillMaxSize().safeDrawingPadding(), contentAlignment = Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
             if (restoring) {
@@ -570,7 +583,9 @@ private fun SessionRestoreContent(restoring: Boolean, onRetry: () -> Unit) {
                 Text("로그인 세션을 확인하고 있어요.")
             } else {
                 Text("로그인 세션을 확인하지 못했어요.")
+                failure?.let { Text(it.message) }
                 Button(onClick = onRetry) { Text("다시 시도") }
+                androidx.compose.material3.TextButton(onClick = onLogin) { Text("로그인 화면으로") }
             }
         }
     }

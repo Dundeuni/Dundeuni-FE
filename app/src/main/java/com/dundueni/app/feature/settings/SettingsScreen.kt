@@ -121,7 +121,7 @@ fun SettingsScreen(onNavigationSelected: (HomeDestination) -> Unit) {
     var editingFamily by remember { mutableIntStateOf(-1) }
     var familyName by remember { mutableStateOf("") }
     var familyPhone by remember { mutableStateOf("") }
-    if (!preview) BackHandler { onNavigationSelected(HomeDestination.HOME) }
+    var showSaveChanges by rememberSaveable { mutableStateOf(false) }
 
     val hasPendingChanges = buttonSize != appliedButtonSize ||
         edgeSnap != appliedEdgeSnap ||
@@ -130,6 +130,13 @@ fun SettingsScreen(onNavigationSelected: (HomeDestination) -> Unit) {
         haptics != appliedHaptics ||
         localBackup != appliedLocalBackup ||
         family != appliedFamily
+
+    fun goBack() {
+        if (hasPendingChanges) showSaveChanges = true
+        else onNavigationSelected(HomeDestination.HOME)
+    }
+
+    if (!preview) BackHandler(onBack = ::goBack)
 
     fun applySettings() {
         val editor = prefs.edit()
@@ -143,19 +150,30 @@ fun SettingsScreen(onNavigationSelected: (HomeDestination) -> Unit) {
             val familyJson = JSONArray().apply {
                 family.forEach { (name, phone) -> put(JSONObject().put("name", name).put("phone", phone)) }
             }.toString()
-            if (account?.write(FAMILY_CONTACTS_KEY, familyJson) != true) {
+            if (!runCatching { account?.write(FAMILY_CONTACTS_KEY, familyJson) == true }.getOrDefault(false)) {
                 dialog = "보호자 저장 실패" to "로그인 상태를 확인한 뒤 다시 시도해 주세요."
                 return
             }
+            appliedFamily = family
         }
-        editor.apply()
+        if (!editor.commit()) {
+            prefs.edit()
+                .putString(FloatingButtonPreferences.KEY_SIZE, appliedButtonSize)
+                .putBoolean("edge_snap", appliedEdgeSnap)
+                .putFloat(FloatingButtonPreferences.KEY_OPACITY, appliedOpacity)
+                .putString(FloatingButtonPreferences.KEY_FONT_SIZE, appliedFontSize)
+                .putBoolean(FloatingButtonPreferences.KEY_HAPTICS, appliedHaptics)
+                .putBoolean("local_backup", appliedLocalBackup)
+                .commit()
+            dialog = "설정 저장 실패" to "설정을 저장하지 못했어요. 다시 시도해 주세요."
+            return
+        }
         appliedButtonSize = buttonSize
         appliedEdgeSnap = edgeSnap
         appliedOpacity = opacity
         appliedFontSize = fontSize
         appliedHaptics = haptics
         appliedLocalBackup = localBackup
-        appliedFamily = family
         onNavigationSelected(HomeDestination.HOME)
     }
     val easy = LocalEasyMode.current
@@ -172,7 +190,7 @@ fun SettingsScreen(onNavigationSelected: (HomeDestination) -> Unit) {
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 TextButton(
-                    onClick = { onNavigationSelected(HomeDestination.HOME) },
+                    onClick = ::goBack,
                     modifier = Modifier.weight(1f, fill = false),
                     contentPadding = PaddingValues(horizontal = 8.dp),
                 ) {
@@ -324,6 +342,25 @@ fun SettingsScreen(onNavigationSelected: (HomeDestination) -> Unit) {
         }
     }
     }
+    if (showSaveChanges) AlertDialog(
+        onDismissRequest = { showSaveChanges = false },
+        title = { Text("변경사항을 저장할까요?") },
+        text = { Text("저장하지 않은 변경사항이 있습니다.") },
+        confirmButton = {
+            TextButton(onClick = {
+                showSaveChanges = false
+                applySettings()
+            }) { Text("저장") }
+        },
+        dismissButton = {
+            TextButton(onClick = { showSaveChanges = false }) { Text("취소") }
+            TextButton(onClick = {
+                showSaveChanges = false
+                onNavigationSelected(HomeDestination.HOME)
+            }) { Text("저장하지 않기") }
+        },
+    )
+
     if (showClear) AlertDialog(
         onDismissRequest = { showClear = false },
         title = { Text("기기 내 검사 기록 삭제") },

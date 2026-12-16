@@ -2,7 +2,15 @@ package com.dundueni.app.data.auth
 
 import com.dundueni.app.data.repository.AuthUser
 import com.dundueni.app.data.repository.PreparedApiHttpException
+import com.dundueni.app.data.repository.PreparedApiProtocolException
+import com.google.gson.JsonParseException
+import com.google.gson.stream.MalformedJsonException
+import java.io.EOFException
+import java.io.IOException
+import java.net.SocketTimeoutException
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.job
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.async
@@ -10,16 +18,42 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
+internal class AuthStorageException(cause: Throwable? = null) : Exception(cause)
+
+internal enum class SessionFailure(val message: String) {
+    AUTHORIZATION("서버에서 로그인 세션을 확인하지 못했어요."),
+    NETWORK("네트워크 연결을 확인해 주세요."),
+    TIMEOUT("서버 응답 시간이 초과됐어요."),
+    SERVER("서버에 문제가 발생했어요. 잠시 후 다시 시도해 주세요."),
+    RESPONSE("서버 응답을 처리하지 못했어요."),
+    STORAGE("기기에 저장된 로그인 정보를 처리하지 못했어요."),
+    SESSION_CHANGED("로그인 상태가 바뀌었어요."),
+}
+
+private fun Exception.sessionFailure(): SessionFailure = when (this) {
+    is AuthStorageException -> SessionFailure.STORAGE
+    is PreparedApiHttpException -> when (httpStatus) {
+        401 -> SessionFailure.AUTHORIZATION
+        in 500..599 -> SessionFailure.SERVER
+        else -> SessionFailure.RESPONSE
+    }
+    is SocketTimeoutException -> SessionFailure.TIMEOUT
+    is PreparedApiProtocolException, is JsonParseException, is MalformedJsonException, is EOFException ->
+        SessionFailure.RESPONSE
+    is IOException -> SessionFailure.NETWORK
+    else -> SessionFailure.RESPONSE
+}
+
 internal sealed interface SessionRestoreResult {
     data class Ready(val session: AuthSession?) : SessionRestoreResult
-    data class Retry(val expiresAtEpochMillis: Long?) : SessionRestoreResult
+    data class Retry(val expiresAtEpochMillis: Long?, val reason: SessionFailure) : SessionRestoreResult
     data object SignInRequired : SessionRestoreResult
 }
 
 internal sealed interface SessionRequestResult<out T> {
     data class Complete<T>(val data: T) : SessionRequestResult<T>
     data object SignedOut : SessionRequestResult<Nothing>
-    data object Retry : SessionRequestResult<Nothing>
+    data class Retry(val reason: SessionFailure) : SessionRequestResult<Nothing>
 }
 
 /** Process-scoped session operations finish even when the requesting screen leaves composition. */
@@ -31,10 +65,12 @@ internal class AuthSessionRefresher(
     private val nowMillis: () -> Long = System::currentTimeMillis,
 ) {
     private val sessionOperations = Mutex()
+    private val logoutRequest = Mutex()
     private var inFlight: Deferred<SessionRestoreResult>? = null
     private var pending: Rotation? = null
     private var rejectedAccess: AuthSession? = null
     private var rejectedSession: AuthSession? = null
+    private var rejectedLogoutAccess: AuthSession? = null
 
     suspend fun restore(): SessionRestoreResult {
         val attempt = synchronized(this) {
@@ -43,8 +79,8 @@ internal class AuthSessionRefresher(
                     sessionOperations.withLock { restoreStoredSession() }
                 } catch (cancelled: CancellationException) {
                     throw cancelled
-                } catch (_: Exception) {
-                    SessionRestoreResult.Retry(null)
+                } catch (failure: Exception) {
+                    SessionRestoreResult.Retry(null, failure.sessionFailure())
                 }
             }.also { started ->
                 inFlight = started
@@ -61,79 +97,103 @@ internal class AuthSessionRefresher(
     suspend fun restoreForInspection(expected: AuthSession, rejected: Boolean): SessionRestoreResult = scope.async {
         sessionOperations.withLock {
             val saved = store.read() ?: return@withLock SessionRestoreResult.SignInRequired
-            if (!saved.hasSameSession(expected)) return@withLock SessionRestoreResult.Retry(null)
+            if (!saved.hasSameSession(expected)) return@withLock SessionRestoreResult.Retry(null, SessionFailure.SESSION_CHANGED)
             restore(saved, forceRefresh = rejected && saved.hasSameTokens(expected))
-                ?: SessionRestoreResult.Retry(null)
+                ?: SessionRestoreResult.Retry(null, SessionFailure.SESSION_CHANGED)
         }
     }.await()
 
     suspend fun me(session: AuthSession, request: suspend (String) -> AuthUser): SessionRequestResult<AuthUser> =
         authorizedRequest(session, request) { active, user ->
-            if (active.userId != null && active.userId != user.id) SessionRequestResult.Retry
+            if (active.userId != null && active.userId != user.id) SessionRequestResult.Retry(SessionFailure.RESPONSE)
             else SessionRequestResult.Complete(user)
         }
 
     suspend fun logout(session: AuthSession, request: suspend (String) -> Unit): SessionRequestResult<Unit> =
-        authorizedRequest(session, request) { active, _ -> endSession(active) }
+        authorizedRequest(session, request, logout = true) { active, _ -> endSession(active) }
 
     private suspend fun <T> authorizedRequest(
         expected: AuthSession,
         request: suspend (String) -> T,
+        logout: Boolean = false,
         complete: (AuthSession, T) -> SessionRequestResult<T>,
-    ): SessionRequestResult<T> = scope.async {
-        sessionOperations.withLock {
+    ): SessionRequestResult<T> {
+        val caller = currentCoroutineContext().job
+        if (logout && !logoutRequest.tryLock()) return SessionRequestResult.Retry(SessionFailure.SESSION_CHANGED)
+        return scope.async {
             try {
-                requestForSession(expected, request, complete)
+                sessionOperations.withLock {
+                    requestForSession(
+                        expected, request, logout, { logout || (caller.isActive && !logoutRequest.isLocked) }, complete,
+                    )
+                }
             } catch (cancelled: CancellationException) {
                 throw cancelled
-            } catch (_: Exception) {
-                SessionRequestResult.Retry
+            } catch (failure: Exception) {
+                SessionRequestResult.Retry(failure.sessionFailure())
+            } finally {
+                if (logout) logoutRequest.unlock()
             }
-        }
-    }.await()
+        }.await()
+    }
 
     private suspend fun <T> requestForSession(
         expected: AuthSession,
         request: suspend (String) -> T,
+        logout: Boolean,
+        shouldRequest: () -> Boolean,
         complete: (AuthSession, T) -> SessionRequestResult<T>,
     ): SessionRequestResult<T> {
         repeat(2) { attempt ->
-            val saved = store.read() ?: return SessionRequestResult.SignedOut
-            if (!saved.hasSameSession(expected)) return SessionRequestResult.Retry
-            val active = when (val result = restore(saved, forceRefresh = attempt > 0)) {
+            if (!shouldRequest()) return SessionRequestResult.Retry(SessionFailure.SESSION_CHANGED)
+            val saved = store.readForRestore() ?: return SessionRequestResult.SignedOut
+            if (!saved.hasSameSession(expected)) return SessionRequestResult.Retry(SessionFailure.SESSION_CHANGED)
+            val canConfirmLogout = logout && attempt == 0 &&
+                rejectedSession?.hasSameTokens(saved) != true &&
+                rejectedLogoutAccess?.hasSameTokens(saved) != true &&
+                saved.isValid(nowMillis() / 1_000L) &&
+                (saved.refreshExpiresAtEpochMillis == null || saved.canRefresh(nowMillis()))
+            // A bearer rejected by /me can still confirm an already completed logout.
+            val active = if (canConfirmLogout) saved else when (val result = restore(saved, forceRefresh = attempt > 0)) {
                 is SessionRestoreResult.Ready -> result.session ?: return SessionRequestResult.SignedOut
                 SessionRestoreResult.SignInRequired -> return SessionRequestResult.SignedOut
-                is SessionRestoreResult.Retry, null -> return SessionRequestResult.Retry
+                is SessionRestoreResult.Retry -> return SessionRequestResult.Retry(result.reason)
+                null -> return SessionRequestResult.Retry(SessionFailure.SESSION_CHANGED)
             }
+            if (!shouldRequest()) return SessionRequestResult.Retry(SessionFailure.SESSION_CHANGED)
             try {
                 val data = request(active.accessToken)
                 return synchronized(store) {
                     val current = store.read() ?: return@synchronized SessionRequestResult.SignedOut
-                    if (!current.hasSameTokens(active)) return@synchronized SessionRequestResult.Retry
+                    if (!current.hasSameTokens(active)) return@synchronized SessionRequestResult.Retry(SessionFailure.SESSION_CHANGED)
                     complete(current, data)
                 }
             } catch (failure: PreparedApiHttpException) {
-                if (!failure.rejectedAccessToken()) return SessionRequestResult.Retry
+                if (!failure.rejectedAccessToken()) return SessionRequestResult.Retry(failure.sessionFailure())
                 if (attempt > 0) {
-                    return if (failure.invalidSession()) endSession(active) else SessionRequestResult.Retry
+                    return if (failure.invalidSession()) endSession(active) else SessionRequestResult.Retry(SessionFailure.AUTHORIZATION)
                 }
                 rejectedAccess = active
+                if (logout) rejectedLogoutAccess = active
             }
         }
-        return SessionRequestResult.Retry
+        return SessionRequestResult.Retry(SessionFailure.AUTHORIZATION)
     }
 
-    private fun endSession(session: AuthSession): SessionRequestResult<Nothing> =
-        if (invalidate(session) == SessionRestoreResult.SignInRequired) SessionRequestResult.SignedOut
-        else SessionRequestResult.Retry
+    private fun endSession(session: AuthSession): SessionRequestResult<Nothing> = when (val result = invalidate(session)) {
+        SessionRestoreResult.SignInRequired -> SessionRequestResult.SignedOut
+        is SessionRestoreResult.Retry -> SessionRequestResult.Retry(result.reason)
+        else -> SessionRequestResult.Retry(SessionFailure.SESSION_CHANGED)
+    }
 
     private suspend fun restoreStoredSession(): SessionRestoreResult {
         while (true) {
-            val saved = store.read()
+            val saved = store.readForRestore()
             if (saved == null) {
                 pending = null
                 rejectedSession = null
                 rejectedAccess = null
+                rejectedLogoutAccess = null
                 return SessionRestoreResult.Ready(null)
             }
             restore(saved)?.let { return it }
@@ -158,19 +218,21 @@ internal class AuthSessionRefresher(
 
         val refreshToken = current.refreshToken ?: return invalidate(saved)
         val refreshed = try {
-            withTimeoutOrNull(20_000L) { refresh(refreshToken) }
+            withTimeoutOrNull(20_000L) {
+                refresh(refreshToken) ?: throw PreparedApiProtocolException("Missing refreshed session")
+            } ?: return retry(saved, deadline, SessionFailure.TIMEOUT)
         } catch (failure: PreparedApiHttpException) {
             if (failure.invalidSession()) return invalidate(saved)
-            return retry(saved, deadline)
+            return retry(saved, deadline, failure.sessionFailure())
         } catch (cancelled: CancellationException) {
             throw cancelled
-        } catch (_: Exception) {
-            return retry(saved, deadline)
+        } catch (failure: Exception) {
+            return retry(saved, deadline, failure.sessionFailure())
         }
-        val serverDeadline = refreshed?.refreshExpiresAtEpochMillis
-        if (refreshed == null || serverDeadline == null || refreshed.refreshToken == refreshToken ||
+        val serverDeadline = refreshed.refreshExpiresAtEpochMillis
+        if (serverDeadline == null || refreshed.refreshToken == refreshToken ||
             (current.userId != null && refreshed.userId != current.userId)
-        ) return retry(saved, deadline)
+        ) return retry(saved, deadline, SessionFailure.RESPONSE)
 
         val replacement = refreshed.copy(refreshExpiresAtEpochMillis = minOf(requireNotNull(deadline), serverDeadline))
         pending = Rotation(saved, replacement)
@@ -182,24 +244,25 @@ internal class AuthSessionRefresher(
         val now = nowMillis()
         val deadline = requireNotNull(replacement.refreshExpiresAtEpochMillis)
         if (deadline <= now) return@synchronized invalidate(saved)
-        if (!replacement.isValid(now / 1_000L)) return@synchronized SessionRestoreResult.Retry(deadline)
+        if (!replacement.isValid(now / 1_000L)) return@synchronized SessionRestoreResult.Retry(deadline, SessionFailure.RESPONSE)
 
         val updated = replacement.copy(onboardingCompleted = latest.onboardingCompleted, localId = latest.localId)
         try {
             store.save(updated)
         } catch (_: Exception) {
             // The server has already rotated the token. Retry saving this pair before using it.
-            return@synchronized SessionRestoreResult.Retry(deadline)
+            return@synchronized SessionRestoreResult.Retry(deadline, SessionFailure.STORAGE)
         }
         pending = null
         rejectedAccess = null
+        rejectedLogoutAccess = null
         SessionRestoreResult.Ready(updated)
     }
 
-    private fun retry(saved: AuthSession, deadline: Long?): SessionRestoreResult? {
+    private fun retry(saved: AuthSession, deadline: Long?, reason: SessionFailure): SessionRestoreResult? {
         if (deadline != null && deadline <= nowMillis()) return invalidate(saved)
         return synchronized(store) {
-            if (store.read()?.hasSameTokens(saved) == true) SessionRestoreResult.Retry(deadline) else null
+            if (store.read()?.hasSameTokens(saved) == true) SessionRestoreResult.Retry(deadline, reason) else null
         }
     }
 
@@ -211,9 +274,10 @@ internal class AuthSessionRefresher(
         try {
             store.clear()
         } catch (_: Exception) {
-            if (store.read()?.hasSameTokens(saved) == true) return@synchronized SessionRestoreResult.Retry(null)
+            return@synchronized SessionRestoreResult.Retry(null, SessionFailure.STORAGE)
         }
         rejectedSession = null
+        rejectedLogoutAccess = null
         onInvalidated()
         SessionRestoreResult.SignInRequired
     }

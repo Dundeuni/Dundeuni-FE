@@ -55,7 +55,7 @@ class BearerAuthInterceptor(
                 (it.refreshExpiresAtEpochMillis == null || it.canRefresh(now * 1_000L))
         } ?: resolveSession(saved, false)
         val response = chain.sendInspection(request, session)
-        if (response.code != 401 || !response.isAuth401()) return response
+        if (!response.rejectsBearer()) return response
         response.close()
 
         if (chain.call().isCanceled()) throw IOException("Canceled")
@@ -63,8 +63,10 @@ class BearerAuthInterceptor(
         if (!request.canReplayInspection()) throw AnalysisSessionException(AnalysisSessionFailure.RESUBMIT_REQUIRED)
 
         val retry = chain.sendInspection(request, updated)
-        if (retry.code != 401 || !retry.isAuth401()) return retry
+        if (!retry.rejectsBearer()) return retry
+        val confirmed = retry.isAuth401()
         retry.close()
+        if (!confirmed) throw AnalysisSessionException(AnalysisSessionFailure.CHECK_FAILED)
         onUnauthorized(updated.accessToken)
         throw AnalysisSessionException(AnalysisSessionFailure.SIGN_IN_REQUIRED)
     }
@@ -100,10 +102,15 @@ class BearerAuthInterceptor(
         override fun writeTo(sink: BufferedSink) = body.writeTo(sink)
     }
 
-    private fun Response.isAuth401(): Boolean = runCatching {
+    private fun Response.rejectsBearer(): Boolean =
+        code == 401 && authErrorCode().let { it == null || it == "AUTH401" }
+
+    private fun Response.isAuth401(): Boolean = authErrorCode() == "AUTH401"
+
+    private fun Response.authErrorCode(): String? = runCatching {
         val bodyText = peekBody(MAX_ERROR_BODY_BYTES).string()
-        JsonParser.parseString(bodyText).asJsonObject.get("code")?.asString == "AUTH401"
-    }.getOrDefault(false)
+        JsonParser.parseString(bodyText).asJsonObject.get("code")?.asString
+    }.getOrNull()
 
     private fun invalidate(token: String) {
         val session = sessionStore.read()?.takeIf { it.accessToken == token } ?: return
