@@ -22,19 +22,8 @@ object FloatingButtonView {
     ): ImageButton {
 
         return ImageButton(context).apply {
-
-            // 든든이 캐릭터 이미지 사용
-            setImageResource(R.drawable.dundeuni_mascot_default)
+            applyIdleAppearance()
             contentDescription = "메뉴 열기"
-
-            // 기본 버튼 배경 제거
-            background = null
-
-            // 이미지가 버튼 영역 안에 맞게 표시
-            scaleType = ImageView.ScaleType.FIT_CENTER
-
-            // 불필요한 내부 여백 제거
-            setPadding(0, 0, 0, 0)
 
             // 클릭 동작
             setOnClickListener {
@@ -42,6 +31,17 @@ object FloatingButtonView {
                 onClick()
             }
         }
+    }
+
+    internal fun createPreview(context: Context): ImageView = ImageView(context).apply {
+        applyIdleAppearance()
+    }
+
+    private fun ImageView.applyIdleAppearance() {
+        setImageResource(R.drawable.dundeuni_mascot_default)
+        background = null
+        scaleType = ImageView.ScaleType.FIT_CENTER
+        setPadding(0, 0, 0, 0)
     }
 
     fun setMenuOpen(button: ImageButton, isOpen: Boolean) {

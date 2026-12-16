@@ -29,6 +29,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.dundueni.app.BuildConfig
@@ -40,6 +41,7 @@ import com.dundueni.app.R
 import com.dundueni.app.ui.component.TermsAndPrivacyDialog
 import com.dundueni.app.feature.floatingbutton.FloatingButtonPreferences
 import com.dundueni.app.feature.floatingbutton.FloatingButtonManager
+import com.dundueni.app.feature.floatingbutton.view.FloatingButtonView
 import com.dundueni.app.feature.history.HistoryStore
 import com.dundueni.app.feature.home.HomeDestination
 import com.dundueni.app.feature.support.SupportContactDialog
@@ -303,6 +305,11 @@ internal fun SettingsScreen(
                                 }
                             }
                         }
+                        FloatingButtonPreview(buttonSize, opacity)
+                        Column {
+                            Row { Text("버튼 대기 투명도", Modifier.weight(1f), color = Ink, fontWeight = FontWeight.SemiBold); Text("${(opacity * 100).toInt()}%", color = Blue, fontWeight = FontWeight.Bold) }
+                            Slider(opacity, { opacity = it }, valueRange = .25f..1f, colors = SliderDefaults.colors(thumbColor = Blue, activeTrackColor = Blue))
+                        }
                         if (easy) {
                             Row(
                                 Modifier.fillMaxWidth().background(Color.White, RoundedCornerShape(12.dp))
@@ -319,10 +326,6 @@ internal fun SettingsScreen(
                             Switch(edgeSnap, { edgeSnap = it }, Modifier.align(Alignment.CenterEnd), colors = SwitchDefaults.colors(checkedTrackColor = Blue))
                         }
                         Text("끄면 버튼을 옮길 수 있고, 옮긴 버튼은 화면 가장자리에 붙어요.", color = Ink, fontSize = 13.sp)
-                        Column {
-                            Row { Text("버튼 대기 투명도", Modifier.weight(1f), color = Ink, fontWeight = FontWeight.SemiBold); Text("${(opacity * 100).toInt()}%", color = Blue, fontWeight = FontWeight.Bold) }
-                            Slider(opacity, { opacity = it }, valueRange = .25f..1f, colors = SliderDefaults.colors(thumbColor = Blue, activeTrackColor = Blue))
-                        }
                     }
                 }
                 SettingsSection("접근성 및 편의") {
@@ -513,6 +516,28 @@ internal fun SettingsScreen(
                 }
             } else null,
         )
+    }
+}
+
+@Composable
+private fun FloatingButtonPreview(buttonSize: String, opacity: Float) {
+    val size = with(LocalDensity.current) {
+        (FloatingButtonPreferences.buttonSizeDp(buttonSize) * density).toInt().toDp()
+    }
+    val previewAreaSize = FloatingButtonPreferences.buttonSizeDp("크게").dp + 8.dp
+    Row(
+        modifier = Modifier.fillMaxWidth().background(Pale, RoundedCornerShape(12.dp))
+            .padding(horizontal = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text("미리보기", Modifier.weight(1f), color = Ink, fontSize = 13.sp)
+        Box(Modifier.size(previewAreaSize), contentAlignment = Alignment.Center) {
+            AndroidView(
+                factory = FloatingButtonView::createPreview,
+                modifier = Modifier.size(size),
+                update = { it.alpha = FloatingButtonPreferences.buttonOpacity(opacity) },
+            )
+        }
     }
 }
 

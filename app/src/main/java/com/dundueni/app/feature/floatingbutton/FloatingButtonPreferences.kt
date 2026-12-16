@@ -22,18 +22,22 @@ data class FloatingButtonPreferences(
 
         fun read(context: Context): FloatingButtonPreferences {
             val preferences = context.applicationContext.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
-            val sizeDp = when (preferences.getString(KEY_SIZE, "보통")) {
-                "작게" -> 56
-                "크게" -> 88
-                else -> 72
-            }
+            val sizeDp = buttonSizeDp(preferences.getString(KEY_SIZE, "보통"))
             return FloatingButtonPreferences(
                 sizeDp = sizeDp,
-                opacity = preferences.getFloat(KEY_OPACITY, .85f).coerceIn(.25f, 1f),
+                opacity = buttonOpacity(preferences.getFloat(KEY_OPACITY, .85f)),
                 menuTextScale = (sizeDp / 72f).coerceIn(.7f, 1.5f),
                 hapticsEnabled = preferences.getBoolean(KEY_HAPTICS, true),
             )
         }
+
+        internal fun buttonSizeDp(size: String?): Int = when (size) {
+            "작게" -> 56
+            "크게" -> 88
+            else -> 72
+        }
+
+        internal fun buttonOpacity(opacity: Float): Float = opacity.coerceIn(.25f, 1f)
 
         internal fun readFontSize(preferences: SharedPreferences): String {
             preferences.getString(KEY_FONT_SIZE, null)?.let { return it }
