@@ -27,9 +27,11 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.dundueni.app.R
@@ -143,13 +145,25 @@ internal fun TermsHeader(
     compact: Boolean = false,
     title: String = "회원가입",
     easy: Boolean = false,
+    background: Color = TermsColors.Background,
+    horizontalPadding: Dp = 16.dp,
+    titleSpacing: Dp = 8.dp,
+    titleStyle: TextStyle = LocalTextStyle.current.copy(
+        color = TermsColors.Ink,
+        fontSize = if (easy) 20.sp else 16.sp,
+        fontWeight = FontWeight.Bold,
+    ),
 ) {
-    Row(Modifier.fillMaxWidth().height(if (compact) 48.dp else 64.dp).shadow(1.dp).background(TermsColors.Background).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(
+        modifier = Modifier.fillMaxWidth().height(if (compact) 48.dp else 64.dp)
+            .shadow(1.dp).background(background).padding(horizontal = horizontalPadding),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         Box(Modifier.size(48.dp).clickable(role = Role.Button, onClick = onBack)
             .semantics { contentDescription = backLabel }, contentAlignment = Alignment.Center) {
             TermsIcon(R.drawable.auth_terms_back, 12, 20)
         }
-        Text(title, Modifier.padding(start = 8.dp), color = TermsColors.Ink, fontSize = if (easy) 20.sp else 16.sp, fontWeight = FontWeight.Bold)
+        Text(title, Modifier.padding(start = titleSpacing), style = titleStyle)
     }
 }
 

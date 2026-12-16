@@ -10,8 +10,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
@@ -25,6 +23,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.TextUnit
@@ -36,6 +35,7 @@ import com.dundueni.app.BuildConfig
 import com.dundueni.app.data.auth.AccountPreferences
 import com.dundueni.app.data.auth.AuthSessionRuntime
 import com.dundueni.app.feature.analysis.AnalysisFlowDependencies
+import com.dundueni.app.feature.auth.TermsHeader
 import com.dundueni.app.R
 import com.dundueni.app.ui.component.TermsAndPrivacyDialog
 import com.dundueni.app.feature.floatingbutton.FloatingButtonPreferences
@@ -44,6 +44,7 @@ import com.dundueni.app.feature.history.HistoryStore
 import com.dundueni.app.feature.home.HomeDestination
 import com.dundueni.app.feature.support.SupportContactDialog
 import com.dundueni.app.ui.theme.BrandInk
+import com.dundueni.app.ui.theme.DundueniFont
 import com.dundueni.app.ui.theme.PageBackground
 import com.dundueni.app.ui.theme.ProtectiveBlue
 import com.dundueni.app.ui.theme.SecondaryInk
@@ -260,23 +261,23 @@ internal fun SettingsScreen(
     ) { padding ->
         CompositionLocalProvider(LocalDensity provides Density(density.density, density.fontScale * if (easy) 1.2f else 1f)) {
         Column(Modifier.fillMaxSize().padding(padding)) {
-            Row(
-                modifier = Modifier.fillMaxWidth().heightIn(min = 58.dp)
-                    .background(Color.White).padding(horizontal = 20.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                TextButton(
-                    onClick = ::goBack,
-                    modifier = Modifier.weight(1f, fill = false),
-                    contentPadding = PaddingValues(horizontal = 8.dp),
-                ) {
-                    Icon(Icons.Filled.ArrowBack, contentDescription = null, tint = Blue, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text("홈 화면으로 돌아가기", color = Blue, fontSize = 14.sp)
-                }
-                Spacer(Modifier.width(8.dp))
-                Text(if (easy) "쉬운설정" else "설정", color = Ink, fontWeight = FontWeight.Bold, fontSize = 18.sp)
+            CompositionLocalProvider(LocalDensity provides density) {
+                TermsHeader(
+                    onBack = ::goBack,
+                    backLabel = "뒤로가기",
+                    title = "설정",
+                    background = Color(0xCCF8F9FF),
+                    horizontalPadding = 10.dp,
+                    titleSpacing = 6.dp,
+                    titleStyle = TextStyle(
+                        color = Color(0xFF191F28),
+                        fontFamily = DundueniFont,
+                        fontSize = if (easy) 20.sp else 17.sp,
+                        fontWeight = FontWeight.Bold,
+                        lineHeight = 28.sp,
+                        letterSpacing = (-0.5f).sp,
+                    ),
+                )
             }
             Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(top = 18.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(22.dp)) {
                 SettingsSection("화면 모드") {
