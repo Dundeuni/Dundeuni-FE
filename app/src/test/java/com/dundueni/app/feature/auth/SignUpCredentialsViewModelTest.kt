@@ -93,8 +93,8 @@ class SignUpCredentialsViewModelTest {
             calls++
             SignUpOutcome.Unconfirmed
         }
-        vm.changePassword("abcdefghij")
-        vm.changeConfirmation("abcdefghij")
+        vm.changePassword("ValidPass123!")
+        vm.changeConfirmation("ValidPass123!")
         vm.changeNickname("tester")
         vm.submit()
         runCurrent()

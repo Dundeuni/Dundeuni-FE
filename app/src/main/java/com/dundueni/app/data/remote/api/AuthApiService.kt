@@ -12,6 +12,7 @@ import retrofit2.http.POST
 object AuthApiPaths {
     const val EMAIL_CODES = "api/auth/email/send-code"
     const val VERIFY_EMAIL_CODE = "api/auth/email/verify-code"
+    const val RESET_PASSWORD = "api/auth/password/reset"
     const val SIGNUP = "api/auth/signup"
     const val LOGIN = "api/auth/login"
     const val REFRESH = "api/auth/refresh"
@@ -44,6 +45,9 @@ interface AuthApiService {
 
     @POST(AuthApiPaths.LOGIN)
     suspend fun login(@Body request: LoginRequest): Response<AuthEnvelope<AuthTokenResult>>
+
+    @POST(AuthApiPaths.RESET_PASSWORD)
+    suspend fun resetPassword(@Body request: ResetPasswordRequest): Response<PreparedApiEnvelope<JsonElement>>
 
     @GET(AuthApiPaths.TERMS)
     suspend fun terms(): Response<AuthEnvelope<TermsResult>>

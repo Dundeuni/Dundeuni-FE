@@ -18,20 +18,20 @@ class SignUpFlowMemoryTest {
         try {
             assertNull(SignUpFlowMemory.authorization(flow))
             assertTrue(SignUpFlowMemory.verify(flow, "user@example.com",
-                VerifyCodeOutcome.VerifiedForSignUp(token, SystemClock.elapsedRealtime() + 1000)))
+                EmailVerificationGrant("user@example.com", token, SystemClock.elapsedRealtime() + 1000, EmailVerificationPurpose.SIGNUP)))
             val grant = requireNotNull(SignUpFlowMemory.authorization(flow))
             assertEquals("user@example.com", grant.email)
             assertFalse(grant.toString().contains(token))
             ShadowSystemClock.advanceBy(Duration.ofSeconds(1))
             assertNull(SignUpFlowMemory.authorization(flow))
             assertTrue(SignUpFlowMemory.verify(flow, "other@example.com",
-                VerifyCodeOutcome.VerifiedForSignUp("b".repeat(64), SystemClock.elapsedRealtime() + 1000)))
+                EmailVerificationGrant("other@example.com", "b".repeat(64), SystemClock.elapsedRealtime() + 1000, EmailVerificationPurpose.SIGNUP)))
             SignUpFlowMemory.clearVerification(flow)
             assertNull(SignUpFlowMemory.authorization(flow))
         } finally { SignUpFlowMemory.remove(flow) }
         assertFalse(SignUpFlowMemory.contains(flow))
         assertFalse(SignUpFlowMemory.verify(flow, "user@example.com",
-            VerifyCodeOutcome.VerifiedForSignUp(token, SystemClock.elapsedRealtime() + 1000)))
+            EmailVerificationGrant("user@example.com", token, SystemClock.elapsedRealtime() + 1000, EmailVerificationPurpose.SIGNUP)))
         assertNull(SignUpFlowMemory.authorization("process-death-stale-handle"))
     }
 }

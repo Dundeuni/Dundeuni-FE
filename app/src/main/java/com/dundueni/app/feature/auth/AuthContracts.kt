@@ -9,7 +9,7 @@ enum class AuthFailure(val message: String) {
     CONTRACT("응답을 확인하지 못했습니다. 잠시 후 다시 시도해 주세요."),
     EMAIL_TAKEN("이미 가입된 이메일입니다. 로그인해 주세요."),
     CODE_INVALID("번호가 틀렸거나 만료됐거나 확인 가능 횟수를 넘겼을 수 있습니다. 번호를 확인하거나 새 번호를 받아 주세요."),
-    VERIFICATION_INVALID("가입에 필요한 인증을 확인할 수 없습니다. 이메일을 다시 인증해 주세요."),
+    VERIFICATION_INVALID("이메일 인증을 확인할 수 없습니다. 이메일을 다시 인증해 주세요."),
     VERIFICATION_EXPIRED("인증이 만료되었습니다. 이메일 인증을 다시 진행해 주세요."),
 }
 
@@ -25,11 +25,19 @@ sealed interface TermsOutcome {
 fun interface TermsGateway { suspend fun loadTerms(): TermsOutcome }
 
 /** Only held in process memory; never put the token in an Intent or SavedStateHandle. */
-class SignUpAuthorization(
+enum class EmailVerificationPurpose { SIGNUP, PASSWORD_RESET }
+
+class EmailVerificationGrant(
     val email: String,
     val token: String,
     val expiresAtElapsedMillis: Long,
-)
+    val purpose: EmailVerificationPurpose,
+    private val isCurrent: () -> Boolean = { true },
+) {
+    fun isValidFor(email: String, purpose: EmailVerificationPurpose, now: Long): Boolean =
+        this.email == email && this.purpose == purpose && expiresAtElapsedMillis > now &&
+            isEmailVerificationToken(token) && isCurrent()
+}
 
 internal fun isEmailVerificationToken(value: String): Boolean = emailVerificationTokenPattern.matches(value)
 
@@ -45,5 +53,5 @@ enum class AuthInputPolicy(
 ) {
     DRAFT(64, 50, false),
     PREVIEW_RESET(20, 10, true),
-    LOCAL(128, 30, false, passwordMin = 10, nicknameMin = 2),
+    LOCAL(20, 30, true, nicknameMin = 2),
 }

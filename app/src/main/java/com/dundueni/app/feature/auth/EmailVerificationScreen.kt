@@ -158,6 +158,9 @@ fun EmailVerificationScreen(
                         sendButton(Modifier.fillMaxWidth())
                     }
                     state.emailError?.let { VerificationMessage(it, true) }
+                    if (passwordReset && !demo && state.hasSentCode && !state.verified) {
+                        Text("가입된 이메일이라면 인증번호를 받을 수 있습니다.", color = TermsColors.Body)
+                    }
                     if (state.resendRemainingSeconds > 0) VerificationMessage("재발송까지 ${state.resendRemainingSeconds}초", false)
                     if (state.verifyRetryRemainingSeconds > 0) VerificationMessage("다시 확인까지 ${state.verifyRetryRemainingSeconds}초", false)
                     Spacer(Modifier.height(24.dp))

@@ -14,15 +14,13 @@ import kotlin.math.ceil
 
 class EmailVerificationViewModel(
     private val gateway: EmailVerificationGateway,
-    private val signup: Boolean = false,
+    private val purpose: EmailVerificationPurpose? = null,
     private val onSignUpGrantInvalidated: () -> Unit = {},
     private val now: () -> Long = SystemClock::elapsedRealtime,
 ) : ViewModel() {
-    private val state = MutableStateFlow(EmailVerificationUiState(allowChangesAfterVerification = signup))
+    private val state = MutableStateFlow(EmailVerificationUiState(allowChangesAfterVerification = purpose == EmailVerificationPurpose.SIGNUP))
     val uiState = state.asStateFlow()
-    internal var resetGrant: String? = null
-        private set
-    internal var signUpGrant: VerifyCodeOutcome.VerifiedForSignUp? = null
+    internal var grant: EmailVerificationGrant? = null
         private set
     private var challengeId: String? = null
     private var expiresAt = 0L
@@ -37,13 +35,12 @@ class EmailVerificationViewModel(
         revision++
         operation?.cancel()
         timer?.cancel()
-        resetGrant = null
         clearSignUpGrant()
         challengeId = null
         expiresAt = 0
         resendAt = 0
         verifyRetryAt = 0
-        state.value = EmailVerificationUiState(email = value, allowChangesAfterVerification = signup)
+        state.value = EmailVerificationUiState(email = value, allowChangesAfterVerification = purpose == EmailVerificationPurpose.SIGNUP)
     }
 
     fun changeCode(value: String) {
@@ -57,7 +54,7 @@ class EmailVerificationViewModel(
     fun sendCode() {
         refreshTimer()
         if (!state.value.canSendCode) return
-        val input = if (signup) state.value.email.normalizedSignUpEmail() else state.value.email.trim()
+        val input = if (purpose != null) state.value.email.normalizedSignUpEmail() else state.value.email.trim()
         val error = LoginInputValidator.emailError(input)
         if (error != null) {
             state.update { it.copy(emailError = error) }
@@ -82,7 +79,7 @@ class EmailVerificationViewModel(
                             email = input,
                             hasSentCode = true,
                             remainingSeconds = response.validForSeconds,
-                            allowChangesAfterVerification = signup,
+                            allowChangesAfterVerification = purpose == EmailVerificationPurpose.SIGNUP,
                         )
                         refreshTimer()
                         startTimer()
@@ -103,8 +100,12 @@ class EmailVerificationViewModel(
     }
 
     fun refreshTimer() {
-        if (signUpGrant?.let { it.expiresAtElapsedMillis <= now() } == true) {
-            invalidateSignUpGrant(AuthFailure.VERIFICATION_EXPIRED)
+        grant?.let {
+            if (!it.isValidFor(state.value.email, purpose ?: it.purpose, now())) {
+                invalidateSignUpGrant(
+                    if (it.expiresAtElapsedMillis <= now()) AuthFailure.VERIFICATION_EXPIRED else AuthFailure.VERIFICATION_INVALID,
+                )
+            }
         }
         state.update { it.copy(resendRemainingSeconds = secondsUntil(resendAt), verifyRetryRemainingSeconds = secondsUntil(verifyRetryAt)) }
         if (!state.value.hasSentCode || state.value.verified) return
@@ -118,7 +119,7 @@ class EmailVerificationViewModel(
     private fun startTimer() {
         timer?.cancel()
         timer = viewModelScope.launch {
-            while ((state.value.active && !state.value.verified) || signUpGrant != null || state.value.resendRemainingSeconds > 0 || state.value.verifyRetryRemainingSeconds > 0) {
+            while ((state.value.active && !state.value.verified) || grant != null || state.value.resendRemainingSeconds > 0 || state.value.verifyRetryRemainingSeconds > 0) {
                 delay(1000)
                 refreshTimer()
             }
@@ -126,26 +127,26 @@ class EmailVerificationViewModel(
     }
 
     private fun clearSignUpGrant() {
-        signUpGrant = null
-        if (signup) onSignUpGrantInvalidated()
+        grant = null
+        if (purpose == EmailVerificationPurpose.SIGNUP) onSignUpGrantInvalidated()
     }
 
     fun invalidateSignUpGrant(reason: AuthFailure = AuthFailure.VERIFICATION_INVALID) {
         clearSignUpGrant()
         challengeId = null
-        state.update { it.copy(verified = false, navigationPending = false, hasSentCode = false, code = "", notice = reason.message) }
+        state.update { it.copy(verified = false, navigationPending = false, hasSentCode = false, code = "", codeError = null, notice = reason.message) }
     }
 
     fun checkCode(onVerified: (String) -> Unit) {
         refreshTimer()
-        if (state.value.busy || (signup && state.value.navigationPending)) return
+        if (state.value.busy || (purpose != null && state.value.navigationPending)) return
         if (state.value.verified) {
             state.update { it.copy(navigationPending = true) }
             onVerified(state.value.email)
             return
         }
         if (!state.value.canCheckCode) return
-        val verificationKey = if (signup) state.value.email else challengeId ?: return
+        val verificationKey = if (purpose != null) state.value.email else challengeId ?: return
         val code = state.value.code
         val generation = revision
         state.update { it.copy(busy = true, notice = null) }
@@ -155,9 +156,9 @@ class EmailVerificationViewModel(
                 if (generation != revision) return@launch
                 refreshTimer()
                 when (response) {
-                    is VerifyCodeOutcome.VerifiedForSignUp -> {
-                        require(isEmailVerificationToken(response.token) && response.expiresAtElapsedMillis > now())
-                        signUpGrant = response
+                    is VerifyCodeOutcome.VerifiedGrant -> {
+                        require(purpose != null && response.grant.isValidFor(state.value.email, purpose, now()))
+                        grant = response.grant
                         state.update { it.copy(busy = false, verified = true, navigationPending = true, code = "", codeError = null, notice = EMAIL_VERIFIED_NOTICE) }
                         startTimer()
                         onVerified(state.value.email)
@@ -168,12 +169,11 @@ class EmailVerificationViewModel(
                         refreshTimer()
                         startTimer()
                     }
-                    VerifyCodeOutcome.Verified, is VerifyCodeOutcome.VerifiedForReset -> {
-                        if (signup) {
+                    VerifyCodeOutcome.Verified -> {
+                        if (purpose != null) {
                             state.update { it.copy(busy = false, notice = AuthFailure.CONTRACT.message) }
                             return@launch
                         }
-                        resetGrant = (response as? VerifyCodeOutcome.VerifiedForReset)?.grant?.also { require(it.isNotBlank()) }
                         timer?.cancel()
                         state.update { it.copy(busy = false, verified = true, navigationPending = true, code = "", codeError = null, notice = EMAIL_VERIFIED_NOTICE) }
                         onVerified(state.value.email)
@@ -190,6 +190,16 @@ class EmailVerificationViewModel(
             catch (_: Exception) {
                 if (generation == revision) state.update { it.copy(busy = false, notice = "확인하지 못했습니다. 다시 시도해 주세요.") }
             }
+        }
+    }
+
+    internal fun takeResetGrant(): EmailVerificationGrant? {
+        refreshTimer()
+        return grant?.takeIf { it.purpose == EmailVerificationPurpose.PASSWORD_RESET }?.also {
+            // The reset ViewModel now owns the token. Preserve the shared resend cooldown.
+            grant = null
+            challengeId = null
+            state.update { it.copy(verified = false, navigationPending = false, hasSentCode = false, notice = null) }
         }
     }
 

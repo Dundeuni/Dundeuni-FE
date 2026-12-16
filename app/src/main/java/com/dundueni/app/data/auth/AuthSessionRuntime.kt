@@ -4,6 +4,7 @@ import android.content.Context
 import com.dundueni.app.data.remote.api.AnalysisSessionException
 import com.dundueni.app.data.remote.api.AnalysisSessionFailure
 import com.dundueni.app.data.repository.AuthUser
+import com.dundueni.app.feature.auth.normalizedSignUpEmail
 import com.dundueni.app.feature.floatingbutton.FloatingButtonPreferences
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -147,6 +148,17 @@ object AuthSessionRuntime {
         refresher ?: AuthSessionRefresher(
             store(context), refreshScope, AuthDependencies::refreshSession, ::onInvalidated,
         ).also { refresher = it }
+    }
+
+    internal fun clearAfterPasswordReset(context: Context, email: String) {
+        val sessions = store(context)
+        val cleared = synchronized(sessions) {
+            val session = sessions.readForRestore()
+            if (session?.source == AuthSessionSource.BACKEND && session.email?.normalizedSignUpEmail() == email) {
+                sessions.clearIfAccessToken(session.accessToken)
+            } else false
+        }
+        if (cleared) onInvalidated()
     }
 
     fun onUnauthorized(sessionToken: String) {

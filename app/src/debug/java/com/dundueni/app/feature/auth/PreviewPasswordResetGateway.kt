@@ -2,31 +2,33 @@ package com.dundueni.app.feature.auth
 
 import android.os.SystemClock
 import kotlinx.coroutines.delay
-import java.util.UUID
 
 /** Debug-only local sample: sends no email, changes no password, and creates no login session. */
 class PreviewPasswordResetGateway : PasswordResetGateway {
-    private var challenge: String? = null
+    private var email: String? = null
     private var deadline = 0L
-    private var grant: String? = null
+    private var issuedGrant: EmailVerificationGrant? = null
     override suspend fun sendCode(email: String): SendCodeOutcome {
         delay(500)
-        challenge = UUID.randomUUID().toString()
-        grant = null
+        this.email = email
+        issuedGrant = null
         deadline = SystemClock.elapsedRealtime() + 180_000
-        return SendCodeOutcome.Sent(requireNotNull(challenge), 180)
+        return SendCodeOutcome.Sent(validForSeconds = 180, resendAfterSeconds = 60)
     }
-    override suspend fun verifyCode(challengeId: String, code: String): VerifyCodeOutcome {
+    override suspend fun verifyCode(emailOrChallengeId: String, code: String): VerifyCodeOutcome {
         delay(500)
-        if (challengeId != challenge || SystemClock.elapsedRealtime() >= deadline) return VerifyCodeOutcome.Expired
+        if (emailOrChallengeId != email || SystemClock.elapsedRealtime() >= deadline) return VerifyCodeOutcome.Expired
         if (code != "123456") return VerifyCodeOutcome.Mismatch
-        grant = UUID.randomUUID().toString()
-        return VerifyCodeOutcome.VerifiedForReset(requireNotNull(grant))
+        val proof = EmailVerificationGrant(emailOrChallengeId, "a".repeat(64),
+            SystemClock.elapsedRealtime() + 600_000L, EmailVerificationPurpose.PASSWORD_RESET)
+        issuedGrant = proof
+        return VerifyCodeOutcome.VerifiedGrant(proof)
     }
-    override suspend fun resetPassword(grant: String, password: String): PasswordResetOutcome {
+
+    override suspend fun resetPassword(grant: EmailVerificationGrant, password: String, confirmation: String): PasswordResetOutcome {
         delay(500)
-        if (grant != this.grant || SystemClock.elapsedRealtime() >= deadline) return PasswordResetOutcome.VerificationExpired
-        this.grant = null
+        if (grant !== issuedGrant) return PasswordResetOutcome.VerificationExpired
+        issuedGrant = null
         return PasswordResetOutcome.Changed
     }
 }

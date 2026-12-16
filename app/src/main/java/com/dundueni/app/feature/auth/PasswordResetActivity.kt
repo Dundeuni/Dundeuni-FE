@@ -9,6 +9,8 @@ import androidx.compose.runtime.*
 import androidx.lifecycle.*
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.dundueni.app.BuildConfig
+import com.dundueni.app.data.auth.AuthDependencies
+import com.dundueni.app.data.auth.AuthSessionRuntime
 import com.dundueni.app.feature.floatingbutton.FloatingButtonManager
 import com.dundueni.app.ui.theme.DundueniFETheme
 
@@ -21,18 +23,22 @@ class PasswordResetActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        val demo = BuildConfig.DEBUG
+        window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+        val demo = BuildConfig.DEBUG && intent.getBooleanExtra(EXTRA_DEMO, false)
+        val app = applicationContext
         val provider = ViewModelProvider(this, object : ViewModelProvider.Factory {
             // Both ViewModels share a purpose-specific gateway instance, including after rotation.
             private val gateway: PasswordResetGateway by lazy {
                 if (demo) Class.forName("com.dundueni.app.feature.auth.PreviewPasswordResetGateway")
                     .getDeclaredConstructor().newInstance() as PasswordResetGateway
-                else UnconnectedPasswordResetGateway
+                else AuthDependencies.passwordResetGateway()
             }
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T = when (modelClass) {
-                EmailVerificationViewModel::class.java -> EmailVerificationViewModel(gateway)
-                PasswordResetViewModel::class.java -> PasswordResetViewModel(gateway)
+                EmailVerificationViewModel::class.java -> EmailVerificationViewModel(gateway, purpose = EmailVerificationPurpose.PASSWORD_RESET)
+                PasswordResetViewModel::class.java -> PasswordResetViewModel(gateway, onChanged = { email ->
+                    if (!demo) AuthSessionRuntime.clearAfterPasswordReset(app, email)
+                })
                 else -> error("Unknown reset ViewModel")
             } as T
         })
@@ -43,23 +49,27 @@ class PasswordResetActivity : ComponentActivity() {
             val credentials by reset.uiState.collectAsStateWithLifecycle()
             DisposableEffect(verification) {
                 val observer = LifecycleEventObserver { _, event ->
-                    if (event == Lifecycle.Event.ON_RESUME) verification.refreshTimer()
+                    if (event == Lifecycle.Event.ON_RESUME) {
+                        verification.refreshTimer()
+                        reset.refreshGrant()
+                    }
                 }
                 lifecycle.addObserver(observer)
                 onDispose { lifecycle.removeObserver(observer) }
             }
-            val back: () -> Unit = {
-                if (credentials.settingPassword && !credentials.completed) {
+            val back: () -> Unit = back@{
+                val current = reset.uiState.value
+                if (current.submitting) return@back
+                if (current.settingPassword && !current.completed && !current.unconfirmed) {
                     reset.returnToVerification()
-                    // A new verification is required when leaving the credential step.
-                    verification.changeEmail("")
+                    verification.refreshTimer()
                 } else finish()
             }
             BackHandler(onBack = back)
             LaunchedEffect(email.navigationPending) {
                 if (email.navigationPending) lifecycle.withResumed {
                     if (verification.uiState.value.navigationPending) {
-                        reset.begin(verification.uiState.value.email, verification.resetGrant)
+                        verification.takeResetGrant()?.let(reset::begin)
                         verification.consumeNavigation()
                     }
                 }
@@ -73,4 +83,6 @@ class PasswordResetActivity : ComponentActivity() {
             }
         } }
     }
+
+    companion object { const val EXTRA_DEMO = "password_reset_demo" }
 }

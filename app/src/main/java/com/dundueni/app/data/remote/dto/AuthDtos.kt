@@ -1,5 +1,6 @@
 package com.dundueni.app.data.remote.dto
 
+import com.dundueni.app.feature.auth.EmailVerificationPurpose
 import com.dundueni.app.data.repository.PreparedApiProtocolException
 import com.google.gson.JsonSyntaxException
 import com.google.gson.TypeAdapter
@@ -10,8 +11,14 @@ import com.google.gson.stream.JsonWriter
 
 // Nullable response fields deliberately distinguish missing fields from valid defaults.
 class AuthEnvelope<T>(val isSuccess: Boolean?, val code: String?, val message: String?, val result: T?)
-class EmailCodeRequest(val email: String)
-class VerifyEmailCodeRequest(val email: String, val code: String)
+class EmailCodeRequest(val email: String, val purpose: EmailVerificationPurpose)
+class VerifyEmailCodeRequest(val email: String, val code: String, val purpose: EmailVerificationPurpose)
+class ResetPasswordRequest(
+    val email: String,
+    val emailVerificationToken: String,
+    val newPassword: String,
+    val confirmPassword: String,
+)
 class LoginRequest(val email: String, val password: String)
 class LocalSignUpRequest(
     val email: String,

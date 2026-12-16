@@ -141,7 +141,7 @@ class EmailVerificationViewModelTest {
     @Test fun signupRequiresServerGrantAndResendClearsVerifiedState() = runTest {
         val proof = "a".repeat(64)
         var outcome: VerifyCodeOutcome = VerifyCodeOutcome.Verified
-        var grant: VerifyCodeOutcome.VerifiedForSignUp? = null
+        var grant: EmailVerificationGrant? = null
         var sends = 0
         val gateway = object : EmailVerificationGateway {
             override suspend fun sendCode(email: String): SendCodeOutcome {
@@ -156,7 +156,7 @@ class EmailVerificationViewModelTest {
                 return outcome
             }
         }
-        val vm = EmailVerificationViewModel(gateway, signup = true, onSignUpGrantInvalidated = { grant = null }) {
+        val vm = EmailVerificationViewModel(gateway, purpose = EmailVerificationPurpose.SIGNUP, onSignUpGrantInvalidated = { grant = null }) {
             clock + dispatcher.scheduler.currentTime
         }.also { store.put("email", it) }
         vm.changeEmail("  USER@EXAMPLE.COM ")
@@ -167,8 +167,8 @@ class EmailVerificationViewModelTest {
         runCurrent()
         assertFalse(vm.uiState.value.navigationPending)
 
-        outcome = VerifyCodeOutcome.VerifiedForSignUp(proof, 600_000)
-        vm.checkCode { grant = vm.signUpGrant }
+        outcome = VerifyCodeOutcome.VerifiedGrant(EmailVerificationGrant("user@example.com", proof, 600_000, EmailVerificationPurpose.SIGNUP))
+        vm.checkCode { grant = vm.grant }
         runCurrent()
         assertNotNull(grant)
         assertTrue(vm.uiState.value.navigationPending)
@@ -182,7 +182,7 @@ class EmailVerificationViewModelTest {
         runCurrent()
         assertEquals(2, sends)
         assertNull(grant)
-        assertNull(vm.signUpGrant)
+        assertNull(vm.grant)
         assertFalse(vm.uiState.value.verified)
         assertFalse(vm.uiState.value.navigationPending)
     }

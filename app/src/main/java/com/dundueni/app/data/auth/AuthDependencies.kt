@@ -22,7 +22,11 @@ object AuthDependencies {
     private val authApi by lazy { backendOrigin?.let { RetrofitClient(it).authApiService } }
     internal val authRepository by lazy { authApi?.let { AuthRepository(it) } }
 
-    private val backendGateway by lazy { authApi?.let { HttpAuthGateway(it) } }
+    private val emailSends = EmailVerificationSends()
+    private val backendGateway by lazy { authApi?.let { HttpAuthGateway(it, sends = emailSends) } }
+    private val resetGateway by lazy {
+        authApi?.let { HttpAuthGateway(it, purpose = EmailVerificationPurpose.PASSWORD_RESET, sends = emailSends) }
+    }
 
     val http: HttpAuthGateway? by lazy {
         if (isHttpConfiguration(BuildConfig.AUTH_API_MODE, BuildConfig.AUTH_API_BASE_URL)) {
@@ -55,6 +59,7 @@ object AuthDependencies {
         authRepository?.refresh(refreshToken)?.session
 
     fun emailGateway(): EmailVerificationGateway = backendGateway ?: UnconnectedEmailGateway
+    fun passwordResetGateway(): PasswordResetGateway = resetGateway ?: UnconnectedPasswordResetGateway
     fun termsGateway(): TermsGateway = http ?: TermsGateway { TermsOutcome.Unavailable }
 
     fun signUpSubmitter(flowId: String?): SignUpSubmitter = HttpSignUpSubmitter(

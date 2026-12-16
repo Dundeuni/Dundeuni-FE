@@ -18,7 +18,7 @@ class AuthPreparationViewModelTest {
     private var clock = 0L
     @Before fun setup() { Dispatchers.setMain(dispatcher) }
     @After fun close() { models.clear(); Dispatchers.resetMain() }
-    private fun model(gateway: EmailVerificationGateway) = EmailVerificationViewModel(gateway, signup = true) { clock + dispatcher.scheduler.currentTime }
+    private fun model(gateway: EmailVerificationGateway) = EmailVerificationViewModel(gateway, purpose = EmailVerificationPurpose.SIGNUP) { clock + dispatcher.scheduler.currentTime }
         .also { models.put("email", it) }
 
     @Test fun resendUsesServerCooldownAndBackgroundResumeRecalculatesBothTimers() = runTest {
@@ -57,21 +57,21 @@ class AuthPreparationViewModelTest {
     @Test fun verifiedGrantExpiresIndependentlyOfCodeAndEmailChangeClearsIt() = runTest {
         val vm = model(object : EmailVerificationGateway {
             override suspend fun sendCode(email: String) = SendCodeOutcome.Sent(validForSeconds = 180)
-            override suspend fun verifyCode(challengeId: String, code: String) = VerifyCodeOutcome.VerifiedForSignUp("a".repeat(64), 600_000)
+            override suspend fun verifyCode(challengeId: String, code: String) = VerifyCodeOutcome.VerifiedGrant(EmailVerificationGrant("user@example.com", "a".repeat(64), 600_000, EmailVerificationPurpose.SIGNUP))
         })
         vm.changeEmail("user@example.com"); vm.sendCode(); runCurrent()
         vm.changeCode("123456"); vm.checkCode {}; runCurrent()
         vm.consumeNavigation()
-        assertNotNull(vm.signUpGrant)
+        assertNotNull(vm.grant)
         assertFalse(vm.uiState.value.toString().contains("a".repeat(64)))
         clock = 180_000; vm.refreshTimer(); assertTrue(vm.uiState.value.verified)
         clock = 600_000; vm.checkCode {}; runCurrent()
         assertFalse(vm.uiState.value.verified)
         assertFalse(vm.uiState.value.navigationPending)
-        assertNull(vm.signUpGrant)
+        assertNull(vm.grant)
         clock = 0; vm.sendCode(); runCurrent(); vm.changeCode("123456"); vm.checkCode {}; runCurrent()
         vm.changeEmail("other@example.com")
-        assertNull(vm.signUpGrant)
+        assertNull(vm.grant)
         assertFalse(vm.uiState.value.verified)
     }
 
@@ -98,7 +98,7 @@ class AuthPreparationViewModelTest {
             SignUpSubmitter { _, _, _ -> requests++; SignUpOutcome.Authenticated(session) },
             AuthInputPolicy.LOCAL, { saves++; if (saves == 1) error("disk full") })
             .also { models.put("signup", it) }
-        vm.changePassword("abcdefghij"); vm.changeConfirmation("abcdefghij"); vm.changeNickname("가".repeat(30))
+        vm.changePassword("ValidPass123!"); vm.changeConfirmation("ValidPass123!"); vm.changeNickname("가".repeat(30))
         vm.submit(); runCurrent()
         assertFalse(vm.uiState.value.completed)
         assertTrue(vm.uiState.value.canSubmit)
@@ -113,12 +113,12 @@ class AuthPreparationViewModelTest {
     @Test fun signupInputLimitsMatchTheBackendAndPreserveLoginPolicy() {
         val state = SignUpCredentialsUiState(
             email = "user@example.com", policy = AuthInputPolicy.LOCAL,
-            password = "a".repeat(128), confirmation = "a".repeat(128), nickname = " ${"가".repeat(30)} ",
+            password = "Ab1!" + "a".repeat(16), confirmation = "Ab1!" + "a".repeat(16), nickname = " ${"가".repeat(30)} ",
         )
         assertTrue(state.canSubmit)
-        assertTrue(state.copy(password = "a".repeat(10), confirmation = "a".repeat(10), nickname = " 가나 ").canSubmit)
-        assertFalse(state.copy(password = "a".repeat(9), confirmation = "a".repeat(9)).canSubmit)
-        assertFalse(state.copy(password = "a".repeat(129), confirmation = "a".repeat(129)).canSubmit)
+        assertTrue(state.copy(password = "Ab1!abcd", confirmation = "Ab1!abcd", nickname = " 가나 ").canSubmit)
+        assertFalse(state.copy(password = "Ab1!abc", confirmation = "Ab1!abc").canSubmit)
+        assertFalse(state.copy(password = "Ab1!" + "a".repeat(17), confirmation = "Ab1!" + "a".repeat(17)).canSubmit)
         assertFalse(state.copy(nickname = "가".repeat(31)).canSubmit)
         assertFalse(state.copy(nickname = " 가 ").canSubmit)
         assertNull(LoginInputValidator.passwordError("old"))

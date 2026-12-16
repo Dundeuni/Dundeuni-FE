@@ -39,7 +39,7 @@ fun PasswordResetScreen(
     val keyboardVisible = WindowInsets.isImeVisible
     val focus = LocalFocusManager.current
     val submit = { focus.clearFocus(); onSubmit() }
-    val enabled = !state.submitting && !state.completed && !state.needsVerification
+    val enabled = state.editable
     CompositionLocalProvider(LocalTextStyle provides MaterialTheme.typography.bodyMedium.copy(fontFamily = font, letterSpacing = 0.sp)) {
         Scaffold(Modifier.fillMaxSize().safeDrawingPadding().imePadding(), containerColor = TermsColors.Background,
             topBar = {
@@ -50,8 +50,18 @@ fun PasswordResetScreen(
                     Column(Modifier.widthIn(max = 480.dp).fillMaxWidth().padding(horizontal = 20.dp)
                         .padding(top = 8.dp, bottom = if (keyboardVisible) 8.dp else 24.dp)) {
                         CredentialsButton(
-                            if (state.submitting) "변경 처리 중" else "비밀번호 변경 완료",
-                            state.canSubmit, submit, compact = keyboardVisible, showArrow = true, easy = true,
+                            when {
+                                state.submitting -> "변경 처리 중"
+                                state.needsVerification -> "이메일 다시 인증하기"
+                                state.unconfirmed -> "로그인으로 돌아가기"
+                                else -> "비밀번호 변경 완료"
+                            },
+                            state.canSubmit || state.needsVerification || state.unconfirmed,
+                            when {
+                                state.needsVerification -> onBack
+                                state.unconfirmed -> onLogin
+                                else -> submit
+                            }, compact = keyboardVisible, showArrow = true, easy = true,
                         )
                         Text(if (demo) "UI 미리보기 · 샘플 인증 · 실제 비밀번호 변경 없음"
                             else "새 비밀번호와 확인 입력값이 일치해야 진행할 수 있습니다.",
@@ -91,7 +101,7 @@ fun PasswordResetScreen(
                         Text("비밀번호", fontSize = 16.sp, color = TermsColors.Ink, fontWeight = FontWeight.SemiBold)
                         Box(Modifier.padding(start = 6.dp).size(4.dp).background(TermsColors.Link, CircleShape))
                         Spacer(Modifier.weight(1f))
-                        val strength = if (!fields.lengthSatisfied || !fields.combinationSatisfied) "미충족" else if (fields.specialSatisfied) "높음" else "보통"
+                        val strength = if (!fields.newPasswordValid) "미충족" else if (fields.specialSatisfied) "높음" else "보통"
                         Image(painterResource(R.drawable.auth_reset_strength), null, Modifier.size(10.5.dp, 11.667.dp))
                         Text("보안 강도: $strength", Modifier.padding(start = 6.dp), fontSize = 14.sp,
                             color = if (strength == "높음") TermsColors.Link else TermsColors.Ink)
@@ -132,12 +142,12 @@ fun PasswordResetScreen(
                                 Box(Modifier.padding(start = 6.dp).size(4.dp).background(TermsColors.Link, CircleShape))
                             }
                             Text(if (demo) "샘플 인증 화면입니다. 실제 비밀번호 변경이나 다른 기기의 로그아웃은 실행하지 않습니다."
-                                else "비밀번호 변경 및 다른 기기의 로그인 유지 정책은 서비스 연동 후 안내됩니다.",
+                                else "비밀번호를 변경하면 모든 기기에서 로그아웃됩니다.",
                                 Modifier.padding(top = 4.dp), fontSize = 14.sp, lineHeight = 20.sp, color = TermsColors.Body)
                         }
                     }
                     state.message?.let { CredentialsMessage(it, true, easy = true) }
-                    if (state.needsVerification) {
+                    if (state.canReverify && !state.needsVerification && state.editable) {
                         TextButton(onClick = onBack, modifier = Modifier.heightIn(min = 48.dp)) {
                             Text("이메일 인증 다시 하기", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
                         }
@@ -149,7 +159,7 @@ fun PasswordResetScreen(
             onDismissRequest = onLogin,
             title = { Text(if (demo) "샘플 변경 확인 완료" else "비밀번호 변경 완료") },
             text = { Text(if (demo) "비밀번호 재설정 UI 흐름을 확인했습니다. 실제 비밀번호는 변경되지 않았습니다."
-                else "새 비밀번호로 로그인해 주세요.") },
+                else listOfNotNull("모든 기기에서 로그아웃되었습니다. 새 비밀번호로 로그인해 주세요.", state.message).joinToString("\n")) },
             confirmButton = { TextButton(onClick = onLogin) { Text("로그인으로 돌아가기") } },
         )
     }

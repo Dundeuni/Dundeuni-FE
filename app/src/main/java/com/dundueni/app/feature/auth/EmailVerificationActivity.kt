@@ -41,7 +41,7 @@ class EmailVerificationActivity : ComponentActivity() {
                 @Suppress("UNCHECKED_CAST")
                 return EmailVerificationViewModel(
                     gateway = gateway,
-                    signup = !demo,
+                    purpose = if (demo) null else EmailVerificationPurpose.SIGNUP,
                     onSignUpGrantInvalidated = { SignUpFlowMemory.clearVerification(flowId) },
                 ) as T
             }
@@ -67,7 +67,7 @@ class EmailVerificationActivity : ComponentActivity() {
                         // 회전·백그라운드 복귀 후 현재 Activity에서 한 번만 이동한다.
                         if (viewModel.uiState.value.navigationPending) {
                             if (!demo) {
-                                val grant = viewModel.signUpGrant
+                                val grant = viewModel.grant
                                 val email = viewModel.uiState.value.email
                                 if (grant == null || !SignUpFlowMemory.verify(flowId, email, grant)) {
                                     viewModel.invalidateSignUpGrant()

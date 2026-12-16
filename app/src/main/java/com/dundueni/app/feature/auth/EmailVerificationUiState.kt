@@ -39,8 +39,7 @@ sealed interface SendCodeOutcome {
 
 sealed interface VerifyCodeOutcome {
     data object Verified : VerifyCodeOutcome
-    data class VerifiedForReset(val grant: String) : VerifyCodeOutcome
-    class VerifiedForSignUp(val token: String, val expiresAtElapsedMillis: Long) : VerifyCodeOutcome
+    class VerifiedGrant(val grant: EmailVerificationGrant) : VerifyCodeOutcome
     data class Failed(val reason: AuthFailure, val retryAfterSeconds: Int? = null) : VerifyCodeOutcome
     data object Mismatch : VerifyCodeOutcome
     data object Expired : VerifyCodeOutcome

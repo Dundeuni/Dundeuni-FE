@@ -24,9 +24,17 @@ data class SignUpCredentialsUiState(
     private val isLocalSignUp get() = policy == AuthInputPolicy.LOCAL
     val normalizedEmail get() = if (isLocalSignUp) email.normalizedSignUpEmail() else email
     val normalizedNickname get() = if (isLocalSignUp) nickname.trimForSignup() else nickname.trim()
-    val lengthSatisfied get() = (if (isLocalSignUp) password.signupLength() else password.length) in policy.passwordMin..policy.passwordMax
-    val combinationSatisfied get() = !policy.requiresCombination || (password.any { it in 'a'..'z' || it in 'A'..'Z' } && password.any { it in '0'..'9' })
-    val specialSatisfied get() = password.any { !it.isLetterOrDigit() && !it.isWhitespace() }
+    val lengthSatisfied get() = password.length in policy.passwordMin..policy.passwordMax
+    // The backend's JavaScript lookaheads stop at a line or paragraph separator.
+    private val combinationInput get() = if (isLocalSignUp) password.takeWhile { it != '\u2028' && it != '\u2029' } else password
+    val combinationSatisfied get() = !policy.requiresCombination || combinationInput.let { value ->
+        value.any { it in 'a'..'z' || it in 'A'..'Z' } && value.any { it in '0'..'9' }
+    }
+    val specialSatisfied get() = if (isLocalSignUp) serverSpecialCharacter.containsMatchIn(combinationInput)
+        else password.any { !it.isLetterOrDigit() && !it.isWhitespace() }
+    private val hasControlCharacter get() = isLocalSignUp && password.any { it <= '\u001f' || it == '\u007f' }
+    val newPasswordValid get() = lengthSatisfied && combinationSatisfied &&
+        (!isLocalSignUp || specialSatisfied) && !hasControlCharacter
     val passwordsMatch get() = password.isNotEmpty() && password == confirmation
     val nicknameLength get() = if (isLocalSignUp) normalizedNickname.signupLength() else nickname.codePointCount(0, nickname.length)
 
@@ -36,7 +44,9 @@ data class SignUpCredentialsUiState(
         !passwordTouched -> null
         password.isEmpty() -> "비밀번호를 입력해 주세요."
         !lengthSatisfied -> "비밀번호는 ${policy.passwordMin}~${policy.passwordMax}자로 입력해 주세요."
+        hasControlCharacter -> "비밀번호에 제어문자를 사용할 수 없습니다."
         !combinationSatisfied -> "영문과 숫자를 함께 입력해 주세요."
+        isLocalSignUp && !specialSatisfied -> "특수문자를 하나 이상 입력해 주세요."
         else -> null
     }
     val confirmationError: String? get() = when {
@@ -55,7 +65,7 @@ data class SignUpCredentialsUiState(
     val nicknameError get() = if (nicknameTouched) nicknameValidationError else serverNicknameError
 
     val canSubmit get() = !submitting && !completed && !needsVerification && !signupUnconfirmed && (
-        savingSession || (emailValidationError == null && lengthSatisfied && combinationSatisfied &&
+        savingSession || (emailValidationError == null && newPasswordValid &&
             passwordsMatch && nicknameValidationError == null)
         )
 
@@ -68,6 +78,9 @@ private fun String.trimForSignup() = trim { it in '\t'..'\r' || it == '\uFEFF' |
 
 // Match the backend's validator.js length for surrogate pairs and emoji presentation selectors.
 private fun String.signupLength() = codePointCount(0, length) - presentationSequence.findAll(this).count()
+
+// ECMAScript \s includes these whitespace and line-terminator characters.
+private val serverSpecialCharacter = Regex("[^A-Za-z0-9\\u0009-\\u000d\\u0020\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000\\ufeff]")
 
 private val presentationSequence = Regex("[^\\uFE0E\\uFE0F][\\uFE0E\\uFE0F]")
 

@@ -129,7 +129,7 @@ fun SignUpCredentialsScreen(
                         RequiredLabel("비밀번호")
                         Spacer(Modifier.weight(1f))
                         val strength = when {
-                            !state.lengthSatisfied || !state.combinationSatisfied -> "미충족"
+                            !state.newPasswordValid -> "미충족"
                             state.specialSatisfied -> "높음"
                             else -> "보통"
                         }
@@ -145,12 +145,7 @@ fun SignUpCredentialsScreen(
                         enabled, font, state.passwordVisible, onTogglePassword, easy = true)
                     val ruleSpacing = 8.dp
                     Spacer(Modifier.height(ruleSpacing))
-                    if (state.policy == AuthInputPolicy.LOCAL) {
-                        Text(
-                            "비밀번호는 ${state.policy.passwordMin}~${state.policy.passwordMax}자예요. 영문·숫자 조합이나 특수문자는 필수가 아니에요.",
-                            color = TermsColors.Body, fontSize = 14.sp, lineHeight = 20.sp,
-                        )
-                    } else FlowRow(horizontalArrangement = Arrangement.spacedBy(ruleSpacing), verticalArrangement = Arrangement.spacedBy(ruleSpacing)) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(ruleSpacing), verticalArrangement = Arrangement.spacedBy(ruleSpacing)) {
                         ValidationChip("${state.policy.passwordMin}~${state.policy.passwordMax}자", state.lengthSatisfied, filled = true, easy = true)
                         ValidationChip("특수문자 포함", state.specialSatisfied, filled = true, easy = true)
                         if (state.policy.requiresCombination) {

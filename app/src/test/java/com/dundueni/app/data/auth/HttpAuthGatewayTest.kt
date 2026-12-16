@@ -69,8 +69,8 @@ class HttpAuthGatewayTest {
         """{"user":{"userId":"$id","email":"$email","nickname":"테스트"},"accessToken":"$accessToken","tokenType":"Bearer","accessTokenExpiresAt":"$expiry"$onboarding}"""
     private fun localAuthResult() =
         """{"user":{"id":"$id","email":"$email","nickname":"테스트","createdAt":"2030-01-01T00:00:00Z"},"accessToken":"${token()}","tokenType":"Bearer","expiresIn":3600,"refreshToken":"${"b".repeat(64)}","refreshExpiresAt":"2030-02-01T00:00:00Z"}"""
-    private fun grant(emailValue: String = email, deadline: Long = 60_000) = SignUpAuthorization(emailValue, proof, deadline)
-    private fun submitter(value: SignUpAuthorization? = grant(), consumed: () -> Unit = {}) =
+    private fun grant(emailValue: String = email, deadline: Long = 60_000) = EmailVerificationGrant(emailValue, proof, deadline, EmailVerificationPurpose.SIGNUP)
+    private fun submitter(value: EmailVerificationGrant? = grant(), consumed: () -> Unit = {}) =
         HttpSignUpSubmitter(repository, { value }, consumed, { 1_000L })
 
     @Test fun loginPostsExactFieldsAndReturnsBackendSessionWithOnboarding() = runBlocking {
@@ -171,26 +171,68 @@ class HttpAuthGatewayTest {
     }
 
     @Test fun sendPostsOnlyEmailAndReturnsServerDurations() = runBlocking {
-        server.enqueue(success("""{"expiresIn":300,"resendAfter":60}"""))
+        server.enqueue(success("""{"expiresIn":180,"resendAfter":60}"""))
         val result = gateway.sendCode(email) as SendCodeOutcome.Sent
-        assertEquals(300, result.validForSeconds)
+        assertEquals(180, result.validForSeconds)
         assertEquals(60, result.resendAfterSeconds)
         val request = server.takeRequest()
         assertEquals("POST", request.method)
         assertEquals("/api/auth/email/send-code", request.path)
-        assertEquals("""{"email":"$email"}""", request.body.readUtf8())
+        assertEquals("""{"email":"$email","purpose":"SIGNUP"}""", request.body.readUtf8())
     }
 
     @Test fun verificationPostsEmailAndCodeAndReturnsGrantWithMonotonicExpiry() = runBlocking {
         server.enqueue(success("""{"emailVerificationToken":"$proof","expiresIn":600}"""))
-        val result = gateway.verifyCode(email, "012345") as VerifyCodeOutcome.VerifiedForSignUp
+        val result = (gateway.verifyCode(email, "012345") as VerifyCodeOutcome.VerifiedGrant).grant
         assertEquals(proof, result.token)
         assertEquals(601_000L, result.expiresAtElapsedMillis)
         assertFalse(result.toString().contains(result.token))
         val request = server.takeRequest()
         assertEquals("POST", request.method)
         assertEquals("/api/auth/email/verify-code", request.path)
-        assertEquals("""{"email":"$email","code":"012345"}""", request.body.readUtf8())
+        assertEquals("""{"email":"$email","code":"012345","purpose":"SIGNUP"}""", request.body.readUtf8())
+    }
+
+    @Test fun resetUsesItsPurposeAndAcceptsNullResult() = runBlocking {
+        val sends = EmailVerificationSends()
+        var elapsed = 1_000L
+        val signup = HttpAuthGateway(api, { now }, { elapsed }, sends = sends)
+        val reset = HttpAuthGateway(api, { now }, { elapsed }, EmailVerificationPurpose.PASSWORD_RESET, sends)
+        server.enqueue(success("""{"expiresIn":180,"resendAfter":60}"""))
+        assertTrue(signup.sendCode(email) is SendCodeOutcome.Sent)
+        server.takeRequest()
+        assertEquals(SendCodeOutcome.Failed(AuthFailure.RATE_LIMITED.message, 60), reset.sendCode(email))
+        server.enqueue(success("""{"emailVerificationToken":"$proof","expiresIn":600}"""))
+        val signupGrant = (signup.verifyCode(email, "012345") as VerifyCodeOutcome.VerifiedGrant).grant
+        assertEquals(PasswordResetOutcome.VerificationExpired, reset.resetPassword(signupGrant, "ValidPass123!", "ValidPass123!"))
+        assertEquals(2, server.requestCount)
+        server.takeRequest()
+        elapsed += 60_000L
+        server.enqueue(error(503, "AUTH503"))
+        assertTrue(reset.sendCode(email) is SendCodeOutcome.Failed)
+        assertTrue(signupGrant.isValidFor(email, EmailVerificationPurpose.SIGNUP, 1_000L))
+        server.takeRequest()
+        server.enqueue(success("""{"expiresIn":180,"resendAfter":60}"""))
+        assertTrue(reset.sendCode(email) is SendCodeOutcome.Sent)
+        assertFalse(signupGrant.isValidFor(email, EmailVerificationPurpose.SIGNUP, 1_000L))
+        assertEquals("""{"email":"$email","purpose":"PASSWORD_RESET"}""", server.takeRequest().body.readUtf8())
+
+        server.enqueue(success("""{"emailVerificationToken":"$proof","expiresIn":600}"""))
+        val grant = (reset.verifyCode(email, "012345") as VerifyCodeOutcome.VerifiedGrant).grant
+        assertEquals("""{"email":"$email","code":"012345","purpose":"PASSWORD_RESET"}""", server.takeRequest().body.readUtf8())
+        assertEquals(SignUpOutcome.Rejected(AuthFailure.VERIFICATION_INVALID),
+            submitter(grant).submit(email, "ValidPass123!", "tester"))
+        server.enqueue(error(400, "AUTH400"))
+        assertEquals(PasswordResetOutcome.Rejected, reset.resetPassword(grant, "ValidPass123!", "ValidPass123!"))
+        server.takeRequest()
+        server.enqueue(success("null"))
+        assertEquals(PasswordResetOutcome.Changed, reset.resetPassword(grant, " ValidPass123! ", " ValidPass123! "))
+        val request = server.takeRequest()
+        assertEquals("POST", request.method)
+        assertEquals("/api/auth/password/reset", request.path)
+        assertEquals("""{"email":"$email","emailVerificationToken":"$proof","newPassword":" ValidPass123! ","confirmPassword":" ValidPass123! "}""",
+            request.body.readUtf8())
+        assertNull(request.getHeader("Authorization"))
     }
 
     @Test fun verificationKeepsAuth400AmbiguousAndMapsFormatAndRateLimitSeparately() = runBlocking {
@@ -220,7 +262,7 @@ class HttpAuthGatewayTest {
     }
 
     @Test fun signupForwardsExactFieldsAndConsumesGrantOnce() = runBlocking {
-        var current: SignUpAuthorization? = grant()
+        var current: EmailVerificationGrant? = grant()
         val submitter = HttpSignUpSubmitter(repository, { current }, { current = null }, { 1_000L })
         server.enqueue(success(localAuthResult(), 201, "AUTH201"))
         val result = submitter.submit(email, "abcdefghij", "테스트") as SignUpOutcome.Authenticated
@@ -270,7 +312,7 @@ class HttpAuthGatewayTest {
 
     @Test fun interruptedSignupResponseInvalidatesGrantWithoutReplayingTheRequest() = runBlocking {
         server.enqueue(success(localAuthResult(), 201, "AUTH201").setSocketPolicy(SocketPolicy.DISCONNECT_DURING_RESPONSE_BODY))
-        var current: SignUpAuthorization? = grant()
+        var current: EmailVerificationGrant? = grant()
         val submitter = HttpSignUpSubmitter(repository, { current }, { current = null }, { 1_000L })
         assertEquals(SignUpOutcome.Unconfirmed, submitter.submit(email, "abcdefghij", "tester"))
         assertNull(current)

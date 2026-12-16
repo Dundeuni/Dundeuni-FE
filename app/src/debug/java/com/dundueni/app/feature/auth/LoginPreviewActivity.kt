@@ -52,7 +52,8 @@ class LoginPreviewActivity : ComponentActivity() {
                     val pending = { Toast.makeText(this@LoginPreviewActivity, "미리보기에서는 화면 이동을 실행하지 않습니다.", Toast.LENGTH_SHORT).show(); Unit }
                     LoginRoute(viewModel, { selected = null },
                         pending,
-                        { startActivity(Intent(this@LoginPreviewActivity, PasswordResetActivity::class.java)) }, pending, pending)
+                        { startActivity(Intent(this@LoginPreviewActivity, PasswordResetActivity::class.java)
+                            .putExtra(PasswordResetActivity.EXTRA_DEMO, true)) }, pending, pending)
                 }
             }
         }

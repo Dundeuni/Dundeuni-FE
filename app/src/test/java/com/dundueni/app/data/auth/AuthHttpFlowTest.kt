@@ -48,8 +48,8 @@ class AuthHttpFlowTest {
             val flow = requireNotNull(SignUpFlowMemory.create(consent.copy(age = true))).also { flowId = it }
             assertNull(SignUpFlowMemory.authorization(flow))
 
-            val verification = EmailVerificationViewModel(gateway, signup = true).also { models.put("email", it) }
-            enqueue("""{"expiresIn":300,"resendAfter":60}""")
+            val verification = EmailVerificationViewModel(gateway, purpose = EmailVerificationPurpose.SIGNUP).also { models.put("email", it) }
+            enqueue("""{"expiresIn":180,"resendAfter":60}""")
             verification.changeEmail("  USER@EXAMPLE.COM "); verification.sendCode()
             withTimeout(5_000) { verification.uiState.first { it.hasSentCode } }
             assertFalse(verification.uiState.value.navigationPending)
@@ -57,7 +57,7 @@ class AuthHttpFlowTest {
             enqueue("""{"emailVerificationToken":"$proof","expiresIn":600}""")
             verification.changeCode("123456"); verification.checkCode {}
             withTimeout(5_000) { verification.uiState.first { it.navigationPending } }
-            assertTrue(SignUpFlowMemory.verify(flow, verification.uiState.value.email, requireNotNull(verification.signUpGrant)))
+            assertTrue(SignUpFlowMemory.verify(flow, verification.uiState.value.email, requireNotNull(verification.grant)))
             verification.consumeNavigation()
 
             fun encode(text: String) = Base64.getUrlEncoder().withoutPadding().encodeToString(text.toByteArray())
@@ -73,7 +73,7 @@ class AuthHttpFlowTest {
             val submitter = HttpSignUpSubmitter(repository, { SignUpFlowMemory.authorization(flow) }, { SignUpFlowMemory.clearVerification(flow) })
             val signup = SignUpCredentialsViewModel("user@example.com", submitter, AuthInputPolicy.LOCAL, store::save)
                 .also { models.put("signup", it) }
-            signup.changePassword("abcdefghij"); signup.changeConfirmation("abcdefghij"); signup.changeNickname("테스트")
+            signup.changePassword("ValidPass123!"); signup.changeConfirmation("ValidPass123!"); signup.changeNickname("테스트")
             signup.submit()
             withTimeout(5_000) { signup.uiState.first { it.completed } }
             assertEquals(token, store.read()?.accessToken)
