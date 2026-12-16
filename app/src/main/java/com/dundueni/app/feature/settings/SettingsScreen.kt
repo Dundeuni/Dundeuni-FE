@@ -414,8 +414,14 @@ internal fun SettingsScreen(
                 if (hasPendingChanges) {
                     Text("변경한 설정은 적용 버튼을 눌러야 저장됩니다.", color = Muted, fontSize = 12.sp)
                 }
-                DundueniButton("적용", ::applySettings, Modifier.fillMaxWidth(), DundueniButtonType.SECONDARY, hasPendingChanges)
             }
+            DundueniButton(
+                "적용",
+                ::applySettings,
+                Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 24.dp),
+                DundueniButtonType.SECONDARY,
+                hasPendingChanges,
+            )
         }
     }
     }
