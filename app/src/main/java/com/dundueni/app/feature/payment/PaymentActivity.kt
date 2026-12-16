@@ -60,6 +60,8 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.dundueni.app.feature.floatingbutton.FloatingButtonManager
+import com.dundueni.app.ui.component.LegalDocument
+import com.dundueni.app.ui.component.LegalDocumentDialog
 import com.dundueni.app.ui.theme.BrandInk
 import com.dundueni.app.ui.theme.DisabledSurface
 import com.dundueni.app.ui.theme.DundueniDefaultShape
@@ -265,14 +267,15 @@ fun PaymentScreen(remaining: Int, onClose: () -> Unit, initialAnnual: Boolean = 
             )
         }
     }
-    if (dialog != null) {
+    if (dialog == "terms") {
+        LegalDocumentDialog(LegalDocument.SUBSCRIPTION) { dialog = null }
+    } else if (dialog != null) {
         AlertDialog(
             onDismissRequest = { dialog = null },
             title = {
                 Text(
                     when (dialog) {
                         "basic" -> "현재 이용 중인 플랜"
-                        "terms" -> "구독 이용약관"
                         "privacy" -> "개인정보 제3자 제공 동의"
                         else -> "결제 준비 중"
                     },
@@ -283,7 +286,7 @@ fun PaymentScreen(remaining: Int, onClose: () -> Unit, initialAnnual: Boolean = 
                 Text(
                     when (dialog) {
                         "basic" -> "이번 달 베이직 화면·사진 검사가 $remaining/${BasicInspectionQuota.LIMIT}회 남아 있어요."
-                        "terms", "privacy" -> "해당 문서가 아직 앱에 연결되지 않았어요."
+                        "privacy" -> "해당 문서가 아직 앱에 연결되지 않았어요."
                         else -> {
                             val plan = if (selectedPlan == "family") "온가족 든든 패밀리" else "든든이 프로"
                             val period = if (annual) "연간" else "월간"

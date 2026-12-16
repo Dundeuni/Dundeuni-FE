@@ -19,6 +19,7 @@ import com.dundueni.app.R
 
 internal enum class LegalDocument(@StringRes val title: Int, @StringRes val body: Int) {
     SERVICE(R.string.legal_service_title, R.string.legal_service_body),
+    SUBSCRIPTION(R.string.legal_subscription_title, R.string.legal_subscription_body),
     COLLECTION(R.string.legal_collection_title, R.string.legal_collection_body),
     AGE(R.string.legal_age_title, R.string.legal_age_body),
     MARKETING(R.string.legal_marketing_title, R.string.legal_marketing_body),
