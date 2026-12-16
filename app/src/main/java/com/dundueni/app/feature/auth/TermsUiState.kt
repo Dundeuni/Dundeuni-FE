@@ -3,7 +3,7 @@ package com.dundueni.app.feature.auth
 enum class SignUpTerm(val title: String, val required: Boolean) {
     SERVICE("서비스 이용약관 동의", true),
     PRIVACY("개인정보 수집 동의", true),
-    AGE("연령 확인 및 보호자 동의", true),
+    AGE("연령 확인 및 보호자 동의 안내", true),
     MARKETING("마케팅 알림 동의", false),
 }
 

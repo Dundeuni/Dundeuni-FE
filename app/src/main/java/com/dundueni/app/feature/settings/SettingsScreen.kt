@@ -13,6 +13,7 @@ import androidx.compose.material3.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -31,6 +32,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.dundueni.app.BuildConfig
 import com.dundueni.app.R
+import com.dundueni.app.ui.component.TermsAndPrivacyDialog
 import com.dundueni.app.feature.floatingbutton.FloatingButtonPreferences
 import com.dundueni.app.feature.floatingbutton.FloatingButtonManager
 import com.dundueni.app.feature.history.HistoryStore
@@ -114,6 +116,7 @@ fun SettingsScreen(onNavigationSelected: (HomeDestination) -> Unit) {
     var appliedLocalBackup by remember { mutableStateOf(initialLocalBackup) }
     var showClear by remember { mutableStateOf(false) }
     var dialog by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var showTerms by rememberSaveable { mutableStateOf(false) }
     var family by remember {
         mutableStateOf(runCatching { account?.readFamilyContacts().orEmpty() }.getOrDefault(emptyList()))
     }
@@ -303,7 +306,7 @@ fun SettingsScreen(onNavigationSelected: (HomeDestination) -> Unit) {
                     Column(Modifier.fillMaxWidth().background(Color.White, RoundedCornerShape(16.dp)).padding(horizontal = 16.dp)) {
                         SettingAction(context.getString(R.string.support_version), "든든이 안전 엔진 v${BuildConfig.VERSION_NAME}", "v${BuildConfig.VERSION_NAME}") { dialog = context.getString(R.string.support_version) to context.getString(R.string.support_version_detail, BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE) }
                         SettingAction("오픈소스 라이선스", "", "›") { dialog = "오픈소스 라이선스" to "이 앱은 AndroidX 및 Jetpack Compose 등 오픈소스 소프트웨어를 사용합니다. 라이선스 상세 목록 안내 화면은 준비 중입니다." }
-                        SettingAction(context.getString(R.string.support_terms), "", "›") { dialog = context.getString(R.string.support_terms) to context.getString(R.string.support_terms_pending) }
+                        SettingAction(context.getString(R.string.support_terms), "", "›") { showTerms = true }
                         SettingAction(context.getString(R.string.support_contact), "", "›") { dialog = context.getString(R.string.support_contact) to context.getString(R.string.support_contact_pending) }
                     }
                 }
@@ -330,6 +333,7 @@ fun SettingsScreen(onNavigationSelected: (HomeDestination) -> Unit) {
         },
         dismissButton = { TextButton(onClick = { showClear = false }) { Text("취소") } },
     )
+    if (showTerms) TermsAndPrivacyDialog { showTerms = false }
     dialog?.let { (title, message) -> AlertDialog(
         onDismissRequest = { dialog = null }, title = { Text(title) }, text = { Text(message) },
         confirmButton = { TextButton(onClick = { dialog = null }) { Text("확인") } },

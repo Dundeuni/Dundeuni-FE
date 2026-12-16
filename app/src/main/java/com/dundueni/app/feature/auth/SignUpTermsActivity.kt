@@ -5,9 +5,8 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import com.dundueni.app.ui.component.LegalDocument
+import com.dundueni.app.ui.component.LegalDocumentDialog
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -20,12 +19,12 @@ class SignUpTermsActivity : ComponentActivity() {
         setContent {
             DundueniFETheme {
                 var state by rememberSaveable(stateSaver = termsStateSaver) { mutableStateOf(TermsUiState()) }
-                var detail by rememberSaveable { mutableStateOf<String?>(null) }
+                var detail by rememberSaveable { mutableStateOf<SignUpTerm?>(null) }
                 SignUpTermsScreen(
                     state = state,
                     onTermChange = { term, selected -> state = state.setSelected(term, selected) },
                     onAllChange = { state = state.setAll(it) },
-                    onShowTerm = { detail = it.title },
+                    onShowTerm = { detail = it },
                     onBack = ::finish,
                     onNext = {
                         if (state.canContinue) startActivity(Intent(this, SignUpCredentialsActivity::class.java).apply {
@@ -34,13 +33,14 @@ class SignUpTermsActivity : ComponentActivity() {
                         })
                     },
                 )
-                detail?.let { title ->
-                    AlertDialog(
-                        onDismissRequest = { detail = null },
-                        title = { Text(title) },
-                        text = { Text("약관 전문은 아직 제공되지 않았습니다. 등록 후 이 화면에서 확인할 수 있습니다.") },
-                        confirmButton = { TextButton(onClick = { detail = null }) { Text("확인") } },
-                    )
+                detail?.let { term ->
+                    val document = when (term) {
+                        SignUpTerm.SERVICE -> LegalDocument.SERVICE
+                        SignUpTerm.PRIVACY -> LegalDocument.COLLECTION
+                        SignUpTerm.AGE -> LegalDocument.AGE
+                        SignUpTerm.MARKETING -> LegalDocument.MARKETING
+                    }
+                    LegalDocumentDialog(document) { detail = null }
                 }
             }
         }

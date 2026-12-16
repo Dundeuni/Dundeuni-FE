@@ -60,6 +60,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.dundueni.app.BuildConfig
 import com.dundueni.app.R
+import com.dundueni.app.ui.component.TermsAndPrivacyDialog
 import com.dundueni.app.feature.analysisresult.ResultGlyph
 import com.dundueni.app.feature.analysisresult.ResultIcon
 import com.dundueni.app.feature.home.HomeBottomNavigation
@@ -388,13 +389,18 @@ private fun SupportCard(easy: Boolean) {
         }
     }
     selectedItem?.let { item ->
-        val (title, message) = when (item) {
+        val content = when (item) {
             SupportIcon.NOTICE -> stringResource(R.string.support_notice) to stringResource(R.string.support_notice_pending)
             SupportIcon.HEADSET -> stringResource(R.string.support_contact) to stringResource(R.string.support_contact_pending)
-            SupportIcon.PRIVACY -> stringResource(R.string.support_terms) to stringResource(R.string.support_terms_pending)
+            SupportIcon.PRIVACY -> null
             SupportIcon.INFO -> stringResource(R.string.support_version) to
                 stringResource(R.string.support_version_detail, BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE)
         }
+        if (content == null) {
+            TermsAndPrivacyDialog { selectedItem = null }
+            return@let
+        }
+        val (title, message) = content
         AlertDialog(
             onDismissRequest = { selectedItem = null },
             title = { Text(title) },

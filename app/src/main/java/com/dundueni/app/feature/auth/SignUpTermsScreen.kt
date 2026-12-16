@@ -85,35 +85,6 @@ fun SignUpTermsScreen(
                         lineHeight = 34.sp,
                         fontWeight = FontWeight.Bold,
                     )
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        "개인정보는 안전하게 암호화되어 보호됩니다.", color = TermsColors.Body,
-                        fontSize = 16.sp, lineHeight = 24.sp,
-                    )
-                    Spacer(Modifier.height(24.dp))
-                    Row(
-                        Modifier.fillMaxWidth().background(Color.White, RoundedCornerShape(20.dp)).padding(14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Box(Modifier.size(48.dp).background(Color(0xFFDCE3FF), RoundedCornerShape(14.dp)), contentAlignment = Alignment.Center) {
-                            TermsIcon(R.drawable.auth_terms_protection, 17, 22)
-                            Box(Modifier.align(Alignment.BottomEnd).offset(x = 3.dp, y = 3.dp)
-                                .size(14.dp).background(Color.White, CircleShape), contentAlignment = Alignment.Center) {
-                                TermsIcon(R.drawable.auth_terms_badge, 10, 10)
-                            }
-                        }
-                        Column(Modifier.weight(1f).padding(start = 14.dp)) {
-                            Text(
-                                "금융 사기 & 보이스피싱 자동 차단", color = TermsColors.Ink,
-                                fontSize = 16.sp, lineHeight = 22.sp,
-                            )
-                            Spacer(Modifier.height(4.dp))
-                            Text(
-                                "안심 탐지 기능을 위해 꼭 필요한 기본 필수 약관이에요.", color = TermsColors.Body,
-                                fontSize = 14.sp, lineHeight = 20.sp,
-                            )
-                        }
-                    }
                     Spacer(Modifier.height(24.dp))
                     Row(
                         Modifier.fillMaxWidth().heightIn(min = 72.dp)
@@ -157,23 +128,6 @@ fun SignUpTermsScreen(
                             term, state.selected(term), { onTermChange(term, it) }, { onShowTerm(term) },
                             documents?.find { it.type == term }?.title ?: term.title,
                         )
-                    }
-                    Spacer(Modifier.height(24.dp))
-                    if (documents == null) Row(
-                        Modifier.fillMaxWidth().background(Color(0xFFE9EEFB), RoundedCornerShape(16.dp)).padding(16.dp),
-                        verticalAlignment = Alignment.Top,
-                    ) {
-                        TermsIcon(R.drawable.auth_terms_notice, 13, 20)
-                        Column(Modifier.weight(1f).padding(start = 12.dp)) {
-                            Text(
-                                "불필요한 마케팅 알림은 보내지 않습니다", color = TermsColors.Ink,
-                                fontSize = 16.sp, lineHeight = 22.sp,
-                            )
-                            Spacer(Modifier.height(2.dp))
-                            Text("든든이는 안전 탐지 및 위기 보호 목적 외 광고성 마케팅 정보 수신을 강제하지 않습니다.",
-                                color = TermsColors.Body, fontSize = 14.sp,
-                                lineHeight = 20.sp)
-                        }
                     }
                 }
             }
