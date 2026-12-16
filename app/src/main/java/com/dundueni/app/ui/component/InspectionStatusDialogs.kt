@@ -311,7 +311,7 @@ private fun InspectionLimitContent(onUpgrade: () -> Unit, onLater: () -> Unit) {
             Spacer(Modifier.height(12.dp))
             Text(
                 text = buildAnnotatedString {
-                    append("이 기기의 이번 달 화면·사진 검사 ")
+                    append("이 기기의 이번 달 화면·이미지 검사 ")
                     withStyle(SpanStyle(
                         color = PrimaryMidnight,
                         fontWeight = FontWeight.Bold,

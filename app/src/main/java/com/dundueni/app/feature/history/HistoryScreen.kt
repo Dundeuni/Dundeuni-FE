@@ -310,7 +310,7 @@ private fun HistoryFilters(selected: String, records: List<HistoryRecord>, easy:
         null to "전체",
         HistoryType.SCREEN to "화면 검사",
         HistoryType.TEXT to "문자 검사",
-        HistoryType.IMAGE to "사진 검사",
+        HistoryType.IMAGE to "이미지 검사",
         HistoryType.PHONE to "전화번호 검사",
         HistoryType.UNKNOWN to "기타 검사",
     )

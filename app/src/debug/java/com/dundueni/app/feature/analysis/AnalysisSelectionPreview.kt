@@ -72,7 +72,7 @@ private fun EasyScreenNoPhotoCandidatesPreview() = SelectionPreview(
     easyMode = true,
 )
 
-@Preview(name = "사진 검사 · 쉬운 모드 · 전체 이미지 선택", widthDp = 390, heightDp = 1200, showBackground = true)
+@Preview(name = "이미지 검사 · 쉬운 모드 · 전체 이미지 선택", widthDp = 390, heightDp = 1200, showBackground = true)
 @Composable
 private fun EasyWholeImageSelectionPreview() = SelectionPreview(
     withCandidates = true,
@@ -80,7 +80,7 @@ private fun EasyWholeImageSelectionPreview() = SelectionPreview(
     easyMode = true,
 )
 
-@Preview(name = "사진 검사 · 쉬운 모드 · 사진 부분 선택", widthDp = 390, heightDp = 1200, showBackground = true)
+@Preview(name = "이미지 검사 · 쉬운 모드 · 사진 부분 선택", widthDp = 390, heightDp = 1200, showBackground = true)
 @Composable
 private fun EasyPhotoRegionSelectionPreview() = SelectionPreview(
     withCandidates = true,
@@ -88,7 +88,7 @@ private fun EasyPhotoRegionSelectionPreview() = SelectionPreview(
     easyMode = true,
 )
 
-@Preview(name = "사진 검사 · 쉬운 모드 · 사진 후보 없음", widthDp = 390, heightDp = 1200, showBackground = true)
+@Preview(name = "이미지 검사 · 쉬운 모드 · 사진 후보 없음", widthDp = 390, heightDp = 1200, showBackground = true)
 @Composable
 private fun EasyPhotoNoCandidatesPreview() = SelectionPreview(withCandidates = false, easyMode = true)
 

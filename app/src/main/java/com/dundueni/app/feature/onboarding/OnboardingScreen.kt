@@ -190,7 +190,7 @@ private fun InspectionGuidePage() {
             )
             InspectionFeature(
                 icon = "image",
-                title = "사진 검사",
+                title = "이미지 검사",
                 description = "갤러리에서 선택한 사진 한 장을 분석해요.",
                 modifier = Modifier.weight(1f),
             )

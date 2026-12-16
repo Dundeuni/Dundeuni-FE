@@ -216,7 +216,7 @@ fun HomeScreen(
                 Spacer(Modifier.height(9.dp))
                 RecentHistoryCard(recentHistory, openRecent, ::retryRecent)
                 Spacer(Modifier.height(22.dp))
-                SectionTitle("이 기기의 이번 달 화면·사진 검사")
+                SectionTitle("이 기기의 이번 달 화면·이미지 검사")
                 Spacer(Modifier.height(10.dp))
                 Surface(shape = RoundedCornerShape(16.dp), color = Color.White, shadowElevation = 1.dp) {
                     Column(Modifier.fillMaxWidth().padding(16.dp)) {
@@ -745,7 +745,7 @@ private fun EasyHomeContent(
     Spacer(Modifier.height(12.dp))
     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         EasyScanCard("screen", "화면 즉시 검사", "보고 있는 화면 분석", Modifier.weight(1f), onScreen)
-        EasyScanCard("image", "사진·이미지 검사", "받은 사진 확인", Modifier.weight(1f), onImage)
+        EasyScanCard("image", "이미지 검사", "받은 사진 확인", Modifier.weight(1f), onImage)
     }
     Spacer(Modifier.height(12.dp))
     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -767,7 +767,7 @@ private fun EasyHomeContent(
     }
     RecentHistoryCard(history, onRecord, onRetry)
     Spacer(Modifier.height(20.dp))
-    Text("이 기기의 이번 달 남은 화면·사진 검사 $remaining/${BasicInspectionQuota.LIMIT}회", color = HomeInk, fontSize = 20.sp)
+    Text("이 기기의 이번 달 남은 화면·이미지 검사 $remaining/${BasicInspectionQuota.LIMIT}회", color = HomeInk, fontSize = 20.sp)
     Spacer(Modifier.height(12.dp))
     DundueniButton(text = "업그레이드", onClick = onMembership, modifier = Modifier.fillMaxWidth(), type = DundueniButtonType.SECONDARY)
 }

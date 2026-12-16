@@ -192,7 +192,7 @@ fun PaymentScreen(remaining: Int, onClose: () -> Unit, initialAnnual: Boolean = 
                 price = "0원",
                 description = "평생 무료",
                 benefits = listOf(
-                    AnnotatedString("화면·사진 검사 월 ${BasicInspectionQuota.LIMIT}회"),
+                    AnnotatedString("화면·이미지 검사 월 ${BasicInspectionQuota.LIMIT}회"),
                     AnnotatedString("의심 스미싱 문자 키워드 감지"),
                     AnnotatedString("비상 안심 보호자 1명 등록"),
                 ),
@@ -249,7 +249,7 @@ fun PaymentScreen(remaining: Int, onClose: () -> Unit, initialAnnual: Boolean = 
                     fontWeight = FontWeight.Bold,
                 )
                 Text(
-                    "베이직 화면·사진 검사는 이 기기에서 월 ${BasicInspectionQuota.LIMIT}회를 함께 사용해요.",
+                    "베이직 화면·이미지 검사는 이 기기에서 월 ${BasicInspectionQuota.LIMIT}회를 함께 사용해요.",
                     color = SecondaryInk,
                     style = detailStyle,
                 )
@@ -295,7 +295,7 @@ fun PaymentScreen(remaining: Int, onClose: () -> Unit, initialAnnual: Boolean = 
             text = {
                 Text(
                     when (dialog) {
-                        "basic" -> "이번 달 베이직 화면·사진 검사가 $remaining/${BasicInspectionQuota.LIMIT}회 남아 있어요."
+                        "basic" -> "이번 달 베이직 화면·이미지 검사가 $remaining/${BasicInspectionQuota.LIMIT}회 남아 있어요."
                         "privacy" -> "해당 문서가 아직 앱에 연결되지 않았어요."
                         else -> {
                             val plan = if (selectedPlan == "family") "Family (가족 플랜)" else "Pro (개인 플랜)"
