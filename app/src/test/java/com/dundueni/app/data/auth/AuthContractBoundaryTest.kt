@@ -49,7 +49,7 @@ class AuthContractBoundaryTest {
 
     @Test fun signupRejectsWrongJsonTypesAndAcceptsValidTokens() =
         verifyTokenResponseTypes("/api/auth/signup", status = 201, code = "AUTH201") {
-            it.signUp("qa@example.test", "synthetic-password", "QA")
+            it.signUp("qa@example.test", "synthetic-password", "QA", "b".repeat(64))
         }
 
     @Test fun refreshRejectsWrongJsonTypesAndAcceptsValidTokens() =

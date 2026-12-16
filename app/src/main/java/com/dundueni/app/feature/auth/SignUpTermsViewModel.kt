@@ -2,7 +2,6 @@ package com.dundueni.app.feature.auth
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.dundueni.app.data.remote.dto.TermAgreement
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -53,7 +52,7 @@ class SignUpTermsViewModel(private val gateway: TermsGateway) : ViewModel() {
         val current = state.value
         if (!current.ready || !current.selection.canContinue) return null
         SignUpFlowMemory.remove(flowId)
-        return SignUpFlowMemory.create(current.terms.map { TermAgreement(it.id, it.version, current.selection.selected(it.type)) })
+        return SignUpFlowMemory.create(current.selection)
             .also { flowId = it }
     }
     override fun onCleared() { SignUpFlowMemory.remove(flowId) }

@@ -52,22 +52,35 @@ fun SignUpCredentialsScreen(
     onProfile: () -> Unit,
     demo: Boolean = false,
     onEmailChange: ((String) -> Unit)? = null,
+    onReverify: () -> Unit = onBack,
+    onLogin: () -> Unit = onBack,
 ) {
     val font = FontFamily(Font(R.font.pretendard_medium))
     val focus = LocalFocusManager.current
     val keyboardVisible = WindowInsets.isImeVisible
     val submit = { focus.clearFocus(); onSubmit() }
-    val enabled = !state.submitting && !state.completed && !state.savingSession
+    val recoveryRequired = state.needsVerification || state.signupUnconfirmed
+    val enabled = !state.submitting && !state.completed && !state.savingSession && !recoveryRequired
     CompositionLocalProvider(LocalTextStyle provides MaterialTheme.typography.bodyMedium.copy(fontFamily = font, letterSpacing = 0.sp)) {
         Scaffold(Modifier.fillMaxSize().safeDrawingPadding().imePadding(), containerColor = TermsColors.Background,
             topBar = { TermsHeader(onBack, "본인 인증으로 돌아가기", compact = keyboardVisible, easy = true) },
             bottomBar = {
                 Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp)
                     .padding(top = if (keyboardVisible) 8.dp else 16.dp, bottom = if (keyboardVisible) 8.dp else 40.dp)) {
-                    CredentialsButton(
-                        if (state.submitting) "가입 처리 중" else if (state.savingSession) "로그인 정보 저장 재시도" else "회원가입 완료하기",
-                        state.canSubmit, submit, compact = keyboardVisible, easy = true,
-                    )
+                    if (recoveryRequired) {
+                        state.message?.let { CredentialsMessage(it, true, easy = true) }
+                        Spacer(Modifier.height(8.dp))
+                        CredentialsButton(
+                            if (state.needsVerification) "이메일 다시 인증하기" else "로그인으로 돌아가기",
+                            true, if (state.needsVerification) onReverify else onLogin,
+                            compact = keyboardVisible, easy = true,
+                        )
+                    } else {
+                        CredentialsButton(
+                            if (state.submitting) "가입 처리 중" else if (state.savingSession) "로그인 정보 저장 재시도" else "회원가입 완료하기",
+                            state.canSubmit, submit, compact = keyboardVisible, easy = true,
+                        )
+                    }
                     if (demo && !keyboardVisible) Text("UI 테스트 · 실제 계정 생성 없음", Modifier.padding(top = 8.dp), color = TermsColors.Muted, fontSize = 11.sp)
                 }
             },
@@ -164,7 +177,7 @@ fun SignUpCredentialsScreen(
                         enabled, font, null, valid = state.nicknameValidationError == null,
                         onDone = submit, easy = true)
                     state.nicknameError?.let { CredentialsMessage(it, true, easy = true) }
-                    state.message?.let { CredentialsMessage(it, true, easy = true) }
+                    if (!recoveryRequired) state.message?.let { CredentialsMessage(it, true, easy = true) }
                 }
             }
         }

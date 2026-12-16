@@ -10,9 +10,8 @@ import retrofit2.http.POST
 
 /** Paths are relative to the server origin. */
 object AuthApiPaths {
-    // TODO(BE_CONTRACT): detail uses email-codes; the API index uses email/code.
-    const val EMAIL_CODES = "api/auth/email-codes"
-    const val VERIFY_EMAIL_CODE = "api/auth/email-codes/verify"
+    const val EMAIL_CODES = "api/auth/email/send-code"
+    const val VERIFY_EMAIL_CODE = "api/auth/email/verify-code"
     const val SIGNUP = "api/auth/signup"
     const val LOGIN = "api/auth/login"
     const val REFRESH = "api/auth/refresh"
@@ -37,15 +36,11 @@ interface AuthApiService {
     @POST(AuthApiPaths.LOGOUT)
     suspend fun logout(@Header("Authorization") authorization: String): Response<PreparedApiEnvelope<JsonElement>>
 
-    // The existing PB-09 screen gateway still uses the draft contract.
     @POST(AuthApiPaths.EMAIL_CODES)
     suspend fun sendEmailCode(@Body request: EmailCodeRequest): Response<AuthEnvelope<EmailCodeResult>>
 
     @POST(AuthApiPaths.VERIFY_EMAIL_CODE)
     suspend fun verifyEmailCode(@Body request: VerifyEmailCodeRequest): Response<AuthEnvelope<VerifyEmailCodeResult>>
-
-    @POST(AuthApiPaths.SIGNUP)
-    suspend fun signUp(@Body request: SignUpRequest): Response<AuthEnvelope<AuthTokenResult>>
 
     @POST(AuthApiPaths.LOGIN)
     suspend fun login(@Body request: LoginRequest): Response<AuthEnvelope<AuthTokenResult>>

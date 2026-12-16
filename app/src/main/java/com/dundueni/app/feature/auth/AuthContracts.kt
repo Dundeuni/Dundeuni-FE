@@ -1,7 +1,5 @@
 package com.dundueni.app.feature.auth
 
-import com.dundueni.app.data.remote.dto.TermAgreement
-
 enum class AuthFailure(val message: String) {
     INVALID_REQUEST("입력 정보를 확인해 주세요."),
     RATE_LIMITED("요청이 너무 많습니다. 잠시 후 다시 시도해 주세요."),
@@ -10,7 +8,8 @@ enum class AuthFailure(val message: String) {
     NETWORK("연결하지 못했습니다. 다시 시도해 주세요."),
     CONTRACT("응답을 확인하지 못했습니다. 잠시 후 다시 시도해 주세요."),
     EMAIL_TAKEN("이미 가입된 이메일입니다. 로그인해 주세요."),
-    TERMS_REQUIRED("필수 약관을 확인하고 다시 동의해 주세요."),
+    CODE_INVALID("번호가 틀렸거나 만료됐거나 확인 가능 횟수를 넘겼을 수 있습니다. 번호를 확인하거나 새 번호를 받아 주세요."),
+    VERIFICATION_INVALID("가입에 필요한 인증을 확인할 수 없습니다. 이메일을 다시 인증해 주세요."),
     VERIFICATION_EXPIRED("인증이 만료되었습니다. 이메일 인증을 다시 진행해 주세요."),
 }
 
@@ -30,10 +29,13 @@ class SignUpAuthorization(
     val email: String,
     val token: String,
     val expiresAtElapsedMillis: Long,
-    val agreements: List<TermAgreement>,
 )
 
-/** Draft policy is isolated from the older preview/reset design. */
+internal fun isEmailVerificationToken(value: String): Boolean = emailVerificationTokenPattern.matches(value)
+
+private val emailVerificationTokenPattern = Regex("[a-f0-9]{64}")
+
+/** Signup and password reset use separate input policies. */
 enum class AuthInputPolicy(
     val passwordMax: Int,
     val nicknameMax: Int,

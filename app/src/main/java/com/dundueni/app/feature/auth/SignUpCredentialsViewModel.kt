@@ -12,7 +12,6 @@ import kotlinx.coroutines.ensureActive
 
 class SignUpCredentialsViewModel(
     email: String,
-    private val marketingAgreed: Boolean,
     private val submitter: SignUpSubmitter,
     policy: AuthInputPolicy = AuthInputPolicy.PREVIEW_RESET,
     private val saveSession: (AuthSession) -> Unit,
@@ -21,7 +20,9 @@ class SignUpCredentialsViewModel(
     private val state = MutableStateFlow(SignUpCredentialsUiState(email = email, policy = policy))
     private var pendingSession: AuthSession? = null
     val uiState = state.asStateFlow()
-    private val editable get() = !state.value.submitting && !state.value.completed && !state.value.savingSession
+    private val editable get() = with(state.value) {
+        !submitting && !completed && !savingSession && !needsVerification && !signupUnconfirmed
+    }
 
     fun changeEmail(value: String) { if (editable) state.update { it.copy(email = value, emailTouched = true, message = null) } }
 
@@ -38,15 +39,20 @@ class SignUpCredentialsViewModel(
         state.update { it.copy(emailTouched = true, passwordTouched = true, confirmationTouched = true, nicknameTouched = true) }
         if (!state.value.canSubmit) return
         val input = state.value
+        commitSession = try {
+            beginSessionCommit?.invoke()
+        } catch (_: Exception) {
+            state.update { it.copy(message = "로그인을 준비하지 못했습니다. 다시 시도해 주세요.") }
+            return
+        }
         state.update { it.copy(submitting = true, message = null) }
-        commitSession = beginSessionCommit?.invoke()
         viewModelScope.launch {
             val outcome = try {
-                submitter.submit(input.normalizedEmail, input.password, input.normalizedNickname, marketingAgreed)
+                submitter.submit(input.normalizedEmail, input.password, input.normalizedNickname)
             } catch (cancelled: CancellationException) {
                 state.update { it.copy(submitting = false) }
                 throw cancelled
-            } catch (_: Exception) { SignUpOutcome.Failed }
+            } catch (_: Exception) { SignUpOutcome.Unconfirmed }
             ensureActive()
             if (outcome is SignUpOutcome.Authenticated) {
                 pendingSession = outcome.session
@@ -54,13 +60,24 @@ class SignUpCredentialsViewModel(
                 persistSession()
                 return@launch
             }
+            commitSession = null
             state.update {
                 when (outcome) {
                     is SignUpOutcome.Authenticated -> error("Handled above")
-                    is SignUpOutcome.Rejected -> it.copy(submitting = false, message = outcome.reason.message)
+                    is SignUpOutcome.Rejected -> when (outcome.reason) {
+                        AuthFailure.VERIFICATION_EXPIRED, AuthFailure.VERIFICATION_INVALID -> it.copy(
+                            submitting = false, needsVerification = true, message = outcome.reason.message,
+                            password = "", confirmation = "", passwordVisible = false,
+                        )
+                        else -> it.copy(submitting = false, message = outcome.reason.message)
+                    }
                     SignUpOutcome.Unavailable -> it.copy(submitting = false, message = "회원가입 연결을 준비 중입니다.")
                     SignUpOutcome.NicknameTaken -> it.copy(submitting = false, serverNicknameError = "이미 사용 중인 닉네임입니다.")
-                    SignUpOutcome.Failed -> it.copy(submitting = false, message = "회원가입을 완료하지 못했습니다. 다시 시도해 주세요.")
+                    SignUpOutcome.Unconfirmed -> it.copy(
+                        submitting = false, signupUnconfirmed = true,
+                        password = "", confirmation = "", passwordVisible = false,
+                        message = "가입 결과를 확인하지 못했습니다. 설정한 비밀번호로 로그인해 보세요.",
+                    )
                 }
             }
         }

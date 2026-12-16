@@ -21,8 +21,13 @@ class AuthRepository(
     private val api: AuthApiService,
     private val nowMillis: () -> Long = System::currentTimeMillis,
 ) {
-    suspend fun signUp(email: String, password: String, nickname: String): AuthTokens =
-        api.signUpLocal(LocalSignUpRequest(email, password, nickname))
+    suspend fun signUp(
+        email: String,
+        password: String,
+        nickname: String,
+        emailVerificationToken: String,
+    ): AuthTokens =
+        api.signUpLocal(LocalSignUpRequest(email, password, nickname, emailVerificationToken))
             .requireResult(201, "AUTH201").toAuthTokens()
 
     suspend fun login(email: String, password: String): AuthTokens =

@@ -18,9 +18,11 @@ data class SignUpCredentialsUiState(
     val policy: AuthInputPolicy = AuthInputPolicy.PREVIEW_RESET,
     val savingSession: Boolean = false,
     val emailTouched: Boolean = false,
+    val needsVerification: Boolean = false,
+    val signupUnconfirmed: Boolean = false,
 ) {
     private val isLocalSignUp get() = policy == AuthInputPolicy.LOCAL
-    val normalizedEmail get() = if (isLocalSignUp) email.trimForSignup().lowercase() else email
+    val normalizedEmail get() = if (isLocalSignUp) email.normalizedSignUpEmail() else email
     val normalizedNickname get() = if (isLocalSignUp) nickname.trimForSignup() else nickname.trim()
     val lengthSatisfied get() = (if (isLocalSignUp) password.signupLength() else password.length) in policy.passwordMin..policy.passwordMax
     val combinationSatisfied get() = !policy.requiresCombination || (password.any { it in 'a'..'z' || it in 'A'..'Z' } && password.any { it in '0'..'9' })
@@ -52,13 +54,15 @@ data class SignUpCredentialsUiState(
     }
     val nicknameError get() = if (nicknameTouched) nicknameValidationError else serverNicknameError
 
-    val canSubmit get() = !submitting && !completed && (
+    val canSubmit get() = !submitting && !completed && !needsVerification && !signupUnconfirmed && (
         savingSession || (emailValidationError == null && lengthSatisfied && combinationSatisfied &&
             passwordsMatch && nicknameValidationError == null)
         )
 
     override fun toString() = "SignUpCredentialsUiState(submitting=$submitting, completed=$completed, savingSession=$savingSession)"
 }
+
+internal fun String.normalizedSignUpEmail() = trimForSignup().lowercase()
 
 private fun String.trimForSignup() = trim { it in '\t'..'\r' || it == '\uFEFF' || Character.isSpaceChar(it) }
 
@@ -70,11 +74,11 @@ private val presentationSequence = Regex("[^\\uFE0E\\uFE0F][\\uFE0E\\uFE0F]")
 sealed interface SignUpOutcome {
     data object Unavailable : SignUpOutcome
     data object NicknameTaken : SignUpOutcome
-    data object Failed : SignUpOutcome
+    data object Unconfirmed : SignUpOutcome
     data class Authenticated(val session: AuthSession) : SignUpOutcome
     data class Rejected(val reason: AuthFailure) : SignUpOutcome
 }
 
 fun interface SignUpSubmitter {
-    suspend fun submit(email: String, password: String, nickname: String, marketingAgreed: Boolean): SignUpOutcome
+    suspend fun submit(email: String, password: String, nickname: String): SignUpOutcome
 }

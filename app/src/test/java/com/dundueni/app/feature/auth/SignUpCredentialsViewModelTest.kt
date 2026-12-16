@@ -19,7 +19,7 @@ class SignUpCredentialsViewModelTest {
     @Before fun setUp() { Dispatchers.setMain(dispatcher) }
     @After fun tearDown() { store.clear(); Dispatchers.resetMain() }
     private fun model(policy: AuthInputPolicy = AuthInputPolicy.PREVIEW_RESET, submitter: SignUpSubmitter) =
-        SignUpCredentialsViewModel("example@kau.kr", false, submitter, policy, saveSession = {})
+        SignUpCredentialsViewModel("example@kau.kr", submitter, policy, saveSession = {})
             .also { store.put("credentials", it) }
 
     @Test fun passwordLengthCombinationAndMatchingAreRequiredButSpecialCharacterIsOptional() {
@@ -45,12 +45,11 @@ class SignUpCredentialsViewModelTest {
     @Test fun pendingRegistrationBlocksDuplicateCallsAndCompletionClearsPasswords() = runTest {
         val response = CompletableDeferred<SignUpOutcome>()
         var calls = 0
-        val vm = model(AuthInputPolicy.LOCAL) { email, password, nickname, marketing ->
+        val vm = model(AuthInputPolicy.LOCAL) { email, password, nickname ->
             calls++
             assertEquals("example@kau.kr", email)
             assertEquals(" ValidPass123! ", password)
             assertEquals("tester", nickname)
-            assertFalse(marketing)
             response.await()
         }
         vm.changeEmail("  EXAMPLE@KAU.KR ")
@@ -77,7 +76,7 @@ class SignUpCredentialsViewModelTest {
 
     @Test fun invalidFormDoesNotSubmitAndUnavailableApiDoesNotComplete() = runTest {
         var calls = 0
-        val vm = model { _, _, _, _ -> calls++; SignUpOutcome.Unavailable }
+        val vm = model { _, _, _ -> calls++; SignUpOutcome.Unavailable }
         vm.submit(); runCurrent()
         assertEquals(0, calls)
         assertNotNull(vm.uiState.value.passwordError)
@@ -86,5 +85,24 @@ class SignUpCredentialsViewModelTest {
         assertFalse(vm.uiState.value.completed)
         assertFalse(vm.uiState.value.submitting)
         assertEquals("회원가입 연결을 준비 중입니다.", vm.uiState.value.message)
+    }
+
+    @Test fun unconfirmedSignupDoesNotSendAnotherRequest() = runTest {
+        var calls = 0
+        val vm = model(AuthInputPolicy.LOCAL) { _, _, _ ->
+            calls++
+            SignUpOutcome.Unconfirmed
+        }
+        vm.changePassword("abcdefghij")
+        vm.changeConfirmation("abcdefghij")
+        vm.changeNickname("tester")
+        vm.submit()
+        runCurrent()
+        assertTrue(vm.uiState.value.signupUnconfirmed)
+        assertFalse(vm.uiState.value.canSubmit)
+        assertEquals("", vm.uiState.value.password)
+        vm.submit()
+        runCurrent()
+        assertEquals(1, calls)
     }
 }

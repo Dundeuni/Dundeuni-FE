@@ -14,7 +14,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.dundueni.app.MainActivity
 import com.dundueni.app.data.auth.AuthDependencies
 import com.dundueni.app.data.auth.AuthSessionRuntime
-import com.dundueni.app.data.auth.HttpSignUpSubmitter
 import com.dundueni.app.ui.theme.DundueniFETheme
 
 class SignUpCredentialsActivity : ComponentActivity() {
@@ -30,10 +29,7 @@ class SignUpCredentialsActivity : ComponentActivity() {
                 @Suppress("UNCHECKED_CAST")
                 return SignUpCredentialsViewModel(
                     email = authorization()?.email.orEmpty(),
-                    marketingAgreed = intent.getBooleanExtra("marketing_agreed", false),
-                    submitter = AuthDependencies.http?.let { gateway ->
-                        HttpSignUpSubmitter(gateway, authorization, { SignUpFlowMemory.clearVerification(flowId) })
-                    } ?: SignUpSubmitter { _, _, _, _ -> SignUpOutcome.Unavailable },
+                    submitter = AuthDependencies.signUpSubmitter(flowId),
                     policy = AuthInputPolicy.LOCAL,
                     saveSession = { error("Missing authentication attempt") },
                     beginSessionCommit = { AuthSessionRuntime.beginAuthentication(applicationContext)::save },
@@ -41,13 +37,10 @@ class SignUpCredentialsActivity : ComponentActivity() {
             }
         })[SignUpCredentialsViewModel::class.java]
         val state = viewModel.uiState.value
-        if (!state.completed && !state.submitting && !state.savingSession && authorization() == null) {
-            if (!SignUpFlowMemory.contains(flowId)) {
-                startActivity(Intent(this, SignUpTermsActivity::class.java).addFlags(
-                    Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP,
-                ))
-            }
-            finish()
+        if (!state.completed && !state.submitting && !state.savingSession &&
+            !state.signupUnconfirmed && authorization() == null
+        ) {
+            returnToVerification(flowId)
             return
         }
         setContent {
@@ -69,9 +62,29 @@ class SignUpCredentialsActivity : ComponentActivity() {
                         finish()
                     },
                     onProfile = { Toast.makeText(this, "프로필·보호자 설정 기능을 준비 중입니다.", Toast.LENGTH_SHORT).show() },
+                    onReverify = { returnToVerification(flowId) },
+                    onLogin = {
+                        SignUpFlowMemory.remove(flowId)
+                        startActivity(Intent(this, LoginActivity::class.java).addFlags(
+                            Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP,
+                        ))
+                        finish()
+                    },
                 )
             }
         }
     }
 
+    private fun returnToVerification(flowId: String?) {
+        val destination = if (SignUpFlowMemory.contains(flowId)) {
+            EmailVerificationActivity::class.java
+        } else {
+            SignUpTermsActivity::class.java
+        }
+        startActivity(Intent(this, destination).apply {
+            putExtra(SignUpFlowMemory.EXTRA_FLOW_ID, flowId)
+            addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        })
+        finish()
+    }
 }

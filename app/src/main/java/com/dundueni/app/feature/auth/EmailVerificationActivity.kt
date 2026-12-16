@@ -24,8 +24,7 @@ class EmailVerificationActivity : ComponentActivity() {
         enableEdgeToEdge()
         val demo = BuildConfig.DEBUG && intent.getBooleanExtra(EXTRA_DEMO, false)
         val flowId = intent.getStringExtra(SignUpFlowMemory.EXTRA_FLOW_ID)
-        val unavailable = !demo && flowId == null
-        if (!demo && !unavailable && !SignUpFlowMemory.contains(flowId)) {
+        if (!demo && !SignUpFlowMemory.contains(flowId)) {
             startActivity(Intent(this, SignUpTermsActivity::class.java).addFlags(
                 Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP,
             ))
@@ -40,7 +39,11 @@ class EmailVerificationActivity : ComponentActivity() {
             override fun <T : ViewModel> create(modelClass: Class<T>): T {
                 require(modelClass == EmailVerificationViewModel::class.java)
                 @Suppress("UNCHECKED_CAST")
-                return EmailVerificationViewModel(gateway) as T
+                return EmailVerificationViewModel(
+                    gateway = gateway,
+                    signup = !demo,
+                    onSignUpGrantInvalidated = { SignUpFlowMemory.clearVerification(flowId) },
+                ) as T
             }
         })[EmailVerificationViewModel::class.java]
         setContent {
@@ -49,7 +52,10 @@ class EmailVerificationActivity : ComponentActivity() {
                     val observer = LifecycleEventObserver { _, event ->
                         if (event == Lifecycle.Event.ON_RESUME) {
                             viewModel.refreshTimer()
-                            if (!demo && viewModel.uiState.value.verified && !viewModel.uiState.value.navigationPending && SignUpFlowMemory.authorization(flowId) == null) viewModel.invalidateSignUpGrant()
+                            val state = viewModel.uiState.value
+                            if (!demo && state.verified && !state.navigationPending &&
+                                SignUpFlowMemory.authorization(flowId) == null
+                            ) viewModel.invalidateSignUpGrant()
                         }
                     }
                     lifecycle.addObserver(observer)
@@ -60,16 +66,15 @@ class EmailVerificationActivity : ComponentActivity() {
                     if (state.navigationPending) lifecycle.withResumed {
                         // 회전·백그라운드 복귀 후 현재 Activity에서 한 번만 이동한다.
                         if (viewModel.uiState.value.navigationPending) {
-                            if (!demo && !unavailable) {
+                            if (!demo) {
                                 val grant = viewModel.signUpGrant
-                                val email = viewModel.uiState.value.email.lowercase()
+                                val email = viewModel.uiState.value.email
                                 if (grant == null || !SignUpFlowMemory.verify(flowId, email, grant)) {
                                     viewModel.invalidateSignUpGrant()
                                     return@withResumed
                                 }
                                 startActivity(Intent(this@EmailVerificationActivity, SignUpCredentialsActivity::class.java).apply {
                                     putExtra(SignUpFlowMemory.EXTRA_FLOW_ID, flowId)
-                                    putExtra("marketing_agreed", intent.getBooleanExtra("marketing_agreed", false))
                                     addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
                                 })
                             }
@@ -77,13 +82,15 @@ class EmailVerificationActivity : ComponentActivity() {
                         }
                     }
                 }
-                EmailVerificationScreen(state, { value ->
-                    if (value != viewModel.uiState.value.email) SignUpFlowMemory.clearVerification(flowId)
-                    viewModel.changeEmail(value)
-                }, viewModel::changeCode,
-                    viewModel::sendCode, { viewModel.checkCode {} }, ::finish, demo, unavailable = unavailable)
+                EmailVerificationScreen(state, viewModel::changeEmail, viewModel::changeCode,
+                    viewModel::sendCode, { viewModel.checkCode {} }, ::finish, demo)
             }
         }
+    }
+
+    override fun onDestroy() {
+        if (isFinishing) SignUpFlowMemory.remove(intent.getStringExtra(SignUpFlowMemory.EXTRA_FLOW_ID))
+        super.onDestroy()
     }
 
     companion object { const val EXTRA_DEMO = "auth_ui_demo" }

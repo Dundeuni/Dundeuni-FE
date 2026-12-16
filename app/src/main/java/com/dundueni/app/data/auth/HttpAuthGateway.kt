@@ -4,6 +4,9 @@ import android.os.SystemClock
 import com.dundueni.app.data.remote.api.AuthApiService
 import com.dundueni.app.data.remote.dto.*
 import com.dundueni.app.feature.auth.*
+import com.dundueni.app.data.repository.AuthRepository
+import com.dundueni.app.data.repository.PreparedApiHttpException
+import com.dundueni.app.data.repository.PreparedApiProtocolException
 import com.google.gson.Gson
 import kotlinx.coroutines.CancellationException
 import retrofit2.Response
@@ -33,37 +36,27 @@ class HttpAuthGateway(
     catch (_: Exception) { LoginOutcome.Rejected(AuthFailure.CONTRACT) }
 
     override suspend fun sendCode(email: String): SendCodeOutcome = try {
-        val response = api.sendEmailCode(EmailCodeRequest(email))
-        val result = response.result(202, "AUTH202")
-        val id = requireNotNull(result.verificationId).also(::requireUuid)
-        val reference = response.serverTimeMillis()
-        val remaining = Instant.parse(result.expiresAt).toEpochMilli() - reference
-        val resend = (Instant.parse(result.resendAt).toEpochMilli() - reference).coerceAtLeast(0)
-        require(remaining > 0 && remaining <= Int.MAX_VALUE.toLong() * 1000 && resend <= Int.MAX_VALUE.toLong() * 1000)
-        SendCodeOutcome.Sent(id, ceil(remaining / 1000.0).toInt(),
-            resendAfterSeconds = ceil(resend / 1000.0).toInt(),
-            expiresAtElapsedMillis = elapsedMillis() + remaining,
-            resendAtElapsedMillis = elapsedMillis() + resend)
+        val result = api.sendEmailCode(EmailCodeRequest(email)).result(200, "AUTH200")
+        val expiresIn = requireNotNull(result.expiresIn).also { require(it > 0) }
+        val resendAfter = requireNotNull(result.resendAfter).also { require(it >= 0) }
+        SendCodeOutcome.Sent(validForSeconds = expiresIn, resendAfterSeconds = resendAfter)
     } catch (cancelled: CancellationException) { throw cancelled }
-    catch (failure: AuthHttpException) { SendCodeOutcome.Failed(failure.reason.message, failure.retryAfterSeconds) }
+    catch (failure: AuthHttpException) {
+        SendCodeOutcome.Failed(failure.emailFailure.message, failure.emailRetryAfter)
+    } catch (_: PreparedApiProtocolException) { SendCodeOutcome.Failed(AuthFailure.CONTRACT.message) }
     catch (_: IOException) { SendCodeOutcome.Failed(AuthFailure.NETWORK.message) }
     catch (_: Exception) { SendCodeOutcome.Failed(AuthFailure.CONTRACT.message) }
 
-    override suspend fun verifyCode(challengeId: String, code: String): VerifyCodeOutcome = try {
-        val response = api.verifyEmailCode(VerifyEmailCodeRequest(challengeId, code))
-        val result = response.result(200, "AUTH200")
-        val token = requireNotNull(result.emailVerificationToken).also { require(it.isNotBlank()) }
-        val remaining = Instant.parse(result.expiresAt).toEpochMilli() - response.serverTimeMillis()
-        require(remaining > 0)
-        VerifyCodeOutcome.VerifiedForSignUp(token, elapsedMillis() + remaining)
+    override suspend fun verifyCode(emailOrChallengeId: String, code: String): VerifyCodeOutcome = try {
+        val result = api.verifyEmailCode(VerifyEmailCodeRequest(emailOrChallengeId, code)).result(200, "AUTH200")
+        val token = requireNotNull(result.emailVerificationToken).also { require(isEmailVerificationToken(it)) }
+        val expiresIn = requireNotNull(result.expiresIn).also { require(it > 0) }
+        VerifyCodeOutcome.VerifiedForSignUp(token, elapsedMillis() + expiresIn * 1000L)
     } catch (cancelled: CancellationException) { throw cancelled }
     catch (failure: AuthHttpException) {
-        when {
-            failure.status == 422 && failure.apiCode == "AUTH422" -> VerifyCodeOutcome.Mismatch
-            failure.status == 410 && failure.apiCode == "AUTH410" -> VerifyCodeOutcome.Expired
-            else -> VerifyCodeOutcome.Failed(failure.reason, failure.retryAfterSeconds)
-        }
-    } catch (_: IOException) { VerifyCodeOutcome.Failed(AuthFailure.NETWORK) }
+        VerifyCodeOutcome.Failed(failure.emailFailure, failure.emailRetryAfter)
+    } catch (_: PreparedApiProtocolException) { VerifyCodeOutcome.Failed(AuthFailure.CONTRACT) }
+    catch (_: IOException) { VerifyCodeOutcome.Failed(AuthFailure.NETWORK) }
     catch (_: Exception) { VerifyCodeOutcome.Failed(AuthFailure.CONTRACT) }
 
     override suspend fun loadTerms(): TermsOutcome = try {
@@ -85,22 +78,6 @@ class HttpAuthGateway(
     catch (failure: AuthHttpException) { TermsOutcome.Failed(failure.reason) }
     catch (_: IOException) { TermsOutcome.Failed(AuthFailure.NETWORK) }
     catch (_: Exception) { TermsOutcome.Failed(AuthFailure.CONTRACT) }
-
-    suspend fun signUp(request: SignUpRequest): SignUpOutcome = try {
-        val result = api.signUp(request).result(201, "AUTH201")
-        // TODO(BE_CONTRACT): signup omits onboardingCompleted; new accounts start onboarding.
-        SignUpOutcome.Authenticated(result.session(request.email, false))
-    } catch (cancelled: CancellationException) { throw cancelled }
-    catch (failure: AuthHttpException) {
-        val reason = when {
-            failure.status == 409 && failure.apiCode == "AUTH409" -> AuthFailure.EMAIL_TAKEN
-            failure.status == 403 && failure.apiCode == "AUTH403" -> AuthFailure.TERMS_REQUIRED
-            failure.status == 410 && failure.apiCode == "AUTH410" -> AuthFailure.VERIFICATION_EXPIRED
-            else -> failure.reason
-        }
-        SignUpOutcome.Rejected(reason)
-    } catch (_: IOException) { SignUpOutcome.Rejected(AuthFailure.NETWORK) }
-    catch (_: Exception) { SignUpOutcome.Rejected(AuthFailure.CONTRACT) }
 
     private fun AuthTokenResult.session(expectedEmail: String, onboarding: Boolean): AuthSession {
         require(tokenType == "Bearer")
@@ -156,24 +133,63 @@ private class AuthHttpException(val status: Int, val apiCode: String?, val retry
         in 500..599 -> AuthFailure.SERVER
         else -> AuthFailure.CONTRACT
     }
+
+    val emailFailure: AuthFailure get() = when {
+        status == 400 && apiCode == "COMMON400" -> AuthFailure.INVALID_REQUEST
+        status == 400 && apiCode == "AUTH400" -> AuthFailure.CODE_INVALID
+        status == 429 && apiCode == "AUTH429" -> AuthFailure.RATE_LIMITED
+        status == 503 && apiCode == "AUTH503" -> AuthFailure.MAIL_UNAVAILABLE
+        status in 500..599 -> AuthFailure.SERVER
+        else -> AuthFailure.CONTRACT
+    }
+
+    val emailRetryAfter: Int? get() = retryAfterSeconds.takeIf { emailFailure == AuthFailure.RATE_LIMITED }
 }
 
-class HttpSignUpSubmitter(
-    private val gateway: HttpAuthGateway,
+internal class HttpSignUpSubmitter(
+    private val repository: AuthRepository?,
     private val authorization: () -> SignUpAuthorization?,
     private val consumeAuthorization: () -> Unit,
     private val elapsedMillis: () -> Long = SystemClock::elapsedRealtime,
 ) : SignUpSubmitter {
-    override suspend fun submit(email: String, password: String, nickname: String, marketingAgreed: Boolean): SignUpOutcome {
-        val grant = authorization() ?: return SignUpOutcome.Rejected(AuthFailure.VERIFICATION_EXPIRED)
-        if (grant.email != email || grant.token.isBlank() || grant.expiresAtElapsedMillis <= elapsedMillis()) {
-            consumeAuthorization()
-            return SignUpOutcome.Rejected(AuthFailure.VERIFICATION_EXPIRED)
+    override suspend fun submit(email: String, password: String, nickname: String): SignUpOutcome {
+        val grant = authorization() ?: return SignUpOutcome.Rejected(AuthFailure.VERIFICATION_INVALID)
+        val invalidGrant = when {
+            grant.expiresAtElapsedMillis <= elapsedMillis() -> AuthFailure.VERIFICATION_EXPIRED
+            grant.email != email || !isEmailVerificationToken(grant.token) -> AuthFailure.VERIFICATION_INVALID
+            else -> null
         }
-        if (grant.agreements.isEmpty() || grant.agreements.any { !it.agreed }) return SignUpOutcome.Rejected(AuthFailure.TERMS_REQUIRED)
-        // TODO(BE_CONTRACT): marketing/age have no fields in the draft; never invent term IDs.
-        val outcome = gateway.signUp(SignUpRequest(email, password, nickname, grant.token, grant.agreements))
-        if (outcome is SignUpOutcome.Authenticated || outcome == SignUpOutcome.Rejected(AuthFailure.VERIFICATION_EXPIRED)) consumeAuthorization()
+        if (invalidGrant != null) {
+            consumeAuthorization()
+            return SignUpOutcome.Rejected(invalidGrant)
+        }
+        val auth = repository ?: return SignUpOutcome.Unavailable
+        val outcome = try {
+            val result = auth.signUp(email, password, nickname, grant.token)
+            if (result.user.email != email) throw PreparedApiProtocolException("Unexpected signup user")
+            SignUpOutcome.Authenticated(result.session.copy(onboardingCompleted = false))
+        } catch (failure: PreparedApiHttpException) {
+            when {
+                failure.httpStatus == 400 && failure.apiCode == "AUTH400" ->
+                    SignUpOutcome.Rejected(AuthFailure.VERIFICATION_INVALID)
+                failure.httpStatus == 400 && failure.apiCode == "COMMON400" ->
+                    SignUpOutcome.Rejected(AuthFailure.INVALID_REQUEST)
+                failure.httpStatus == 409 && failure.apiCode == "AUTH409" ->
+                    SignUpOutcome.Rejected(AuthFailure.EMAIL_TAKEN)
+                failure.httpStatus == 429 && failure.apiCode == "AUTH429" ->
+                    SignUpOutcome.Rejected(AuthFailure.RATE_LIMITED)
+                else -> SignUpOutcome.Unconfirmed
+            }
+        } catch (cancelled: CancellationException) {
+            consumeAuthorization()
+            throw cancelled
+        } catch (_: Exception) {
+            SignUpOutcome.Unconfirmed
+        }
+        if (outcome is SignUpOutcome.Authenticated || outcome == SignUpOutcome.Unconfirmed ||
+            outcome == SignUpOutcome.Rejected(AuthFailure.VERIFICATION_INVALID) ||
+            outcome == SignUpOutcome.Rejected(AuthFailure.EMAIL_TAKEN)
+        ) consumeAuthorization()
         return outcome
     }
 }

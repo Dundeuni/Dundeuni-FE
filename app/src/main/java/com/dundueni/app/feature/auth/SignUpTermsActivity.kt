@@ -13,6 +13,13 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import com.dundueni.app.ui.theme.DundueniFETheme
 
 class SignUpTermsActivity : ComponentActivity() {
+    private var openingVerification = false
+
+    override fun onResume() {
+        super.onResume()
+        openingVerification = false
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -26,10 +33,12 @@ class SignUpTermsActivity : ComponentActivity() {
                     onAllChange = { state = state.setAll(it) },
                     onShowTerm = { detail = it },
                     onBack = ::finish,
-                    onNext = {
-                        if (state.canContinue) startActivity(Intent(this, EmailVerificationActivity::class.java).apply {
-                            putExtra("marketing_agreed", state.marketing)
-                            addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                    onNext = next@{
+                        if (openingVerification) return@next
+                        val flowId = SignUpFlowMemory.create(state) ?: return@next
+                        openingVerification = true
+                        startActivity(Intent(this, EmailVerificationActivity::class.java).apply {
+                            putExtra(SignUpFlowMemory.EXTRA_FLOW_ID, flowId)
                         })
                     },
                 )

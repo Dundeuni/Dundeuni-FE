@@ -136,7 +136,8 @@ fun EmailVerificationScreen(
                     val sendEnabled = !state.active && state.canSendCode
                     val emailField: @Composable (Modifier) -> Unit = { modifier ->
                         VerificationField(state.email, "이메일 입력", "이메일 주소", onEmailChange,
-                            modifier, !state.verified && !state.busy, state.emailError,
+                            modifier, (!state.verified || state.allowChangesAfterVerification) && !state.busy && !state.navigationPending,
+                            state.emailError,
                             KeyboardType.Email, font, if (state.active) ImeAction.Next else ImeAction.Done,
                             { focus.clearFocus(); onSendCode() }, fieldFontSize = 18)
                     }
@@ -178,7 +179,7 @@ fun EmailVerificationScreen(
                     state.codeError?.let { VerificationMessage(it, true) }
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
                         Box(Modifier.weight(1f)) { }
-                        if ((state.hasSentCode || passwordReset) && !state.verified) {
+                        if ((state.hasSentCode || passwordReset) && (!state.verified || state.allowChangesAfterVerification)) {
                             val resendSurface = Modifier.padding(top = 8.dp)
                                 .clip(RoundedCornerShape(8.dp)).background(TermsColors.LightBlue)
                             Row(
@@ -194,7 +195,7 @@ fun EmailVerificationScreen(
                             }
                         }
                     }
-                    state.notice?.let { VerificationMessage(it, !state.verified) }
+                    state.notice?.let { VerificationMessage(it, it != EMAIL_VERIFIED_NOTICE) }
                 }
             }
         }

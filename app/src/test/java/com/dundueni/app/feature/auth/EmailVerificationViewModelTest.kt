@@ -137,4 +137,53 @@ class EmailVerificationViewModelTest {
         vm.changeEmail("another@kau.kr")
         assertFalse(vm.uiState.value.navigationPending)
     }
+
+    @Test fun signupRequiresServerGrantAndResendClearsVerifiedState() = runTest {
+        val proof = "a".repeat(64)
+        var outcome: VerifyCodeOutcome = VerifyCodeOutcome.Verified
+        var grant: VerifyCodeOutcome.VerifiedForSignUp? = null
+        var sends = 0
+        val gateway = object : EmailVerificationGateway {
+            override suspend fun sendCode(email: String): SendCodeOutcome {
+                assertEquals("user@example.com", email)
+                sends++
+                return SendCodeOutcome.Sent(validForSeconds = 300, resendAfterSeconds = 60)
+            }
+
+            override suspend fun verifyCode(emailOrChallengeId: String, code: String): VerifyCodeOutcome {
+                assertEquals("user@example.com", emailOrChallengeId)
+                assertEquals("012345", code)
+                return outcome
+            }
+        }
+        val vm = EmailVerificationViewModel(gateway, signup = true, onSignUpGrantInvalidated = { grant = null }) {
+            clock + dispatcher.scheduler.currentTime
+        }.also { store.put("email", it) }
+        vm.changeEmail("  USER@EXAMPLE.COM ")
+        vm.sendCode()
+        runCurrent()
+        vm.changeCode("012345")
+        vm.checkCode { fail("Navigated without an email verification grant") }
+        runCurrent()
+        assertFalse(vm.uiState.value.navigationPending)
+
+        outcome = VerifyCodeOutcome.VerifiedForSignUp(proof, 600_000)
+        vm.checkCode { grant = vm.signUpGrant }
+        runCurrent()
+        assertNotNull(grant)
+        assertTrue(vm.uiState.value.navigationPending)
+        vm.consumeNavigation()
+        vm.sendCode()
+        runCurrent()
+        assertEquals(1, sends)
+
+        clock = 60_000
+        vm.sendCode()
+        runCurrent()
+        assertEquals(2, sends)
+        assertNull(grant)
+        assertNull(vm.signUpGrant)
+        assertFalse(vm.uiState.value.verified)
+        assertFalse(vm.uiState.value.navigationPending)
+    }
 }

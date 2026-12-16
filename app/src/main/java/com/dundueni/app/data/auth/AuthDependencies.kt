@@ -22,9 +22,11 @@ object AuthDependencies {
     private val authApi by lazy { backendOrigin?.let { RetrofitClient(it).authApiService } }
     internal val authRepository by lazy { authApi?.let { AuthRepository(it) } }
 
+    private val backendGateway by lazy { authApi?.let { HttpAuthGateway(it) } }
+
     val http: HttpAuthGateway? by lazy {
         if (isHttpConfiguration(BuildConfig.AUTH_API_MODE, BuildConfig.AUTH_API_BASE_URL)) {
-            authApi?.let { HttpAuthGateway(it) }
+            backendGateway
         } else null
     }
 
@@ -52,31 +54,14 @@ object AuthDependencies {
     internal suspend fun refreshSession(refreshToken: String): AuthSession? =
         authRepository?.refresh(refreshToken)?.session
 
-    fun emailGateway(): EmailVerificationGateway = http ?: UnconnectedEmailGateway
+    fun emailGateway(): EmailVerificationGateway = backendGateway ?: UnconnectedEmailGateway
     fun termsGateway(): TermsGateway = http ?: TermsGateway { TermsOutcome.Unavailable }
 
-    fun signUpSubmitter(): SignUpSubmitter = SignUpSubmitter { email, password, nickname, _ ->
-        val repository = authRepository ?: return@SignUpSubmitter SignUpOutcome.Unavailable
-        try {
-            val result = repository.signUp(email, password, nickname)
-            SignUpOutcome.Authenticated(result.session.copy(onboardingCompleted = false))
-        } catch (failure: PreparedApiHttpException) {
-            val reason = when {
-                failure.httpStatus == 400 -> AuthFailure.INVALID_REQUEST
-                failure.httpStatus == 409 && failure.apiCode == "AUTH409" -> AuthFailure.EMAIL_TAKEN
-                failure.httpStatus == 429 && failure.apiCode == "AUTH429" -> AuthFailure.RATE_LIMITED
-                failure.httpStatus in 500..599 -> AuthFailure.SERVER
-                else -> AuthFailure.CONTRACT
-            }
-            SignUpOutcome.Rejected(reason)
-        } catch (_: PreparedApiProtocolException) {
-            SignUpOutcome.Rejected(AuthFailure.CONTRACT)
-        } catch (_: JsonParseException) {
-            SignUpOutcome.Rejected(AuthFailure.CONTRACT)
-        } catch (_: IOException) {
-            SignUpOutcome.Rejected(AuthFailure.NETWORK)
-        }
-    }
+    fun signUpSubmitter(flowId: String?): SignUpSubmitter = HttpSignUpSubmitter(
+        authRepository,
+        { SignUpFlowMemory.authorization(flowId) },
+        { SignUpFlowMemory.clearVerification(flowId) },
+    )
 
     internal fun isHttpConfiguration(mode: String, baseUrl: String): Boolean {
         val url = baseUrl.toHttpUrlOrNull() ?: return false
@@ -89,5 +74,5 @@ object AuthDependencies {
 
 private object UnconnectedEmailGateway : EmailVerificationGateway {
     override suspend fun sendCode(email: String) = SendCodeOutcome.Unavailable
-    override suspend fun verifyCode(challengeId: String, code: String) = VerifyCodeOutcome.Unavailable
+    override suspend fun verifyCode(emailOrChallengeId: String, code: String) = VerifyCodeOutcome.Unavailable
 }
