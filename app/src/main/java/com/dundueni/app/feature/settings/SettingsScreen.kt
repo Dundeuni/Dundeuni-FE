@@ -94,13 +94,7 @@ fun SettingsScreen(onNavigationSelected: (HomeDestination) -> Unit) {
     val initialButtonSize = remember { prefs.getString(FloatingButtonPreferences.KEY_SIZE, "보통") ?: "보통" }
     val initialEdgeSnap = remember { prefs.getBoolean("edge_snap", true) }
     val initialOpacity = remember { prefs.getFloat(FloatingButtonPreferences.KEY_OPACITY, .85f) }
-    val initialFontSize = remember {
-        prefs.getString(FloatingButtonPreferences.KEY_FONT_SIZE, null) ?: when {
-            prefs.getFloat(FloatingButtonPreferences.KEY_FONT_SCALE, 1f) < .93f -> "작게"
-            prefs.getFloat(FloatingButtonPreferences.KEY_FONT_SCALE, 1f) > 1.08f -> "크게"
-            else -> "보통"
-        }
-    }
+    val initialFontSize = remember { FloatingButtonPreferences.readFontSize(prefs) }
     val initialHaptics = remember { prefs.getBoolean(FloatingButtonPreferences.KEY_HAPTICS, true) }
     val initialLocalBackup = remember { prefs.getBoolean("local_backup", true) }
     var buttonSize by remember { mutableStateOf(initialButtonSize) }
@@ -171,13 +165,22 @@ fun SettingsScreen(onNavigationSelected: (HomeDestination) -> Unit) {
     ) { padding ->
         CompositionLocalProvider(LocalDensity provides Density(density.density, density.fontScale * if (easy) 1.2f else 1f)) {
         Column(Modifier.fillMaxSize().padding(padding)) {
-            Row(Modifier.fillMaxWidth().height(58.dp).background(Color.White).padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = { onNavigationSelected(HomeDestination.HOME) }, contentPadding = PaddingValues(horizontal = 8.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth().heightIn(min = 58.dp)
+                    .background(Color.White).padding(horizontal = 20.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                TextButton(
+                    onClick = { onNavigationSelected(HomeDestination.HOME) },
+                    modifier = Modifier.weight(1f, fill = false),
+                    contentPadding = PaddingValues(horizontal = 8.dp),
+                ) {
                     Icon(Icons.Filled.ArrowBack, contentDescription = null, tint = Blue, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(4.dp))
                     Text("홈 화면으로 돌아가기", color = Blue, fontSize = 14.sp)
                 }
-                Spacer(Modifier.weight(1f))
+                Spacer(Modifier.width(8.dp))
                 Text(if (easy) "쉬운설정" else "설정", color = Ink, fontWeight = FontWeight.Bold, fontSize = 18.sp)
             }
             Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(top = 18.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(22.dp)) {

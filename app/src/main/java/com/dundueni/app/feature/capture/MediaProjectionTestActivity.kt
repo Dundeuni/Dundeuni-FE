@@ -2,6 +2,7 @@ package com.dundueni.app.feature.capture
 
 import android.app.AlertDialog
 import android.content.Intent
+import android.graphics.Typeface
 import com.dundueni.app.data.auth.AuthSessionRuntime
 import com.dundueni.app.feature.analysis.bindInspectionOwner
 import com.dundueni.app.feature.analysis.requireInspectionOwner
@@ -14,9 +15,13 @@ import android.os.Handler
 import android.os.Looper
 import android.os.ResultReceiver
 import android.util.Log
+import android.widget.TextView
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
+import androidx.core.content.res.ResourcesCompat
+import androidx.core.view.allViews
+import com.dundueni.app.R
 
 /**
  * 이름에 Test가 있지만 실제 화면 검사에서 권한 승인을 중계하는 Activity다.
@@ -105,6 +110,19 @@ class MediaProjectionTestActivity : ComponentActivity() {
                 .setPositiveButton("계속") { _, _ -> confirmOwner(CHECK_REQUEST, ::requestScreenShare) }
                 .setOnCancelListener { finish() }
                 .show()
+                .also { dialog ->
+                    val font = ResourcesCompat.getFont(this, R.font.pretendard_medium)
+                    if (font != null) {
+                        dialog.window?.decorView?.allViews?.filterIsInstance<TextView>()?.forEach { view ->
+                            val current = view.typeface
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && current != null) {
+                                view.typeface = Typeface.create(font, current.weight, current.isItalic)
+                            } else {
+                                view.setTypeface(font, current?.style ?: Typeface.NORMAL)
+                            }
+                        }
+                    }
+                }
         }
     }
 

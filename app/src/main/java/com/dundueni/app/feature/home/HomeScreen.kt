@@ -502,7 +502,8 @@ fun HomeBottomNavigation(
                         fontSize = if (easy) 18.sp else 12.sp,
                         lineHeight = if (easy) 26.sp else 14.sp,
                         fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                        maxLines = 1,
+                        textAlign = TextAlign.Center,
+                        maxLines = 2,
                     )
                 },
                 colors = NavigationBarItemDefaults.colors(

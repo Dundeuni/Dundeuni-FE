@@ -2,7 +2,7 @@ package com.dundueni.app.ui.component
 
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -81,9 +81,7 @@ fun DundueniButton(
         onClick = onClick,
 
         // Dimens.kt의 공통 버튼 높이 사용
-        modifier = modifier.height(
-            DundueniDimens.ButtonHeight
-        ),
+        modifier = modifier.heightIn(min = DundueniDimens.ButtonHeight),
 
         enabled = enabled,
 

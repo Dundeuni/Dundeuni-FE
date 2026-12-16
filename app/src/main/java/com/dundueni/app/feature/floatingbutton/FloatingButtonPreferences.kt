@@ -1,6 +1,7 @@
 package com.dundueni.app.feature.floatingbutton
 
 import android.content.Context
+import android.content.SharedPreferences
 
 /** Shared settings used by the Settings screen, floating overlay, and inspection result UI. */
 data class FloatingButtonPreferences(
@@ -34,18 +35,22 @@ data class FloatingButtonPreferences(
             )
         }
 
-        fun appTextScale(context: Context): Float {
-            val preferences = context.applicationContext.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
+        internal fun readFontSize(preferences: SharedPreferences): String {
+            preferences.getString(KEY_FONT_SIZE, null)?.let { return it }
             val legacyScale = preferences.getFloat(KEY_FONT_SCALE, 1f)
-            val preset = preferences.getString(KEY_FONT_SIZE, null) ?: when {
+            return when {
                 legacyScale < .93f -> "작게"
                 legacyScale > 1.08f -> "크게"
                 else -> "보통"
             }
-            return when (preset) {
-                "작게" -> .9f
-                "크게" -> 1.2f
-                else -> 1f
+        }
+
+        fun appTextScale(context: Context): Float {
+            val preferences = context.applicationContext.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
+            return when (readFontSize(preferences)) {
+                "작게" -> 1f
+                "크게" -> 1.4f
+                else -> 1.2f
             }
         }
     }
