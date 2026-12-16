@@ -56,7 +56,7 @@ object AuthDependencies {
     }
 
     internal val socialBackendAvailable: Boolean
-        get() = backendOrigin?.toHttpUrlOrNull()?.isHttps == true
+        get() = backendOrigin?.toHttpUrlOrNull()?.let { it.isHttps || BuildConfig.DEBUG } == true
 
     internal suspend fun loginWithProvider(provider: SocialLoginProvider, token: String): LoginOutcome {
         if (!socialBackendAvailable) return LoginOutcome.Rejected(AuthFailure.SOCIAL_UNAVAILABLE)

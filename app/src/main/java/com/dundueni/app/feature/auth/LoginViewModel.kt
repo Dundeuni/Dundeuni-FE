@@ -78,6 +78,10 @@ class LoginViewModel(
         submitLogin(email) { submitter.submit(email, input.password) }
     }
 
+    fun loginSocial(operation: suspend () -> LoginOutcome?) {
+        loginWithProvider { operation() ?: LoginOutcome.Cancelled }
+    }
+
     internal fun loginWithProvider(authenticate: suspend () -> LoginOutcome) {
         if (canSubmit()) submitLogin(authenticate = authenticate)
     }

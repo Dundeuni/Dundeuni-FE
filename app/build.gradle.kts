@@ -17,8 +17,8 @@ val analysisApiBaseUrl = localApiConfig.getProperty("analysis.api.baseUrl", "").
 // TODO(BE_CONTRACT): enable HTTP only after the draft contract and deployment URL are confirmed.
 val authApiMode = localApiConfig.getProperty("auth.api.mode", "UNCONNECTED").trim()
 val authApiBaseUrl = localApiConfig.getProperty("auth.api.baseUrl", "").trim()
-val kakaoNativeAppKey = localApiConfig.getProperty("auth.kakao.nativeAppKey", "").trim()
-val googleWebClientId = localApiConfig.getProperty("auth.google.webClientId", "").trim()
+val kakaoNativeAppKey = localApiConfig.getProperty("KAKAO_NATIVE_APP_KEY", localApiConfig.getProperty("auth.kakao.nativeAppKey", "")).trim()
+val googleWebClientId = localApiConfig.getProperty("GOOGLE_WEB_CLIENT_ID", localApiConfig.getProperty("auth.google.webClientId", "")).trim()
 
 android {
     namespace = "com.dundueni.app"
@@ -78,6 +78,7 @@ android {
 }
 
 tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
+    doFirst { rootProject.file(".gradle-codex").mkdirs() }
     systemProperty("user.home", rootProject.file(".gradle-codex").absolutePath)
 }
 
