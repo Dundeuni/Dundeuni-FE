@@ -15,19 +15,28 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -43,14 +52,26 @@ private val OnboardingMuted = com.dundueni.app.ui.theme.SecondaryInk
 private val OnboardingBlue = com.dundueni.app.ui.theme.ProtectiveBlue
 private val OnboardingPaleBlue = com.dundueni.app.ui.theme.SoftBlue
 
+internal enum class OnboardingStep(val isIntro: Boolean, val primaryLabel: String) {
+    SERVICE(true, "다음"),
+    INSPECTION_GUIDE(true, "로그인 또는 회원가입"),
+    OVERLAY(false, "권한 설정하기"),
+    CAPTURE_GUIDE(false, "다음"),
+    DISPLAY_MODE(false, "시작하기"),
+}
+
 @Composable
-fun OnboardingScreen(
-    page: Int,
-    onNext: () -> Unit,
-    onSkip: () -> Unit,
-    onOverlayPermission: () -> Unit,
-    onStart: () -> Unit,
+internal fun OnboardingScreen(
+    step: OnboardingStep,
+    easyMode: Boolean,
+    onModeSelected: (Boolean) -> Unit,
+    onBack: () -> Unit,
+    onPrimary: () -> Unit,
+    onSkip: (() -> Unit)?,
 ) {
+    val steps = OnboardingStep.entries.filter { it.isIntro == step.isIntro }
+    val page = steps.indexOf(step) + 1
+    val count = steps.size
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -63,13 +84,19 @@ fun OnboardingScreen(
             modifier = Modifier.fillMaxWidth().height(58.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text("든든이 안내", color = OnboardingInk, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-            Spacer(Modifier.weight(1f))
-            Text("$page / 4", color = OnboardingBlue, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+            IconButton(onClick = onBack) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "뒤로가기", tint = OnboardingInk)
+            }
+            Text(
+                if (step.isIntro) "든든이 안내" else "시작 설정",
+                modifier = Modifier.weight(1f),
+                color = OnboardingInk, fontSize = 18.sp, fontWeight = FontWeight.Bold,
+            )
+            Text("$page / $count", color = OnboardingBlue, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
         }
         Box(Modifier.fillMaxWidth().height(6.dp).clip(CircleShape).background(Color(0xFFE3E8F2))) {
             Box(
-                Modifier.fillMaxWidth(page / 4f).height(6.dp).clip(CircleShape).background(OnboardingBlue),
+                Modifier.fillMaxWidth(page.toFloat() / count).height(6.dp).clip(CircleShape).background(OnboardingBlue),
             )
         }
 
@@ -77,15 +104,16 @@ fun OnboardingScreen(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
+                .verticalScroll(key(step) { rememberScrollState() })
                 .padding(top = 28.dp, bottom = 16.dp),
             horizontalAlignment = Alignment.Start,
         ) {
-            when (page) {
-                1 -> ServiceIntroPage()
-                2 -> InspectionGuidePage()
-                3 -> OverlayPermissionPage()
-                else -> ScreenCapturePermissionPage()
+            when (step) {
+                OnboardingStep.SERVICE -> ServiceIntroPage()
+                OnboardingStep.INSPECTION_GUIDE -> InspectionGuidePage()
+                OnboardingStep.OVERLAY -> OverlayPermissionPage()
+                OnboardingStep.CAPTURE_GUIDE -> ScreenCapturePermissionPage()
+                OnboardingStep.DISPLAY_MODE -> DisplayModePage(easyMode, onModeSelected)
             }
         }
 
@@ -94,7 +122,7 @@ fun OnboardingScreen(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Center,
         ) {
-            repeat(4) { index ->
+            repeat(count) { index ->
                 Box(
                     Modifier
                         .padding(horizontal = 4.dp)
@@ -105,30 +133,20 @@ fun OnboardingScreen(
             }
         }
 
-        if (page < 4) {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(bottom = 18.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(bottom = 18.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (onSkip != null) {
                 TextButton(onClick = onSkip, modifier = Modifier.weight(1f)) {
                     Text("건너뛰기", color = OnboardingMuted, fontSize = 15.sp)
                 }
                 Spacer(Modifier.size(12.dp))
-                DundueniButton(
-                    text = when (page) {
-                        3 -> "권한 설정하기"
-                        else -> "다음"
-                    },
-                    onClick = if (page == 3) onOverlayPermission else onNext,
-                    modifier = Modifier.weight(2f),
-                    type = DundueniButtonType.PRIMARY,
-                )
             }
-        } else {
             DundueniButton(
-                text = "시작하기",
-                onClick = onStart,
-                modifier = Modifier.fillMaxWidth().padding(bottom = 18.dp),
+                text = step.primaryLabel,
+                onClick = onPrimary,
+                modifier = Modifier.weight(2f),
                 type = DundueniButtonType.PRIMARY,
             )
         }
@@ -271,6 +289,38 @@ private fun ScreenCapturePermissionPage() {
         fontSize = 14.sp,
         lineHeight = 20.sp,
     )
+}
+
+@Composable
+private fun DisplayModePage(easyMode: Boolean, onModeSelected: (Boolean) -> Unit) {
+    OnboardingTitle("화면 모드를 선택해 주세요")
+    OnboardingBody("화면 모드는 나중에 설정에서 바꿀 수 있어요.")
+    Spacer(Modifier.height(18.dp))
+    Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        listOf(false, true).forEach { easy ->
+            Surface(color = Color.White, shape = RoundedCornerShape(16.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth()
+                        .selectable(selected = easyMode == easy, role = Role.RadioButton) { onModeSelected(easy) }
+                        .padding(16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    RadioButton(selected = easyMode == easy, onClick = null)
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(
+                            if (easy) "쉬운 모드" else "일반 모드",
+                            color = OnboardingInk, fontSize = 18.sp, fontWeight = FontWeight.SemiBold,
+                        )
+                        Text(
+                            if (easy) "글씨를 더 크게, 조작을 더 단순하게 바꿔요." else "기본 화면과 메뉴를 사용해요.",
+                            color = OnboardingMuted, fontSize = 15.sp,
+                        )
+                    }
+                }
+            }
+        }
+    }
 }
 
 @Composable

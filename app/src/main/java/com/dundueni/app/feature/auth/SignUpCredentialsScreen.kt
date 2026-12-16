@@ -60,7 +60,7 @@ fun SignUpCredentialsScreen(
     val enabled = !state.submitting && !state.completed && !state.savingSession
     CompositionLocalProvider(LocalTextStyle provides MaterialTheme.typography.bodyMedium.copy(fontFamily = font, letterSpacing = 0.sp)) {
         Scaffold(Modifier.fillMaxSize().safeDrawingPadding().imePadding(), containerColor = TermsColors.Background,
-            topBar = { TermsHeader(onBack, "약관 동의로 돌아가기", compact = keyboardVisible, easy = true) },
+            topBar = { TermsHeader(onBack, "본인 인증으로 돌아가기", compact = keyboardVisible, easy = true) },
             bottomBar = {
                 Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp)
                     .padding(top = if (keyboardVisible) 8.dp else 16.dp, bottom = if (keyboardVisible) 8.dp else 40.dp)) {
@@ -76,11 +76,12 @@ fun SignUpCredentialsScreen(
                 Column(Modifier.widthIn(max = 480.dp).fillMaxWidth().verticalScroll(rememberScrollState())
                     .padding(horizontal = 20.dp).padding(top = 24.dp, bottom = 24.dp)) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Text("2단계", Modifier.background(TermsColors.Link, CircleShape).padding(horizontal = 10.dp, vertical = 2.dp),
+                        Text("3단계", Modifier.background(TermsColors.Link, CircleShape).padding(horizontal = 10.dp, vertical = 2.dp),
                             color = Color.White, fontSize = 14.sp)
                         Text("가입 정보 입력", Modifier.padding(start = 6.dp), fontSize = 14.sp, color = TermsColors.Body)
                         Spacer(Modifier.weight(1f))
-                        Row(Modifier.semantics { contentDescription = "회원가입 2단계 중 2단계" }, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Row(Modifier.semantics { contentDescription = "회원가입 3단계 중 3단계" }, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Box(Modifier.size(6.dp).background(TermsColors.Disabled, CircleShape))
                             Box(Modifier.size(6.dp).background(TermsColors.Disabled, CircleShape))
                             Box(Modifier.size(24.dp, 6.dp).background(TermsColors.Link, CircleShape))
                         }
@@ -131,11 +132,14 @@ fun SignUpCredentialsScreen(
                         enabled, font, state.passwordVisible, onTogglePassword, easy = true)
                     val ruleSpacing = 8.dp
                     Spacer(Modifier.height(ruleSpacing))
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(ruleSpacing), verticalArrangement = Arrangement.spacedBy(ruleSpacing)) {
+                    if (state.policy == AuthInputPolicy.LOCAL) {
+                        Text(
+                            "비밀번호는 ${state.policy.passwordMin}~${state.policy.passwordMax}자예요. 영문·숫자 조합이나 특수문자는 필수가 아니에요.",
+                            color = TermsColors.Body, fontSize = 14.sp, lineHeight = 20.sp,
+                        )
+                    } else FlowRow(horizontalArrangement = Arrangement.spacedBy(ruleSpacing), verticalArrangement = Arrangement.spacedBy(ruleSpacing)) {
                         ValidationChip("${state.policy.passwordMin}~${state.policy.passwordMax}자", state.lengthSatisfied, filled = true, easy = true)
-                        if (state.policy != AuthInputPolicy.LOCAL) {
-                            ValidationChip("특수문자 포함", state.specialSatisfied, filled = true, easy = true)
-                        }
+                        ValidationChip("특수문자 포함", state.specialSatisfied, filled = true, easy = true)
                         if (state.policy.requiresCombination) {
                             ValidationChip("영문/숫자 조합", state.combinationSatisfied, filled = true, easy = true)
                         }

@@ -27,7 +27,7 @@ class SignUpTermsActivity : ComponentActivity() {
                     onShowTerm = { detail = it },
                     onBack = ::finish,
                     onNext = {
-                        if (state.canContinue) startActivity(Intent(this, SignUpCredentialsActivity::class.java).apply {
+                        if (state.canContinue) startActivity(Intent(this, EmailVerificationActivity::class.java).apply {
                             putExtra("marketing_agreed", state.marketing)
                             addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
                         })

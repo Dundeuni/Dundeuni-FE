@@ -26,7 +26,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -55,6 +54,7 @@ import com.dundueni.app.feature.phone.PhoneInputActivity
 import com.dundueni.app.feature.payment.PaymentActivity
 import com.dundueni.app.feature.settings.SettingsScreen
 import com.dundueni.app.feature.onboarding.OnboardingScreen
+import com.dundueni.app.feature.onboarding.OnboardingStep
 import com.dundueni.app.feature.payment.showLimitIfExhausted
 import com.dundueni.app.ui.theme.LocalEasyMode
 import com.dundueni.app.ui.theme.DundueniFETheme
@@ -71,7 +71,10 @@ class MainActivity : ComponentActivity() {
         private const val STATE_DESTINATION = "main_destination"
         private const val ONBOARDING_PREFERENCES = "dundueni_onboarding"
         private const val ONBOARDING_COMPLETED = "completed"
-        private const val STATE_ONBOARDING_PAGE = "onboarding_page"
+        private const val INTRO_COMPLETED = "intro_completed"
+        private const val STATE_ONBOARDING_STEP = "onboarding_step"
+        private const val STATE_ONBOARDING_OWNER = "onboarding_owner"
+        private const val STATE_ONBOARDING_EASY_MODE = "onboarding_easy_mode"
         private const val STATE_OVERLAY_ACTION = "overlay_action"
         private const val STATE_OVERLAY_OWNER = "overlay_owner"
         private const val STATE_OVERLAY_RETURNED = "overlay_returned"
@@ -79,8 +82,10 @@ class MainActivity : ComponentActivity() {
 
     private var floatingButtonEnabled by mutableStateOf(false)
     private var currentDestination by mutableStateOf(HomeDestination.HOME)
-    private var showingOnboarding by mutableStateOf(false)
-    private var onboardingPage by mutableIntStateOf(1)
+    private var onboardingStep by mutableStateOf<OnboardingStep?>(null)
+    private var onboardingEasyMode by mutableStateOf(false)
+    private var restoredOnboardingOwner: String? = null
+    private val onboardingPreferences by lazy { getSharedPreferences(ONBOARDING_PREFERENCES, MODE_PRIVATE) }
     private var pendingOverlayAction: OverlayAction? = null
     private var pendingOverlayOwner: String? = null
     private var overlaySettingsReturned = false
@@ -131,7 +136,10 @@ class MainActivity : ComponentActivity() {
         }
             ?: requestedDestination(intent) ?: HomeDestination.HOME
         lastUnauthorizedRevision = AuthSessionRuntime.unauthorizedRevision.value
-        onboardingPage = savedInstanceState?.getInt(STATE_ONBOARDING_PAGE, 1) ?: 1
+        onboardingStep = OnboardingStep.entries.firstOrNull { it.name == savedInstanceState?.getString(STATE_ONBOARDING_STEP) }
+        restoredOnboardingOwner = savedInstanceState?.getString(STATE_ONBOARDING_OWNER)
+        onboardingEasyMode = savedInstanceState?.getBoolean(STATE_ONBOARDING_EASY_MODE)
+            ?: floatingPreferences.getBoolean(FloatingButtonPreferences.KEY_EASY_MODE, false)
 
         pendingOverlayAction = OverlayAction.entries.firstOrNull { it.name == savedInstanceState?.getString(STATE_OVERLAY_ACTION) }
         pendingOverlayOwner = savedInstanceState?.getString(STATE_OVERLAY_OWNER)
@@ -147,6 +155,25 @@ class MainActivity : ComponentActivity() {
                     }
                     return@DundueniFETheme
                 }
+                val step = onboardingStep
+                if (step != null) {
+                    BackHandler(onBack = ::goBackInOnboarding)
+                    OnboardingScreen(
+                        step = step,
+                        easyMode = onboardingEasyMode,
+                        onModeSelected = { onboardingEasyMode = it },
+                        onBack = ::goBackInOnboarding,
+                        onPrimary = ::advanceOnboarding,
+                        onSkip = when (step) {
+                            OnboardingStep.SERVICE -> ::completeIntroduction
+                            OnboardingStep.OVERLAY -> { { onboardingStep = OnboardingStep.CAPTURE_GUIDE } }
+                            else -> null
+                        },
+                    )
+                    return@DundueniFETheme
+                }
+                if (restoredOwner == null) return@DundueniFETheme
+
                 val familyInviteRetry = remember(restoredOwner) { mutableLongStateOf(0L) }
                 val easy = LocalEasyMode.current
                 val navigate: (HomeDestination) -> Unit = navigate@{ destination ->
@@ -169,19 +196,7 @@ class MainActivity : ComponentActivity() {
                         HomeDestination.CONSULTATION -> showMessage("준비 중인 기능입니다")
                     }
                 }
-                if (showingOnboarding) {
-                    OnboardingScreen(
-                        page = onboardingPage,
-                        onNext = { onboardingPage = (onboardingPage + 1).coerceAtMost(4) },
-                        onSkip = { if (restoredOwner == null) redirectToLogin() else showingOnboarding = false },
-                        onOverlayPermission = {
-                            onboardingOverlayPermissionLauncher.launch(
-                                FloatingButtonManager.createOverlayPermissionIntent(this@MainActivity),
-                            )
-                        },
-                        onStart = ::completeOnboarding,
-                    )
-                } else if (currentDestination == HomeDestination.SETTINGS) {
+                if (currentDestination == HomeDestination.SETTINGS) {
                     SettingsScreen(navigate)
                 } else if (currentDestination == HomeDestination.FAMILY_SHARE) {
                     val owner = restoredOwner
@@ -226,7 +241,9 @@ class MainActivity : ComponentActivity() {
                     AuthSessionRuntime.unauthorizedRevision.collect { revision ->
                         if (revision > lastUnauthorizedRevision) {
                             lastUnauthorizedRevision = revision
-                            if (AuthSessionRuntime.store(applicationContext).read() == null) redirectToLogin()
+                            if (restoredOwner != null && AuthSessionRuntime.store(applicationContext).read() == null) {
+                                redirectToLogin()
+                            }
                         }
                     }
                 }
@@ -248,28 +265,36 @@ class MainActivity : ComponentActivity() {
             }
             when (val result = AuthSessionRuntime.restore(applicationContext)) {
                 is SessionRestoreResult.Ready -> {
-                    if (result.session == null && (restoredOwner != null || getSharedPreferences(
-                            ONBOARDING_PREFERENCES, MODE_PRIVATE,
-                        ).getBoolean(ONBOARDING_COMPLETED, false))) {
-                        redirectToLogin()
+                    val session = result.session
+                    if (session == null) {
+                        showSignedOutEntry()
                         return
                     }
-                    restoredOwner = result.session?.localId
+                    restoredOwner = session.localId
                     if (!sessionInitialized) {
-                        val onboardingCompleted = result.session?.onboardingCompleted
-                            ?: getSharedPreferences(ONBOARDING_PREFERENCES, MODE_PRIVATE)
-                                .getBoolean(ONBOARDING_COMPLETED, false)
-                        showingOnboarding = !onboardingCompleted
+                        val onboardingCompleted = session.onboardingCompleted
+                            ?: onboardingPreferences.getBoolean(ONBOARDING_COMPLETED, false)
+                        if (onboardingCompleted) {
+                            onboardingStep = null
+                        } else {
+                            if (restoredOnboardingOwner != session.localId || onboardingStep?.isIntro != false) {
+                                onboardingStep = OnboardingStep.OVERLAY
+                                onboardingEasyMode = floatingPreferences.getBoolean(FloatingButtonPreferences.KEY_EASY_MODE, false)
+                            }
+                            currentDestination = HomeDestination.HOME
+                        }
                         sessionInitialized = true
                     }
                     sessionCheck = SessionCheck.READY
-                    if (restoreOverlayOnResume) {
-                        restoreOverlayOnResume = false
-                        if (!consumeOverlayPermission() && restoredOwner != null) restoreFloatingButton()
-                    } else {
-                        consumeOverlayPermission()
+                    if (onboardingStep == null) {
+                        if (restoreOverlayOnResume) {
+                            restoreOverlayOnResume = false
+                            if (!consumeOverlayPermission()) restoreFloatingButton()
+                        } else {
+                            consumeOverlayPermission()
+                        }
                     }
-                    val nextCheck = result.session?.nextCheckAtEpochMillis()
+                    val nextCheck = session.nextCheckAtEpochMillis()
                     nextSessionCheckAt = nextCheck
                     if (nextCheck == null) retrySession.receive()
                     else withTimeoutOrNull((nextCheck - System.currentTimeMillis()).coerceIn(1L, 60_000L)) {
@@ -288,7 +313,7 @@ class MainActivity : ComponentActivity() {
                     }
                 }
                 SessionRestoreResult.SignInRequired -> {
-                    redirectToLogin()
+                    showSignedOutEntry()
                     return
                 }
             }
@@ -307,7 +332,7 @@ class MainActivity : ComponentActivity() {
         ActivityResultContracts.StartActivityForResult(),
     ) {
         // The result can arrive before session restoration after Activity recreation.
-        if (onboardingPage == 3) onboardingPage = 4
+        if (onboardingStep == OnboardingStep.OVERLAY) onboardingStep = OnboardingStep.CAPTURE_GUIDE
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -331,30 +356,86 @@ class MainActivity : ComponentActivity() {
 
     override fun onSaveInstanceState(outState: Bundle) {
         outState.putString(STATE_DESTINATION, currentDestination.name)
-        outState.putInt(STATE_ONBOARDING_PAGE, onboardingPage)
+        outState.putString(STATE_ONBOARDING_STEP, onboardingStep?.name)
+        outState.putString(STATE_ONBOARDING_OWNER, restoredOwner ?: restoredOnboardingOwner)
+        outState.putBoolean(STATE_ONBOARDING_EASY_MODE, onboardingEasyMode)
         outState.putString(STATE_OVERLAY_ACTION, pendingOverlayAction?.name)
         outState.putString(STATE_OVERLAY_OWNER, pendingOverlayOwner)
         outState.putBoolean(STATE_OVERLAY_RETURNED, overlaySettingsReturned)
         super.onSaveInstanceState(outState)
     }
 
-    private fun completeOnboarding() {
-        // TODO(BE_CONTRACT): onboarding completion API is outside PB-09; retain locally for this session.
-        val authStore = AuthSessionRuntime.store(applicationContext)
-        synchronized(authStore) {
-            authStore.read()?.takeIf { it.onboardingCompleted == false && it.isValid() }?.let {
-                runCatching { authStore.save(it.copy(onboardingCompleted = true)) }.onFailure {
-                    showMessage("설정을 저장하지 못했습니다. 다시 시도해 주세요.")
-                    return
+    private fun showSignedOutEntry() {
+        if (restoredOwner != null || restoredOnboardingOwner != null ||
+            onboardingPreferences.getBoolean(INTRO_COMPLETED, false) ||
+            onboardingPreferences.getBoolean(ONBOARDING_COMPLETED, false)
+        ) {
+            redirectToLogin()
+            return
+        }
+        if (onboardingStep?.isIntro != true) onboardingStep = OnboardingStep.SERVICE
+        sessionCheck = SessionCheck.READY
+    }
+
+    private fun goBackInOnboarding() {
+        when (onboardingStep) {
+            OnboardingStep.INSPECTION_GUIDE -> onboardingStep = OnboardingStep.SERVICE
+            OnboardingStep.CAPTURE_GUIDE -> onboardingStep = OnboardingStep.OVERLAY
+            OnboardingStep.DISPLAY_MODE -> onboardingStep = OnboardingStep.CAPTURE_GUIDE
+            OnboardingStep.SERVICE, OnboardingStep.OVERLAY -> finish()
+            null -> Unit
+        }
+    }
+
+    private fun advanceOnboarding() {
+        when (onboardingStep) {
+            OnboardingStep.SERVICE -> onboardingStep = OnboardingStep.INSPECTION_GUIDE
+            OnboardingStep.INSPECTION_GUIDE -> completeIntroduction()
+            OnboardingStep.OVERLAY -> {
+                if (!AuthSessionRuntime.isOwner(this, restoredOwner)) return
+                if (FloatingButtonManager.hasOverlayPermission(this)) {
+                    onboardingStep = OnboardingStep.CAPTURE_GUIDE
+                } else {
+                    try {
+                        onboardingOverlayPermissionLauncher.launch(
+                            FloatingButtonManager.createOverlayPermissionIntent(this),
+                        )
+                    } catch (_: android.content.ActivityNotFoundException) {
+                        showMessage("오버레이 권한 설정을 열지 못했습니다.")
+                    }
                 }
             }
+            OnboardingStep.CAPTURE_GUIDE -> onboardingStep = OnboardingStep.DISPLAY_MODE
+            OnboardingStep.DISPLAY_MODE -> completeOnboarding()
+            null -> Unit
         }
-        getSharedPreferences(ONBOARDING_PREFERENCES, MODE_PRIVATE)
-            .edit()
-            .putBoolean(ONBOARDING_COMPLETED, true)
-            .apply()
-        showingOnboarding = false
-        if (restoredOwner == null) redirectToLogin()
+    }
+
+    private fun completeIntroduction() {
+        onboardingPreferences.edit().putBoolean(INTRO_COMPLETED, true).apply()
+        redirectToLogin()
+    }
+
+    private fun completeOnboarding() {
+        val owner = restoredOwner ?: return
+        val authStore = AuthSessionRuntime.store(applicationContext)
+        synchronized(authStore) {
+            val session = authStore.read()?.takeIf { it.localId == owner && it.isValid() }
+            if (session == null) {
+                sessionCheck = SessionCheck.RESTORING
+                retrySession.trySend(Unit)
+                return
+            }
+            runCatching { authStore.save(session.copy(onboardingCompleted = true)) }.onFailure {
+                showMessage("설정을 저장하지 못했습니다. 다시 시도해 주세요.")
+                return
+            }
+        }
+        floatingPreferences.edit().putBoolean(FloatingButtonPreferences.KEY_EASY_MODE, onboardingEasyMode).apply()
+        onboardingPreferences.edit().putBoolean(ONBOARDING_COMPLETED, true).apply()
+        currentDestination = HomeDestination.HOME
+        onboardingStep = null
+        restoreFloatingButton()
     }
 
     override fun onDestroy() {
