@@ -36,7 +36,6 @@ import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -48,7 +47,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.dundueni.app.R
 import com.dundueni.app.ui.theme.Danger
-import com.dundueni.app.ui.theme.SoftBlue
 
 @Composable
 @OptIn(ExperimentalLayoutApi::class)
@@ -81,22 +79,15 @@ fun LoginScreen(
             Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Spacer(Modifier.height(72.dp))
+            Spacer(Modifier.height(if (keyboardVisible) 72.dp else 111.dp))
             LoginBrand()
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(if (keyboardVisible) 16.dp else 50.dp))
             Column(Modifier.widthIn(max = 480.dp).fillMaxWidth().padding(horizontal = 20.dp)) {
                 Column(
                     Modifier.fillMaxWidth().shadow(1.dp, RoundedCornerShape(12.dp))
                         .background(Color.White, RoundedCornerShape(12.dp)).padding(20.dp),
                     verticalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
-                    Text(
-                        "이메일로 로그인",
-                        color = LoginColors.Ink,
-                        fontSize = 24.sp,
-                        lineHeight = 32.sp,
-                        fontWeight = FontWeight.Bold,
-                    )
                     LoginField(
                         label = "이메일 계정", value = state.email, placeholder = "이메일 입력",
                         onValueChange = onEmailChange, icon = R.drawable.auth_email,
@@ -120,13 +111,14 @@ fun LoginScreen(
                     }
                     LoginSubmitButton(state, submit)
                     Row(
-                        Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        val linkModifier = Modifier.weight(1f)
-                        UtilityLink("비밀번호 재설정", LoginColors.Text, !state.submitting, onResetPassword, linkModifier)
-                        UtilityLink("회원가입", LoginColors.Link, !state.submitting, onSignUp, linkModifier)
+                        UtilityLink("비밀번호 재설정", LoginColors.Text, !state.submitting, onResetPassword)
+                        Spacer(Modifier.width(16.dp))
+                        Box(Modifier.size(4.dp).background(LoginColors.Divider, RoundedCornerShape(2.dp)))
+                        Spacer(Modifier.width(16.dp))
+                        UtilityLink("회원가입", LoginColors.Link, !state.submitting, onSignUp)
                     }
                 }
                 Row(
@@ -136,7 +128,7 @@ fun LoginScreen(
                     Box(Modifier.weight(1f).height(1.dp).background(LoginColors.Divider))
                     Text(
                         "간편 소셜 로그인", Modifier.padding(horizontal = 12.dp), color = LoginColors.Muted,
-                        fontSize = 14.sp,
+                        fontSize = 12.sp,
                     )
                     Box(Modifier.weight(1f).height(1.dp).background(LoginColors.Divider))
                 }
@@ -186,8 +178,7 @@ private fun LoginSubmitButton(state: LoginUiState, onSubmit: () -> Unit) {
             Text(
                 if (state.submitting) "로그인 중" else "로그인",
                 color = Color.White,
-                fontSize = 18.sp,
-                fontWeight = FontWeight.SemiBold,
+                fontSize = 16.sp,
                 textAlign = TextAlign.Center,
             )
             if (!state.submitting) AssetIcon(R.drawable.auth_arrow, 7, 8)
@@ -223,28 +214,16 @@ private fun LoginField(
     passwordVisible: Boolean? = null, onTogglePassword: () -> Unit = {},
 ) {
     val focus = LocalFocusManager.current
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(
-            label, Modifier.padding(start = 4.dp),
-            color = LoginColors.Ink,
-            fontSize = 16.sp,
-            lineHeight = 22.sp,
-            fontWeight = FontWeight.SemiBold,
-        )
-        val shape = RoundedCornerShape(12.dp)
-        val fieldBorder = Modifier.border(1.dp, if (invalid) Danger else LoginColors.Divider, shape)
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(label, Modifier.padding(start = 4.dp), color = LoginColors.Text, fontSize = 12.sp, lineHeight = 16.sp)
+        val shape = RoundedCornerShape(8.dp)
         BasicTextField(
             value = value, onValueChange = onValueChange, enabled = enabled, singleLine = true,
             modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).clip(shape)
                 .background(if (invalid) LoginColors.ErrorBackground else LoginColors.Background)
-                .then(fieldBorder)
+                .then(if (invalid) Modifier.border(1.dp, Danger, shape) else Modifier)
                 .semantics { contentDescription = label; if (invalid) error(errorMessage ?: "이메일 또는 비밀번호가 일치하지 않습니다.") },
-            textStyle = TextStyle(
-                color = LoginColors.Ink,
-                fontFamily = LoginFont,
-                fontSize = 18.sp,
-                letterSpacing = 0.sp,
-            ),
+            textStyle = TextStyle(color = LoginColors.Text, fontFamily = LoginFont, fontSize = 14.sp, letterSpacing = 0.sp),
             cursorBrush = SolidColor(LoginColors.Link),
             visualTransformation = if (passwordVisible == false) PasswordVisualTransformation() else VisualTransformation.None,
             keyboardOptions = KeyboardOptions(keyboardType = keyboardType, imeAction = imeAction, autoCorrectEnabled = false),
@@ -254,13 +233,7 @@ private fun LoginField(
                     AssetIcon(icon, if (passwordVisible == null) 15 else 12, if (passwordVisible == null) 12 else 16)
                     Spacer(Modifier.width(16.dp))
                     Box(Modifier.weight(1f).padding(vertical = 12.dp)) {
-                        if (value.isEmpty()) {
-                            Text(
-                                placeholder,
-                                color = LoginColors.Muted,
-                                fontSize = 18.sp,
-                            )
-                        }
+                        if (value.isEmpty()) Text(placeholder, color = LoginColors.Placeholder, fontSize = 14.sp)
                         input()
                     }
                     if (passwordVisible != null) {
@@ -295,22 +268,9 @@ private fun LoginMessage(message: String) {
 }
 
 @Composable
-private fun UtilityLink(
-    label: String, color: Color, enabled: Boolean, onClick: () -> Unit, modifier: Modifier,
-) {
-    Box(
-        modifier.heightIn(min = 52.dp).clip(RoundedCornerShape(8.dp)).background(SoftBlue)
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            label,
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
-            color = color,
-            fontSize = 16.sp,
-            fontWeight = FontWeight.SemiBold,
-            textAlign = TextAlign.Center,
-        )
+private fun UtilityLink(label: String, color: Color, enabled: Boolean, onClick: () -> Unit) {
+    Box(Modifier.heightIn(min = 48.dp).clickable(enabled = enabled, role = Role.Button, onClick = onClick), contentAlignment = Alignment.Center) {
+        Text(label, color = color, fontSize = 12.sp)
     }
 }
 
@@ -329,7 +289,7 @@ private fun SocialButton(
             label,
             modifier = Modifier.padding(horizontal = 52.dp, vertical = 8.dp),
             color = LoginColors.Ink,
-            fontSize = 16.sp,
+            fontSize = 14.sp,
             textAlign = TextAlign.Center,
         )
     }
@@ -348,6 +308,7 @@ private object LoginColors {
     val Link = com.dundueni.app.ui.theme.ProtectiveBlue
     val Text = Color(0xFF45474C)
     val Muted = Color(0xFF75777D)
+    val Placeholder = Color(0xFF999BA2)
     val Divider = Color(0xFFDDE3EF)
     val ErrorBackground = Color(0xFFFAF0F3)
     val Kakao = Color(0xFFFEE500)
