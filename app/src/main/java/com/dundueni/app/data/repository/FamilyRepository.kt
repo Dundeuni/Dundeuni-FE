@@ -3,6 +3,8 @@ package com.dundueni.app.data.repository
 import com.dundueni.app.data.remote.api.FamilyApiService
 import com.dundueni.app.data.remote.dto.FamilyInvitationRequest
 import com.dundueni.app.data.remote.dto.FamilyNotificationSettingsDto
+import com.dundueni.app.data.remote.dto.FamilySharingSettingsDto
+import com.dundueni.app.data.remote.dto.FamilySharingType
 import com.dundueni.app.data.remote.dto.FamilySyncMode
 import com.dundueni.app.data.remote.dto.FamilySyncSettingsDto
 import com.dundueni.app.data.remote.dto.UpdateFamilySharingRequest
@@ -22,11 +24,22 @@ internal class FamilyRepository(private val api: FamilyApiService) {
     suspend fun acceptInvitation(code: String) =
         api.acceptInvitation(FamilyInvitationRequest(code)).requireResult(201, "FAMILY201")
 
-    suspend fun getSharingSettings() = api.getSharingSettings().requireResult(200, "FAMILY200")
+    suspend fun getSharingSettings() =
+        api.getSharingSettings().requireResult(200, "FAMILY200").requireSharingFlags()
 
-    suspend fun updateSharingSettings(enabled: Boolean, consentVersion: String? = null) =
-        api.updateSharingSettings(UpdateFamilySharingRequest(enabled, consentVersion))
-            .requireResult(200, "FAMILY200")
+    suspend fun updateSharingSettings(
+        type: FamilySharingType,
+        enabled: Boolean,
+        consentVersion: String? = null,
+    ): FamilySharingSettingsDto {
+        require(!enabled || !consentVersion.isNullOrBlank())
+        val version = consentVersion.takeIf { enabled }
+        val request = when (type) {
+            FamilySharingType.TEXT -> UpdateFamilySharingRequest(textSharingEnabled = enabled, consentVersion = version)
+            FamilySharingType.IMAGE -> UpdateFamilySharingRequest(imageSharingEnabled = enabled, consentVersion = version)
+        }
+        return api.updateSharingSettings(request).requireResult(200, "FAMILY200").requireSharingFlags()
+    }
 
     suspend fun getSyncSettings() = api.getSyncSettings().requireResult(200, "FAMILY200")
 
@@ -39,4 +52,9 @@ internal class FamilyRepository(private val api: FamilyApiService) {
         api.updateNotificationSettings(settings).requireResult(200, "FAMILY200")
 
     suspend fun getSafeCode() = api.getSafeCode().requireResult(200, "FAMILY200")
+}
+
+private fun FamilySharingSettingsDto.requireSharingFlags(): FamilySharingSettingsDto {
+    checked(textSharingEnabled != null && imageSharingEnabled != null, "Incomplete family sharing settings")
+    return this
 }

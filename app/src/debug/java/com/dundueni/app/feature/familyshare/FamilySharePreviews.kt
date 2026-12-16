@@ -57,7 +57,13 @@ private val previewSafeCode = FamilySafeCodeDto(
     syncMode = FamilySyncMode.IMMEDIATE,
 )
 private val previewDetails = FamilyDetails(
-    sharing = FamilySharingSettingsDto(true, SAMPLE_DATE, null),
+    sharing = FamilySharingSettingsDto(
+        textSharingEnabled = true,
+        imageSharingEnabled = false,
+        textSharingConsentedAt = SAMPLE_DATE,
+        imageSharingConsentedAt = null,
+        requiredConsentVersion = null,
+    ),
     syncMode = FamilySyncMode.IMMEDIATE,
     notifications = FamilyNotificationSettingsDto(true, false, true),
     safeCode = previewSafeCode,
@@ -106,7 +112,7 @@ private fun FamilyShareHomePreview() = FamilySharePreview {
         submitting = false,
         onInvite = {},
         onOpenPassphrase = {},
-        onChangeSharing = { _, _ -> },
+        onChangeSharing = { _, _, _ -> },
         onChangeSync = {},
         onChangeNotifications = {},
     )

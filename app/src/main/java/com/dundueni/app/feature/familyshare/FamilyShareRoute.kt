@@ -52,6 +52,7 @@ import com.dundueni.app.data.remote.dto.FamilyNotificationSettingsDto
 import com.dundueni.app.data.remote.dto.FamilyRole
 import com.dundueni.app.data.remote.dto.FamilySafeCodeDto
 import com.dundueni.app.data.remote.dto.FamilySharingSettingsDto
+import com.dundueni.app.data.remote.dto.FamilySharingType
 import com.dundueni.app.data.remote.dto.FamilySyncMode
 import com.dundueni.app.data.remote.dto.IssuedFamilyInvitationDto
 import com.dundueni.app.data.remote.dto.VerifiedFamilyInvitationDto
@@ -84,14 +85,20 @@ internal data class FamilyGroup(
     } else summary.remainingSlots ?: 0
 }
 
+// Keep this version in sync with the notice shown in FamilyConsentSwitch.
+private const val FAMILY_SHARING_NOTICE_VERSION = "family-v2"
+
 internal data class FamilyDetails(
     val sharing: FamilySharingSettingsDto? = null,
     val syncMode: FamilySyncMode? = null,
     val notifications: FamilyNotificationSettingsDto? = null,
     val safeCode: FamilySafeCodeDto? = null,
 ) {
+    val sharingConsentVersion get() =
+        sharing?.requiredConsentVersion?.takeIf { it == FAMILY_SHARING_NOTICE_VERSION }
+
     val hasUnavailableSection get() =
-        sharing?.sharingEnabled == null || syncMode == null || safeCode?.configured == null ||
+        sharing == null || syncMode == null || safeCode?.configured == null ||
             notifications?.dangerNotificationsEnabled == null || notifications.cautionNotificationsEnabled == null ||
             notifications.sosNotificationsEnabled == null
 }
@@ -151,6 +158,12 @@ internal fun FamilyShareRoute(
         scope.launch { snackbar.showSnackbar(message) }
     }
 
+    fun reloadGroup() {
+        if (loading || loadingDetails || submitting) return
+        loading = true
+        groupReload++
+    }
+
     LaunchedEffect(repository, groupReload) {
         if (repository == null) {
             loadError = "가족 공유 서버에 연결할 수 없어요."
@@ -162,7 +175,10 @@ internal fun FamilyShareRoute(
             val membership = repository.getFamily()
             if (!sameMembership(membership, group?.summary)) clearGroup()
             group = membership?.let { repository.loadGroup(it) }
-            if (group != null) detailsReload++
+            if (group != null) {
+                loadingDetails = true
+                detailsReload++
+            }
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failure: Exception) {
@@ -277,7 +293,7 @@ internal fun FamilyShareRoute(
                 }
                 Text(page.title, Modifier.weight(1f), color = BrandInk, style = MaterialTheme.typography.titleMedium)
                 if (page == FamilySharePage.DASHBOARD) {
-                    IconButton(onClick = { groupReload++ }, enabled = !loading && !loadingDetails && !submitting) {
+                    IconButton(onClick = ::reloadGroup, enabled = !loading && !loadingDetails && !submitting) {
                         Icon(Icons.Filled.Refresh, contentDescription = "가족 정보 새로고침", tint = BrandInk)
                     }
                 }
@@ -297,7 +313,7 @@ internal fun FamilyShareRoute(
             ) {
                 if (loadError != null) {
                     Text(loadError.orEmpty())
-                    TextButton(onClick = { groupReload++ }, enabled = repository != null) { Text("다시 시도") }
+                    TextButton(onClick = ::reloadGroup, enabled = repository != null) { Text("다시 시도") }
                 }
                 when {
                     loading -> CircularProgressIndicator(Modifier.align(Alignment.CenterHorizontally))
@@ -359,8 +375,9 @@ internal fun FamilyShareRoute(
                                     loading = true
                                     groupReload++
                                     showMessage(
-                                        if (joined.sharingEnabled == false) "가족에 연결했어요. 검사 정보 공유는 꺼져 있어요."
-                                        else "가족에 연결했어요.",
+                                        if (joined.textSharingEnabled == false && joined.imageSharingEnabled == false) {
+                                            "가족에 연결했어요. 텍스트와 이미지 검사 정보 공유는 모두 꺼져 있어요."
+                                        } else "가족에 연결했어요.",
                                     )
                                 }
                             }
@@ -397,18 +414,20 @@ internal fun FamilyShareRoute(
                             submitting = submitting || loadingDetails || loadError != null,
                             onInvite = { subpage = FamilySharePage.INVITATIONS },
                             onOpenPassphrase = { subpage = FamilySharePage.PASSPHRASE },
-                            onChangeSharing = { enabled, consentVersion ->
-                                submit(onFailure = { api, failure ->
-                                    if (enabled && (failure as? PreparedApiHttpException)?.httpStatus in setOf(400, 503)) {
-                                        val sharing = requestOrNull { api.getSharingSettings() }
-                                        api.checkMembership(currentGroup.summary)
+                            onChangeSharing = { type, enabled, consentVersion ->
+                                if (!enabled || (consentVersion != null && consentVersion == details.sharingConsentVersion)) {
+                                    submit(onFailure = { api, failure ->
+                                        if (enabled && (failure as? PreparedApiHttpException)?.httpStatus in setOf(400, 503)) {
+                                            val version = requestOrNull { api.getSharingSettings() }?.requiredConsentVersion
+                                            api.checkMembership(currentGroup.summary)
+                                            details = details.copy(sharing = details.sharing?.copy(requiredConsentVersion = version))
+                                        }
+                                    }) {
+                                        val sharing = updateSharingSettings(type, enabled, consentVersion)
+                                        checkMembership(currentGroup.summary)
                                         details = details.copy(sharing = sharing)
+                                        refreshMembers(this)
                                     }
-                                }) {
-                                    val sharing = updateSharingSettings(enabled, consentVersion)
-                                    checkMembership(currentGroup.summary)
-                                    details = details.copy(sharing = sharing)
-                                    refreshMembers(this)
                                 }
                             },
                             onChangeSync = { mode ->
@@ -432,7 +451,7 @@ internal fun FamilyShareRoute(
                         } else if (details.hasUnavailableSection || currentGroup.members == null) {
                             TextButton(
                                 enabled = !submitting && loadError == null,
-                                onClick = { groupReload++ },
+                                onClick = ::reloadGroup,
                             ) { Text("가족 정보 다시 불러오기") }
                         }
                     }

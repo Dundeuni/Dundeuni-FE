@@ -21,6 +21,8 @@ import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Warning
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalButton
@@ -57,7 +59,7 @@ import com.dundueni.app.data.remote.dto.FamilyProtectionStatus
 import com.dundueni.app.data.remote.dto.FamilyRiskLevel
 import com.dundueni.app.data.remote.dto.FamilyRole
 import com.dundueni.app.data.remote.dto.FamilySafeCodeDto
-import com.dundueni.app.data.remote.dto.FamilySharingSettingsDto
+import com.dundueni.app.data.remote.dto.FamilySharingType
 import com.dundueni.app.data.remote.dto.FamilySyncMode
 import com.dundueni.app.data.remote.dto.IssuedFamilyInvitationDto
 import com.dundueni.app.ui.component.DundueniButton
@@ -268,7 +270,7 @@ internal fun FamilyShareDashboard(
     submitting: Boolean,
     onInvite: () -> Unit,
     onOpenPassphrase: () -> Unit,
-    onChangeSharing: (Boolean, String?) -> Unit,
+    onChangeSharing: (FamilySharingType, Boolean, String?) -> Unit,
     onChangeSync: (FamilySyncMode) -> Unit,
     onChangeNotifications: (FamilyNotificationSettingsDto) -> Unit,
 ) {
@@ -341,7 +343,30 @@ internal fun FamilyShareDashboard(
             }
         }
         HorizontalDivider(color = CanvasSubLayer)
-        FamilyConsentSwitch(details.sharing, submitting, onChangeSharing)
+        val sharing = details.sharing
+        if (sharing == null) {
+            FamilyDescription("내 공유 설정을 확인할 수 없어요.")
+        } else {
+            FamilyConsentSwitch(
+                label = "텍스트 검사 정보 공유",
+                scopeDescription = "직접 입력한 텍스트 검사가 공유 대상이에요. 화면 캡처에서 인식한 텍스트(OCR)는 제외돼요.",
+                checked = sharing.textSharingEnabled == true,
+                consentedAt = sharing.textSharingConsentedAt,
+                version = details.sharingConsentVersion,
+                submitting = submitting,
+                onChangeSharing = { enabled, version -> onChangeSharing(FamilySharingType.TEXT, enabled, version) },
+            )
+            HorizontalDivider(color = CanvasSubLayer)
+            FamilyConsentSwitch(
+                label = "이미지 검사 정보 공유",
+                scopeDescription = "완료된 이미지 검사가 공유 대상이에요.",
+                checked = sharing.imageSharingEnabled == true,
+                consentedAt = sharing.imageSharingConsentedAt,
+                version = details.sharingConsentVersion,
+                submitting = submitting,
+                onChangeSharing = { enabled, version -> onChangeSharing(FamilySharingType.IMAGE, enabled, version) },
+            )
+        }
     }
     FamilyCard {
         FamilySectionHeading(
@@ -393,36 +418,39 @@ internal fun FamilyShareDashboard(
 
 @Composable
 private fun FamilyConsentSwitch(
-    sharing: FamilySharingSettingsDto?,
+    label: String,
+    scopeDescription: String,
+    checked: Boolean,
+    consentedAt: String?,
+    version: String?,
     submitting: Boolean,
     onChangeSharing: (Boolean, String?) -> Unit,
 ) {
-    val enabled = sharing?.sharingEnabled
-    if (enabled == null) {
-        FamilyDescription("내 공유 설정을 확인할 수 없어요.")
-        return
-    }
-    val version = sharing.requiredConsentVersion?.takeIf { it.isNotBlank() }
-    var showingConsent by remember(version) { mutableStateOf(false) }
+    var showingConsent by remember(version, checked) { mutableStateOf(false) }
     FamilySwitch(
-        label = "내 검사 정보 공유",
-        checked = enabled,
-        enabled = !submitting && (enabled || version != null),
-        description = if (!enabled && version == null) "서버의 공유 동의 안내가 준비 중이에요."
-        else "완료된 검사의 시각과 위험 단계를 가족에게 공개해요.",
-    ) { checked ->
-        if (checked) showingConsent = true else onChangeSharing(false, null)
+        label = label,
+        checked = checked,
+        enabled = !submitting && (checked || version != null),
+        description = if (!checked && version == null) "현재 앱에서 제공할 수 있는 동의 안내가 없어요."
+        else "검사 시각, 위험 단계, 보호 상태를 연결된 가족에게 공개해요.",
+    ) { enabled ->
+        if (enabled) showingConsent = true else onChangeSharing(false, null)
     }
-    if (enabled) sharing.consentedAt.toFamilyDateLabel()?.let { FamilyDescription("최초 동의 $it") }
+    if (checked) consentedAt.toFamilyDateLabel()?.let { FamilyDescription("최초 동의 $it") }
     if (showingConsent && version != null) {
         AlertDialog(
             onDismissRequest = { showingConsent = false },
-            title = { Text("검사 정보 공유에 동의할까요?") },
+            title = { Text("${label}에 동의할까요?") },
             text = {
-                Text(
-                    "가족에게 완료된 검사의 시각과 위험 단계가 공개돼요. 검사 원본과 상세 결과는 공유되지 않아요. " +
-                        "가족 공유 화면에서 언제든 공유를 끌 수 있어요.\n\n동의 안내 버전 $version",
-                )
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(scopeDescription)
+                    Text("연결된 가족 구성원에게 검사 시각, 위험 단계, 보호 상태를 공개해요. 이미지와 텍스트 원본은 공유되지 않아요.")
+                    Text("가족 공유 화면에서 이 항목을 끄면 다음 가족 조회부터 이 유형의 기존·신규 검사 정보가 공개되지 않아요. 내 검사 기록은 유지돼요.")
+                    Text("동의 안내 버전 $version")
+                }
             },
             confirmButton = {
                 TextButton(

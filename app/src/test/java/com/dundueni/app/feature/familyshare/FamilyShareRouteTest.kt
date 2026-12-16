@@ -47,7 +47,7 @@ class FamilyShareRouteTest {
                         "/api/family" -> if (current <= 1) MockResponse().setResponseCode(503) else ok(group)
                         "/api/family/dashboard" -> ok(if (current == 4) group.replace("qa-group", "qa-other") else group)
                         "/api/family/members" -> MockResponse().setResponseCode(503)
-                        "/api/family/sharing-settings" -> ok("""{"sharingEnabled":false}""")
+                        "/api/family/sharing-settings" -> ok("""{"textSharingEnabled":false,"imageSharingEnabled":false}""")
                         "/api/family/sync-settings" -> ok("""{"syncMode":"DAILY"}""")
                         "/api/family/notification-settings" -> MockResponse().setResponseCode(503)
                         "/api/family/safe-code" -> ok("""{"configured":false}""")
