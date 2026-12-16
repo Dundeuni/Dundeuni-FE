@@ -4,7 +4,7 @@ import com.dundueni.app.data.mapper.toPhoneNumbers
 import com.dundueni.app.data.model.AnalysisResult
 import com.dundueni.app.data.model.TextAnalysisPhoneNumbers
 import com.dundueni.app.data.model.withExtractedPhoneNumbers
-import com.dundueni.app.data.remote.api.AnalysisHttpException
+import com.dundueni.app.data.remote.api.analysisHttpFailure
 import com.dundueni.app.data.remote.api.AnalysisProtocolException
 import com.dundueni.app.data.remote.api.TextAnalysisResponse
 import com.dundueni.app.data.repository.AnalysisExecutionStatus
@@ -56,10 +56,7 @@ internal data class AcceptedTextAnalysis(val status: AnalysisExecutionStatus, va
 
 /** Read POST-only data before the caller checks whether the analysis is pending. */
 internal fun Response<TextAnalysisResponse>.acceptedTextAnalysis(): AcceptedTextAnalysis {
-    if (code() != 202) {
-        errorBody()?.close()
-        throw AnalysisHttpException(code(), null, null)
-    }
+    if (code() != 202) throw analysisHttpFailure()
     val envelope = body() ?: throw AnalysisProtocolException("Text response is missing")
     if (envelope.isSuccess != true || envelope.code != "ANALYSIS202") {
         throw AnalysisProtocolException("Text response is not successful")

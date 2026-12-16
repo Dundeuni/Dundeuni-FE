@@ -1,19 +1,19 @@
 package com.dundueni.app.data.repository
 
 import com.dundueni.app.data.model.AnalysisResult
-import com.dundueni.app.data.remote.api.AnalysisHttpException
 import com.dundueni.app.data.remote.api.AnalysisProtocolException
 import com.dundueni.app.data.remote.api.PhotoCandidate
 import com.dundueni.app.data.remote.api.PhotoSelectionApiService
 import com.dundueni.app.data.remote.api.PhotoSelectionRequest
 import com.dundueni.app.data.remote.api.PhotoUpload
+import com.dundueni.app.data.remote.api.analysisHttpFailure
+import com.dundueni.app.data.remote.api.decodeAnalysisResponse
 import com.dundueni.app.data.remote.dto.AnalysisErrorResponseDto
 import com.dundueni.app.data.remote.dto.AnalysisResponseDto
 import com.google.gson.Gson
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.MultipartBody
-import retrofit2.Response
 
 /** The selected upload uses the existing detail and summary lookup after POST returns an ID. */
 class PhotoSelectionRepository(
@@ -24,8 +24,8 @@ class PhotoSelectionRepository(
     private val gson = Gson()
 
     suspend fun upload(file: MultipartBody.Part): PhotoUpload = withContext(ioDispatcher) {
-        val response = api.upload(file)
-        if (response.code() != 201) throw response.failure()
+        val response = decodeAnalysisResponse { api.upload(file) }
+        if (response.code() != 201) throw response.analysisHttpFailure()
         val envelope = response.body()
         if (envelope?.isSuccess != true || envelope.code != "IMAGE_UPLOAD201")
             throw AnalysisProtocolException("Unexpected image upload response")
@@ -51,7 +51,7 @@ class PhotoSelectionRepository(
 
     suspend fun select(uploadId: String, elementId: String): AnalysisResult = withContext(ioDispatcher) {
         val response = api.select(uploadId, PhotoSelectionRequest(elementId))
-        if (response.code() != 202) throw response.failure()
+        if (response.code() != 202) throw response.analysisHttpFailure()
         val raw = response.body()?.use { it.string() }
             ?: throw AnalysisProtocolException("Selected analysis response is missing")
         val envelope = try { gson.fromJson(raw, AnalysisResponseDto::class.java) }
@@ -73,7 +73,7 @@ class PhotoSelectionRepository(
         val response = api.cancel(uploadId)
         if (response.code() != 200) {
             response.body()?.close()
-            throw response.failure()
+            throw response.analysisHttpFailure()
         }
         response.errorBody()?.close()
         val raw = response.body()?.use { it.string() }
@@ -86,10 +86,4 @@ class PhotoSelectionRepository(
             throw AnalysisProtocolException("Unexpected image upload cancellation response")
     }
 
-    private fun <T> Response<T>.failure(): AnalysisHttpException {
-        val error = try {
-            errorBody()?.use { gson.fromJson(it.string(), AnalysisErrorResponseDto::class.java) }
-        } catch (_: RuntimeException) { null }
-        return AnalysisHttpException(code(), error?.code, error?.message)
-    }
 }

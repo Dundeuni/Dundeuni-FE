@@ -10,6 +10,8 @@ import com.dundueni.app.data.remote.api.AnalysisHttpException
 import com.dundueni.app.data.remote.api.AnalysisSessionException
 import com.dundueni.app.data.remote.api.inspectionAuthMessage
 import com.dundueni.app.data.remote.api.hasUnconfirmedAnalysisSubmission
+import com.dundueni.app.data.remote.api.AnalysisProtocolException
+import com.dundueni.app.data.remote.api.decodeAnalysisResponse
 import com.dundueni.app.data.remote.api.PhoneAnalysisApiService
 import com.dundueni.app.data.remote.api.PhoneAnalysisRequestDto
 import com.dundueni.app.data.remote.api.PhoneAnalysisResponseDto
@@ -24,6 +26,7 @@ import com.dundueni.app.feature.history.toRecordDetail
 import com.dundueni.app.data.remote.api.HistoryEntryDto
 import com.dundueni.app.feature.analysisresult.RiskEvidence
 import java.io.IOException
+import java.io.InterruptedIOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.ensureActive
@@ -86,7 +89,7 @@ class PhoneInspectionViewModel private constructor(
         mutableUiState.value = PhoneInspectionUiState.Loading
         requestJob = viewModelScope.launch {
             val next = try {
-                val response = phoneApi().analyzePhone(PhoneAnalysisRequestDto(phone))
+                val response = decodeAnalysisResponse { phoneApi().analyzePhone(PhoneAnalysisRequestDto(phone)) }
                 ensureActive()
                 val serverCode = if (response.code() != 201) response.errorBody()?.use { body ->
                     runCatching { org.json.JSONObject(body.string()).optString("code") }.getOrNull()
@@ -109,10 +112,14 @@ class PhoneInspectionViewModel private constructor(
                     }
                     400 -> PhoneInspectionUiState.Error("전화번호 형식을 확인해 주세요.")
                     401, 403 -> PhoneInspectionUiState.Error(requireNotNull(inspectionAuthMessage(response.code())))
+                    429 -> if (serverCode == "USAGE429") {
+                        PhoneInspectionUiState.Error("오늘의 전화번호 검사 한도를 모두 사용했어요.", canRetry = false)
+                    } else PhoneInspectionUiState.Error("검사를 완료하지 못했어요 (HTTP 429).")
                     500 -> if (serverCode == "APICK_CONFIGURATION_ERROR")
                         PhoneInspectionUiState.Error("전화번호 검사 서버 설정을 확인해 주세요.") else unknownSubmission()
                     503 -> when (serverCode) {
-                        "APICK_QUOTA_EXCEEDED" -> PhoneInspectionUiState.Error("전화번호 검사 서비스 사용량이 초과되었어요.")
+                        "APICK_QUOTA_EXCEEDED" ->
+                            PhoneInspectionUiState.Error("전화번호 검사 서비스 사용량이 초과되었어요.", canRetry = false)
                         "APICK_AUTHENTICATION_FAILED" -> PhoneInspectionUiState.Error("전화번호 검사 서비스 인증에 실패했어요.")
                         "EXTERNAL_API_UNAVAILABLE" -> PhoneInspectionUiState.Error("전화번호 검사 서비스를 사용할 수 없어요. 잠시 후 다시 시도해 주세요.")
                         else -> unknownSubmission()
@@ -128,12 +135,8 @@ class PhoneInspectionViewModel private constructor(
                 detailHttpError(error.httpStatus, error.code)
             } catch (error: PreparedApiHttpException) {
                 detailHttpError(error.httpStatus, error.apiCode)
-            } catch (_: IOException) {
-                if (completedAnalysisId == null) unknownSubmission()
-                else PhoneInspectionUiState.Error("검사 결과를 조회하지 못했어요. 다시 시도해 주세요.")
-            } catch (_: Exception) {
-                if (completedAnalysisId == null) unknownSubmission()
-                else PhoneInspectionUiState.Error("검사 결과를 조회하지 못했어요. 다시 시도해 주세요.")
+            } catch (error: Exception) {
+                requestError(error)
             }
             ensureActive()
             mutableUiState.value = next
@@ -159,8 +162,8 @@ class PhoneInspectionViewModel private constructor(
                 detailHttpError(error.httpStatus, error.code)
             } catch (error: PreparedApiHttpException) {
                 detailHttpError(error.httpStatus, error.apiCode)
-            } catch (_: Exception) {
-                PhoneInspectionUiState.Error("검사 결과를 조회하지 못했어요. 다시 시도해 주세요.")
+            } catch (error: Exception) {
+                requestError(error)
             }
             ensureActive()
             mutableUiState.value = next
@@ -168,15 +171,29 @@ class PhoneInspectionViewModel private constructor(
     }
 
     private suspend fun lookupPhoneResult(id: String): AnalysisResult {
-        val result = findPhoneResult(id)
+        val result = decodeAnalysisResponse { findPhoneResult(id) }
         if (result.id != id || result.historyType != HistoryType.PHONE) {
             throw PreparedApiProtocolException("Unexpected phone detail")
         }
         return result
     }
 
-    private fun unknownSubmission() = PhoneInspectionUiState.Error(
-        "검사 접수 여부를 확인하지 못했어요. 검사 기록을 먼저 확인해 주세요.", canRetry = false,
+    private fun requestError(error: Exception): PhoneInspectionUiState.Error {
+        val reason = when (error) {
+            is InterruptedIOException -> "서버 응답 시간이 초과되었어요."
+            is AnalysisProtocolException, is PreparedApiProtocolException -> "서버 응답 형식을 확인할 수 없어요."
+            is IOException -> "서버에 연결하지 못했어요."
+            else -> null
+        }
+        if (completedAnalysisId == null) return unknownSubmission(reason)
+        return PhoneInspectionUiState.Error(
+            listOfNotNull("검사 결과를 조회하지 못했어요.", reason, "다시 시도해 주세요.").joinToString(" "),
+        )
+    }
+
+    private fun unknownSubmission(reason: String? = null) = PhoneInspectionUiState.Error(
+        listOfNotNull(reason, "검사 접수 여부를 확인하지 못했어요. 검사 기록을 먼저 확인해 주세요.").joinToString(" "),
+        canRetry = false,
     )
 
     private fun detailHttpError(status: Int, code: String?): PhoneInspectionUiState.Error =

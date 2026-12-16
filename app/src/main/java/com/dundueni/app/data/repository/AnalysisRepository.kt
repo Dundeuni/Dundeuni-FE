@@ -4,9 +4,9 @@ import com.dundueni.app.data.mapper.toDomain
 import com.dundueni.app.data.model.AnalysisResult
 import com.dundueni.app.data.remote.api.AnalysisApiService
 import com.dundueni.app.data.remote.api.AnalysisQueryApiService
-import com.dundueni.app.data.remote.api.AnalysisHttpException
 import com.dundueni.app.data.remote.api.AnalysisProtocolException
-import com.dundueni.app.data.remote.dto.AnalysisErrorResponseDto
+import com.dundueni.app.data.remote.api.analysisHttpFailure
+import com.dundueni.app.data.remote.api.decodeAnalysisResponse
 import com.dundueni.app.data.remote.dto.AnalysisResponseDto
 import com.dundueni.app.data.remote.dto.AnalysisDetailResponseDto
 import com.google.gson.Gson
@@ -34,9 +34,8 @@ class AnalysisRepository(
         withContext(Dispatchers.IO) {
             val response = analyzeImage(image)
             if (response.code() != HTTP_ACCEPTED) {
-                val error = response.errorBody()?.use { parseErrorBody(it.string()) }
                 response.body()?.close()
-                throw AnalysisHttpException(response.code(), error?.code, error?.message)
+                throw response.analysisHttpFailure()
             }
 
             val body = response.body() ?: run {
@@ -77,7 +76,9 @@ class AnalysisRepository(
             }
             is AnalysisRequestOutcome.Failed -> {
                 val result = outcome.response.result
-                throw AnalysisFailedException(result?.errorCode, outcome.response.message)
+                val failure = AnalysisFailedException(result?.errorCode, outcome.response.message)
+                val id = result?.analysisId?.takeIf { it.isNotBlank() }
+                throw if (id != null) AnalysisLookupException(id, failure) else failure
             }
             is AnalysisRequestOutcome.InProgress -> {
                 val result = outcome.response.result
@@ -86,12 +87,9 @@ class AnalysisRepository(
         }
 
     override suspend fun findResult(analysisId: String): AnalysisResult = withContext(ioDispatcher) {
-        val response = (queryApiService ?: throw AnalysisProtocolException("Analysis lookup is unavailable"))
-            .getAnalysis(analysisId)
-        if (response.code() != HTTP_OK) {
-            val error = response.errorBody()?.use { parseErrorBody(it.string()) }
-            throw AnalysisHttpException(response.code(), error?.code, error?.message)
-        }
+        val api = queryApiService ?: throw AnalysisProtocolException("Analysis lookup is unavailable")
+        val response = decodeAnalysisResponse { api.getAnalysis(analysisId) }
+        if (response.code() != HTTP_OK) throw response.analysisHttpFailure()
         val envelope: AnalysisDetailResponseDto = response.body()
             ?: throw AnalysisProtocolException("Analysis detail response body is missing")
         if (envelope.isSuccess != true || envelope.code != DETAIL_SUCCESS_CODE) {
@@ -132,14 +130,6 @@ class AnalysisRepository(
         throw AnalysisProtocolException("Analysis response JSON is invalid", error)
     } catch (error: IllegalStateException) {
         throw AnalysisProtocolException("Analysis response JSON has an invalid shape", error)
-    }
-
-    private fun parseErrorBody(json: String): AnalysisErrorResponseDto? = try {
-        Gson().fromJson(json, AnalysisErrorResponseDto::class.java)
-    } catch (_: JsonParseException) {
-        null
-    } catch (_: IllegalStateException) {
-        null
     }
 
     private companion object {

@@ -118,6 +118,10 @@ fun AnalysisFlowScreen(
             val canRetry = state.retryAllowed && state.kind != AnalysisErrorKind.CONFIGURATION
             InspectionErrorDialog(
                 message = buildString {
+                    if (state.pendingAnalysisId != null && state.kind in setOf(
+                            AnalysisErrorKind.CONNECTION, AnalysisErrorKind.TIMEOUT, AnalysisErrorKind.RESPONSE,
+                        )
+                    ) append("분석 결과를 조회하지 못했어요.\n")
                     append(state.message)
                     state.httpStatus?.let { append("\nHTTP 상태: $it") }
                     if (canRetry) append(if (state.pendingAnalysisId != null)

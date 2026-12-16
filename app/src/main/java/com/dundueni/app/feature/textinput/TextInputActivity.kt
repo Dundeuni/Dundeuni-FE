@@ -138,7 +138,7 @@ class TextInputActivity : ComponentActivity() {
                         showLengthError = state == TextInspectionUiState.InvalidInput,
                     )
                 }
-                when (state) {
+                when (val currentState = state) {
                     TextInspectionUiState.Loading -> if (!loadingPopupDismissed) {
                         InspectionLoadingDialog(onDismissPopup = {
                             loadingPopupDismissed = true
@@ -155,15 +155,25 @@ class TextInputActivity : ComponentActivity() {
                         },
                         onCancelInspection = viewModel::cancelError,
                     )
-                    TextInspectionUiState.SubmissionUnknown, TextInspectionUiState.Interrupted ->
-                        InspectionErrorDialog(
-                            message = if (state == TextInspectionUiState.Interrupted)
-                                "이전 검사 진행 상태를 복구하지 못했어요. 검사 기록을 먼저 확인해 주세요."
-                            else "검사 접수 여부를 확인하지 못했어요. 검사 기록을 먼저 확인해 주세요.",
-                            onRetry = {},
-                            onCancelInspection = viewModel::cancelError,
-                            showRetry = false,
-                        )
+                    is TextInspectionUiState.RequestError -> InspectionErrorDialog(
+                        message = buildString {
+                            if (currentState.error.pendingAnalysisId != null) append("결과를 조회하지 못했어요.\n")
+                            append(currentState.error.message)
+                            if (currentState.error.pendingAnalysisId != null) append("\n다시 시도하면 같은 분석 ID로 확인합니다.")
+                        },
+                        onRetry = {
+                            loadingPopupDismissed = false
+                            viewModel.retry()
+                        },
+                        onCancelInspection = viewModel::cancelError,
+                        showRetry = currentState.error.retryAllowed,
+                    )
+                    TextInspectionUiState.Interrupted -> InspectionErrorDialog(
+                        message = "이전 검사 진행 상태를 복구하지 못했어요. 검사 기록을 먼저 확인해 주세요.",
+                        onRetry = {},
+                        onCancelInspection = viewModel::cancelError,
+                        showRetry = false,
+                    )
                     is TextInspectionUiState.Pending -> AlertDialog(
                         onDismissRequest = viewModel::cancel,
                         title = { Text("분석 진행 중") },

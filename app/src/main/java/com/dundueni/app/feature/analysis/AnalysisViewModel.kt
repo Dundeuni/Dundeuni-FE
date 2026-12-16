@@ -33,6 +33,7 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.withContext
 import com.dundueni.app.data.remote.api.hasUnconfirmedAnalysisSubmission
+import com.dundueni.app.data.remote.api.decodeAnalysisResponse
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.ensureActive
@@ -223,7 +224,8 @@ class AnalysisViewModel(
     private suspend fun analyzeScreenText(image: MultipartBody.Part): ScreenCropAnalysis {
         val api = checkNotNull(screenCropApi) { "Screen crop API is unavailable" }.invoke()
         return try {
-            api.analyzeScreenCrop(image).toCompletedScreenCrop(repository, screenTextPhoneNumbers) {
+            val response = decodeAnalysisResponse { api.analyzeScreenCrop(image) }
+            response.toCompletedScreenCrop(repository, screenTextPhoneNumbers) {
                 screenTextPhoneNumbers = it
             }
         } catch (error: Exception) {
@@ -450,7 +452,14 @@ class AnalysisViewModel(
 
     private fun Exception.toUiState(screenType: ScreenResultType? = null): AnalysisUiState = when (this) {
         is UploadExpired -> AnalysisUiState.Error(AnalysisErrorKind.HTTP, 404, reuploadRequired = true)
-        is UnconfirmedSubmission -> AnalysisUiState.Error(AnalysisErrorKind.SUBMISSION_UNCONFIRMED, retryAllowed = false)
+        is UnconfirmedSubmission -> {
+            val error = (cause as Exception).toUiState(screenType) as? AnalysisUiState.Error
+            AnalysisUiState.Error(
+                AnalysisErrorKind.SUBMISSION_UNCONFIRMED, httpStatus = error?.httpStatus,
+                retryAllowed = false, submissionFailure = if (error?.httpStatus == 503)
+                    AnalysisErrorKind.SERVICE_UNAVAILABLE else error?.kind,
+            )
+        }
         is RestoredScreenError -> state
         is AnalysisLookupException -> when (val state = (cause as Exception).toUiState(screenType)) {
             is AnalysisUiState.Error -> state.copy(pendingAnalysisId = analysisId)
@@ -473,7 +482,11 @@ class AnalysisViewModel(
             else AnalysisUiState.Pending(id, status)
         }
         is AnalysisFailedException -> AnalysisUiState.Error(
-            if (screenType == ScreenResultType.TEXT) AnalysisErrorKind.SCREEN_TEXT_SERVER else AnalysisErrorKind.SERVER,
+            when {
+                errorCode == "ANALYSIS503" -> AnalysisErrorKind.SERVICE_UNAVAILABLE
+                screenType == ScreenResultType.TEXT -> AnalysisErrorKind.SCREEN_TEXT_SERVER
+                else -> AnalysisErrorKind.SERVER
+            },
         )
         // SocketTimeoutException and OkHttp call timeouts both extend InterruptedIOException.
         is InterruptedIOException -> AnalysisUiState.Error(AnalysisErrorKind.TIMEOUT)

@@ -1,6 +1,7 @@
 package com.dundueni.app.feature.textinput
 
 import android.app.Application
+import com.dundueni.app.feature.analysis.AnalysisErrorKind
 import androidx.lifecycle.SavedStateHandle
 import com.dundueni.app.feature.analysis.InspectionDraftState
 import javax.crypto.spec.SecretKeySpec
@@ -92,7 +93,9 @@ class TextInspectionViewModelTest {
                 textApi = { api }, repository = { error("No accepted analysis") })
             model.inspect("synthetic sample")
             runCurrent()
-            assertEquals(TextInspectionUiState.SubmissionUnknown, model.uiState.value)
+            val error = (model.uiState.value as TextInspectionUiState.RequestError).error
+            assertEquals(AnalysisErrorKind.SUBMISSION_UNCONFIRMED, error.kind)
+            assertEquals(AnalysisErrorKind.CONNECTION, error.submissionFailure)
             model.retry()
             runCurrent()
             assertEquals(1, posts)
@@ -149,7 +152,9 @@ class TextInspectionViewModelTest {
             assertTrue(vm.hasPendingLookup)
             advanceTimeBy(2_000)
             runCurrent()
-            assertEquals(TextInspectionUiState.Error, vm.uiState.value)
+            val error = (vm.uiState.value as TextInspectionUiState.RequestError).error
+            assertEquals(AnalysisErrorKind.CONNECTION, error.kind)
+            assertEquals("text-id", error.pendingAnalysisId)
             vm.retry()
             assertEquals(TextInspectionUiState.Pending("text-id"), vm.uiState.value)
             vm.retry()

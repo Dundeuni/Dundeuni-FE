@@ -4,6 +4,9 @@ import com.dundueni.app.data.model.ImageActionGuide
 import com.dundueni.app.data.model.ImageAnalysisSummary
 import com.dundueni.app.data.model.ImageDetailedReason
 import com.dundueni.app.data.remote.api.AnalysisHttpException
+import com.dundueni.app.data.remote.api.AnalysisProtocolException
+import okhttp3.MultipartBody
+import okhttp3.RequestBody.Companion.toRequestBody
 import com.dundueni.app.data.remote.network.RetrofitClient
 import kotlinx.coroutines.runBlocking
 import okhttp3.mockwebserver.MockResponse
@@ -40,6 +43,33 @@ class AnalysisGetResponseTest {
             assertEquals("/api/analysis/$id", server.takeRequest().path)
             assertEquals(1, server.requestCount)
         } finally { server.shutdown() }
+    }
+
+    @Test fun malformedDetailPreservesTheAcceptedImageIdForGetOnlyRetry() = runBlocking {
+        MockWebServer().use { server ->
+            server.enqueue(MockResponse().setResponseCode(202).setBody("""{
+                "isSuccess":true,"code":"ANALYSIS202","result":{
+                    "analysisId":"$id","type":"IMAGE","status":"COMPLETED"}
+            }"""))
+            server.enqueue(MockResponse().setResponseCode(200).setBody("""{"result":[}"""))
+            server.enqueue(MockResponse().setResponseCode(200).setBody(detail("COMPLETED")))
+            val repository = repository(server)
+            val file = MultipartBody.Part.createFormData("file", "test.jpg", "fixture".toRequestBody())
+
+            val error = assertThrows(AnalysisLookupException::class.java) {
+                runBlocking { repository.analyzeResult(file) }
+            }
+            assertEquals(id, error.analysisId)
+            assertEquals(AnalysisProtocolException::class.java, error.cause?.javaClass)
+            assertEquals(id, repository.findResultForDisplay(error.analysisId, "IMAGE").analysisId)
+            assertEquals("POST", server.takeRequest().method)
+            repeat(2) {
+                val request = server.takeRequest()
+                assertEquals("GET", request.method)
+                assertEquals("/api/analysis/$id", request.path)
+            }
+            assertEquals(3, server.requestCount)
+        }
     }
 
     @Test fun initialCompletedDetailReturnsSummaryWithASingleGet() = runBlocking {

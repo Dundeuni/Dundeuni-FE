@@ -2,7 +2,6 @@ package com.dundueni.app.feature.textinput
 
 import android.app.Application
 import com.dundueni.app.data.auth.AuthSessionRuntime
-import android.util.Log
 import androidx.annotation.MainThread
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.AndroidViewModel
@@ -13,6 +12,7 @@ import com.dundueni.app.data.remote.api.AnalysisHttpException
 import com.dundueni.app.data.remote.api.AnalysisSessionException
 import com.dundueni.app.data.remote.api.inspectionAuthMessage
 import com.dundueni.app.data.remote.api.AnalysisProtocolException
+import com.dundueni.app.data.remote.api.decodeAnalysisResponse
 import com.dundueni.app.data.remote.api.hasUnconfirmedAnalysisSubmission
 import com.dundueni.app.data.repository.AnalysisLookupException
 import com.dundueni.app.data.repository.findResultForDisplay
@@ -22,10 +22,13 @@ import com.dundueni.app.feature.analysis.acceptedTextAnalysis
 import com.dundueni.app.feature.analysis.pollPendingInspection
 import com.dundueni.app.feature.analysis.toTextResult
 import com.dundueni.app.feature.analysis.AnalysisFlowDependencies
+import com.dundueni.app.feature.analysis.AnalysisErrorKind
+import com.dundueni.app.feature.analysis.AnalysisUiState
 import com.dundueni.app.feature.analysis.InspectionDraftState
 import com.dundueni.app.data.repository.AnalysisNotCompletedException
 import com.dundueni.app.data.repository.AnalysisFailedException
 import java.io.IOException
+import java.io.InterruptedIOException
 import com.dundueni.app.feature.analysisresult.AnalysisResult
 import com.google.gson.Gson
 import kotlinx.coroutines.CancellationException
@@ -43,7 +46,7 @@ sealed interface TextInspectionUiState {
     data class Success(val resultJson: String) : TextInspectionUiState
     data class Pending(val analysisId: String) : TextInspectionUiState
     data object Error : TextInspectionUiState
-    data object SubmissionUnknown : TextInspectionUiState
+    data class RequestError(val error: AnalysisUiState.Error) : TextInspectionUiState
     data object Interrupted : TextInspectionUiState
     data class AuthenticationError(val message: String) : TextInspectionUiState
 }
@@ -102,9 +105,10 @@ class TextInspectionViewModel @JvmOverloads constructor(
 
     @MainThread
     fun retry() {
-        when (mutableUiState.value) {
+        when (val state = mutableUiState.value) {
             TextInspectionUiState.Error, is TextInspectionUiState.AuthenticationError,
             is TextInspectionUiState.Pending -> Unit
+            is TextInspectionUiState.RequestError -> if (!state.error.retryAllowed) return
             else -> return
         }
         resultPendingOpen?.let {
@@ -162,14 +166,14 @@ class TextInspectionViewModel @JvmOverloads constructor(
             } catch (error: Exception) {
                 ensureActive()
                 if (error is AnalysisLookupException) pendingAnalysisId = error.analysisId
-                mutableUiState.value = if (pendingAnalysisId == null && error.hasUnconfirmedAnalysisSubmission())
-                    TextInspectionUiState.SubmissionUnknown else inspectionError(error)
+                mutableUiState.value = inspectionError(error)
             }
         }
     }
 
     private suspend fun inspectWithApi(text: String): AnalysisResult = try {
-        val accepted = textApi().analyzeText(TextAnalysisRequest(text = text)).acceptedTextAnalysis()
+        val response = decodeAnalysisResponse { textApi().analyzeText(TextAnalysisRequest(text = text)) }
+        val accepted = response.acceptedTextAnalysis()
         kotlinx.coroutines.currentCoroutineContext().ensureActive()
         postPhoneNumbers = accepted.phones.retaining(postPhoneNumbers)
         pendingAnalysisId = accepted.phones.analysisId
@@ -217,22 +221,28 @@ class TextInspectionViewModel @JvmOverloads constructor(
         val authMessage = causes.filterIsInstance<AnalysisSessionException>().firstOrNull()?.reason?.userMessage
             ?: httpError?.httpStatus?.let(::inspectionAuthMessage)
         if (authMessage != null) return TextInspectionUiState.AuthenticationError(authMessage)
-        val protocolError = causes.filterIsInstance<AnalysisProtocolException>().firstOrNull()
-        val analysisError = causes.filterIsInstance<AnalysisFailedException>().firstOrNull()
-        val ioError = causes.filterIsInstance<IOException>().firstOrNull()
-        val detail = when {
-            httpError != null -> "HTTP ${httpError.httpStatus}"
-            protocolError != null -> "API protocol error"
-            analysisError != null -> "Analysis status=FAILED"
-            ioError != null -> "I/O or network error (${ioError.javaClass.simpleName})"
-            else -> "Unexpected error (${error.javaClass.simpleName})"
+        val kind = when (val failure = (error as? AnalysisLookupException)?.cause ?: error) {
+            is AnalysisHttpException -> AnalysisErrorKind.HTTP
+            is AnalysisProtocolException -> AnalysisErrorKind.RESPONSE
+            is AnalysisFailedException -> if (failure.errorCode == "ANALYSIS503") AnalysisErrorKind.SERVICE_UNAVAILABLE
+                else AnalysisErrorKind.SCREEN_TEXT_SERVER
+            is InterruptedIOException -> AnalysisErrorKind.TIMEOUT
+            is IOException -> AnalysisErrorKind.CONNECTION
+            else -> AnalysisErrorKind.UNKNOWN
         }
-        Log.e(TAG, "Text inspection failed: $detail")
-        return TextInspectionUiState.Error
+        val state = if (pendingAnalysisId == null && error.hasUnconfirmedAnalysisSubmission()) {
+            AnalysisUiState.Error(
+                AnalysisErrorKind.SUBMISSION_UNCONFIRMED, httpStatus = httpError?.httpStatus,
+                retryAllowed = false, submissionFailure = if (httpError?.httpStatus == 503)
+                    AnalysisErrorKind.SERVICE_UNAVAILABLE else kind,
+            )
+        } else {
+            AnalysisUiState.Error(kind, httpError?.httpStatus, pendingAnalysisId)
+        }
+        return TextInspectionUiState.RequestError(state)
     }
 
     private companion object {
-        const val TAG = "TextInspection"
         const val INPUT_TEXT_KEY = "inputText"
         const val INSPECTION_OPEN = "textInspectionOpen"
     }

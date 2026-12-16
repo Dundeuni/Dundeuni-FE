@@ -60,6 +60,7 @@ sealed interface AnalysisUiState {
         val pendingAnalysisId: String? = null,
         val reuploadRequired: Boolean = false,
         val retryAllowed: Boolean = true,
+        val submissionFailure: AnalysisErrorKind? = null,
     ) : AnalysisUiState {
         val message: String
             get() = if (reuploadRequired) "업로드가 만료되었거나 서버 재시작으로 사라졌습니다. 이미지를 다시 업로드해 주세요."
@@ -73,10 +74,15 @@ sealed interface AnalysisUiState {
                     413 -> "이미지 크기가 너무 큽니다."
                     415 -> "지원하지 않는 이미지 형식입니다."
                     429 -> "분석 이용량을 초과했습니다."
-                    503 -> "현재 분석 서버를 이용할 수 없습니다."
+                    503 -> AnalysisErrorKind.SERVICE_UNAVAILABLE.message
                     else -> kind.message
                 }
-            } else kind.message
+            } else when (kind) {
+                AnalysisErrorKind.SUBMISSION_UNCONFIRMED -> listOfNotNull(
+                    submissionFailure?.takeUnless { it == AnalysisErrorKind.UNKNOWN }?.message, kind.message,
+                ).joinToString("\n")
+                else -> kind.message
+            }
     }
 }
 
@@ -108,7 +114,8 @@ enum class AnalysisErrorKind(val message: String) {
     UPLOAD_CANCEL_FAILED("이미지 업로드 취소를 확인하지 못했어요."),
     RESPONSE("분석 서버 응답 형식을 확인할 수 없습니다."),
     IN_PROGRESS("서버 분석이 아직 완료되지 않았습니다. 같은 분석 ID로 결과를 다시 확인해 주세요."),
+    SERVICE_UNAVAILABLE("분석 서비스를 일시적으로 이용할 수 없어요. 잠시 후 다시 시도해 주세요."),
     SERVER("서버에서 이미지 분석에 실패했습니다. 다시 시도해 주세요."),
-    SCREEN_TEXT_SERVER("서버에서 화면 텍스트 분석에 실패했습니다. 다시 시도해 주세요."),
+    SCREEN_TEXT_SERVER("서버에서 텍스트 분석에 실패했습니다. 다시 시도해 주세요."),
     UNKNOWN("검사에 실패했습니다. 다시 시도하거나 이미지를 다시 선택해 주세요."),
 }

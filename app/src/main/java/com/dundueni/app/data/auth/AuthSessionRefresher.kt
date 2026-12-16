@@ -67,6 +67,7 @@ internal class AuthSessionRefresher(
     private val sessionOperations = Mutex()
     private val logoutRequest = Mutex()
     private var inFlight: Deferred<SessionRestoreResult>? = null
+    private val inspectionRefreshes = mutableMapOf<Pair<AuthSession, Boolean>, Deferred<SessionRestoreResult>>()
     private var pending: Rotation? = null
     private var rejectedAccess: AuthSession? = null
     private var rejectedSession: AuthSession? = null
@@ -94,18 +95,29 @@ internal class AuthSessionRefresher(
         return attempt.await()
     }
 
-    suspend fun restoreForInspection(expected: AuthSession, rejected: Boolean): SessionRestoreResult = scope.async {
-        try {
-            sessionOperations.withLock {
-                val saved = store.readForRestore() ?: return@withLock SessionRestoreResult.SignInRequired
-                if (!saved.hasSameSession(expected)) return@withLock SessionRestoreResult.Retry(null, SessionFailure.SESSION_CHANGED)
-                restore(saved, forceRefresh = rejected && saved.hasSameTokens(expected))
-                    ?: SessionRestoreResult.Retry(null, SessionFailure.SESSION_CHANGED)
+    suspend fun restoreForInspection(expected: AuthSession, rejected: Boolean): SessionRestoreResult {
+        val key = expected to rejected
+        val attempt = synchronized(this) {
+            inspectionRefreshes[key] ?: scope.async {
+                try {
+                    sessionOperations.withLock {
+                        val saved = store.readForRestore() ?: return@withLock SessionRestoreResult.SignInRequired
+                        if (!saved.hasSameSession(expected)) {
+                            return@withLock SessionRestoreResult.Retry(null, SessionFailure.SESSION_CHANGED)
+                        }
+                        restore(saved, forceRefresh = rejected && saved.hasSameTokens(expected))
+                            ?: SessionRestoreResult.Retry(null, SessionFailure.SESSION_CHANGED)
+                    }
+                } catch (_: AuthStorageException) {
+                    SessionRestoreResult.Retry(null, SessionFailure.STORAGE)
+                }
+            }.also { started ->
+                inspectionRefreshes[key] = started
+                started.invokeOnCompletion { synchronized(this) { inspectionRefreshes.remove(key, started) } }
             }
-        } catch (_: AuthStorageException) {
-            SessionRestoreResult.Retry(null, SessionFailure.STORAGE)
         }
-    }.await()
+        return attempt.await()
+    }
 
     suspend fun me(session: AuthSession, request: suspend (String) -> AuthUser): SessionRequestResult<AuthUser> =
         authorizedRequest(session, request) { active, user ->

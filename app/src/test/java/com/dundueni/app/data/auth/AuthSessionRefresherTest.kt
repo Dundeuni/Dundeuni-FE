@@ -49,6 +49,28 @@ class AuthSessionRefresherTest {
         assertEquals(expected, store.read())
     }
 
+    @Test fun simultaneousInspectionRejectionsShareATransientRefreshFailure() = runTest {
+        var requests = 0
+        val response = CompletableDeferred<AuthSession>()
+        val coordinator = AuthSessionRefresher(store, backgroundScope, {
+            requests++
+            response.await()
+        }, {}, { now })
+
+        val first = async { coordinator.restoreForInspection(expired, rejected = true) }
+        val second = async { coordinator.restoreForInspection(expired, rejected = true) }
+        runCurrent()
+        response.completeExceptionally(IOException("offline"))
+
+        val expected = SessionRestoreResult.Retry(deadline, SessionFailure.NETWORK)
+        assertEquals(expected, first.await())
+        assertEquals(expected, second.await())
+        assertEquals(1, requests)
+        assertEquals(expired, store.read())
+        assertEquals(expected, coordinator.restoreForInspection(expired, rejected = true))
+        assertEquals(2, requests)
+    }
+
     @Test fun transientFailurePreservesSessionUntilTheServerConfirmsInvalidation() = runTest {
         var requests = 0
         var invalidations = 0

@@ -1,6 +1,12 @@
 package com.dundueni.app.data.remote.api
 
+import com.google.gson.Gson
+import com.google.gson.JsonParseException
+import com.google.gson.stream.MalformedJsonException
+import com.dundueni.app.data.remote.dto.AnalysisErrorResponseDto
+import java.io.EOFException
 import java.io.IOException
+import retrofit2.Response
 
 internal enum class AnalysisSessionFailure(val userMessage: String) {
     SIGN_IN_REQUIRED("로그인이 필요합니다."),
@@ -30,10 +36,35 @@ class AnalysisProtocolException(
     val serverStatus: String? = null
 ) : IOException(message, cause)
 
+internal inline fun <T> decodeAnalysisResponse(request: () -> T): T = try {
+    request()
+} catch (error: JsonParseException) {
+    throw AnalysisProtocolException("Invalid analysis response JSON", error)
+} catch (error: MalformedJsonException) {
+    throw AnalysisProtocolException("Malformed analysis response JSON", error)
+} catch (error: EOFException) {
+    throw AnalysisProtocolException("Incomplete analysis response JSON", error)
+}
+
+internal fun Response<*>.analysisHttpFailure(): AnalysisHttpException {
+    val error = errorBody()?.use { body ->
+        val json = body.string()
+        try {
+            Gson().fromJson(json, AnalysisErrorResponseDto::class.java)
+        } catch (_: JsonParseException) {
+            null
+        }
+    }
+    return AnalysisHttpException(code(), error?.code, error?.message)
+}
+
 /** The client cannot infer acceptance when a create response is missing or inconclusive. */
 internal fun Exception.hasUnconfirmedAnalysisSubmission(): Boolean = when (this) {
     is AnalysisSessionException -> false
-    is AnalysisHttpException -> httpStatus !in 400..499 || httpStatus in setOf(408, 409)
+    is AnalysisHttpException -> when {
+        httpStatus in 400..499 -> httpStatus == 408 || httpStatus == 409
+        else -> httpStatus != 503 || code != "ANALYSIS503"
+    }
     is IOException -> true
     else -> false
 }

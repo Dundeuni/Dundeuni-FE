@@ -68,6 +68,33 @@ class PhoneInspectionViewModelTest {
         } finally { Dispatchers.resetMain() }
     }
 
+    @Test fun distinguishesUserAndProviderQuotaWithoutRepeatingTheLookup() = runTest {
+        Dispatchers.setMain(UnconfinedTestDispatcher(testScheduler))
+        try {
+            for ((status, code, message) in listOf(
+                Triple(429, "USAGE429", "오늘의 전화번호 검사 한도를 모두 사용했어요."),
+                Triple(503, "APICK_QUOTA_EXCEEDED", "전화번호 검사 서비스 사용량이 초과되었어요."),
+            )) {
+                var posts = 0
+                val api = object : PhoneAnalysisApiService {
+                    override suspend fun analyzePhone(request: PhoneAnalysisRequestDto): Response<PhoneAnalysisResponseDto> {
+                        posts++
+                        return Response.error(status, """{"code":"$code"}""".toResponseBody())
+                    }
+                }
+                val model = PhoneInspectionViewModel.forExtractedPhones(
+                    RuntimeEnvironment.getApplication(), { api },
+                ) { error("Quota responses have no result to look up") }
+                model.inspect("021234567")
+                runCurrent()
+                assertEquals(PhoneInspectionUiState.Error(message, canRetry = false), model.uiState.value)
+                model.retry()
+                runCurrent()
+                assertEquals(1, posts)
+            }
+        } finally { Dispatchers.resetMain() }
+    }
+
     @Test fun selectionOnlyIncludesTextAndOcrAndPreservesOrderAndDisplayValues() {
         val numbers = List(11) { index ->
             ExtractedPhoneNumber("010123456${"%02d".format(index)}", "표시-$index", "OCR")
