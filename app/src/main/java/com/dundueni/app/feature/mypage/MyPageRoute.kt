@@ -142,14 +142,15 @@ internal fun MyPageRoute(
         if (AuthSessionRuntime.sessionRevision.value == requestRevision) localStats = loaded
     }
     val scope = rememberCoroutineScope()
-    var user by remember(unauthorizedRevision, sessionRevision) { mutableStateOf<AuthUser?>(null) }
-    var profileLoading by remember(sessionRevision) { mutableStateOf(false) }
-    var profileFailure by remember(sessionRevision) { mutableStateOf<SessionFailure?>(null) }
+    val profileOwner = backendSession?.localId
+    var user by remember(profileOwner) { mutableStateOf<AuthUser?>(null) }
+    var profileLoading by remember(profileOwner) { mutableStateOf(false) }
+    var profileFailure by remember(profileOwner) { mutableStateOf<SessionFailure?>(null) }
     var profileRetry by remember { mutableIntStateOf(0) }
     var loggingOut by remember { mutableStateOf(false) }
     var logoutFailure by remember(sessionRevision) { mutableStateOf<SessionFailure?>(null) }
 
-    LaunchedEffect(backendSession?.localId, resumeRevision, profileRetry, loggingOut, logoutFailure) {
+    LaunchedEffect(profileOwner, resumeRevision, profileRetry, loggingOut, logoutFailure) {
         profileFailure = null
         if (loggingOut || logoutFailure != null) {
             profileLoading = false

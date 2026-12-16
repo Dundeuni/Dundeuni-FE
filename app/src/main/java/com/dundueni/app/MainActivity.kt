@@ -40,6 +40,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import com.dundueni.app.feature.floatingbutton.FloatingButtonManager
 import com.dundueni.app.feature.floatingbutton.FloatingButtonPreferences
 import com.dundueni.app.feature.auth.LoginActivity
+import com.dundueni.app.data.auth.AccountPreferences
 import com.dundueni.app.data.auth.AuthDependencies
 import com.dundueni.app.data.auth.AuthSessionRuntime
 import com.dundueni.app.data.auth.SessionFailure
@@ -451,7 +452,12 @@ class MainActivity : ComponentActivity() {
                 retrySession.trySend(Unit)
                 return
             }
-            runCatching { authStore.save(session.copy(onboardingCompleted = true)) }.onFailure {
+            runCatching {
+                session.userId?.takeIf(String::isNotBlank)?.let { userId ->
+                    check(AccountPreferences(applicationContext, userId).completeOnboarding())
+                }
+                authStore.save(session.copy(onboardingCompleted = true))
+            }.onFailure {
                 showMessage("설정을 저장하지 못했습니다. 다시 시도해 주세요.")
                 return
             }

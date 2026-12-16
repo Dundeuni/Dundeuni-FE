@@ -75,7 +75,8 @@ class LoginActivity : ComponentActivity() {
             } finally {
                 credential.cancel()
             }
-            if (token == null) LoginOutcome.Cancelled else AuthDependencies.loginWithProvider(provider, token)
+            if (token == null) LoginOutcome.Cancelled
+            else AuthDependencies.loginWithProvider(applicationContext, provider, token)
         }
     }
 }

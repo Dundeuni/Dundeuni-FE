@@ -159,6 +159,23 @@ class AuthSessionRefresherTest {
         assertEquals(replacement.copy(localId = fresh.localId), store.read())
     }
 
+    @Test fun failedOrMismatchedProfileLookupPreservesTheSignedInProfile() = runTest {
+        val social = fresh.copy(userId = "first", nickname = "Signed-in user", email = null)
+        store.save(social)
+        val coordinator = AuthSessionRefresher(store, backgroundScope, { error("Unexpected refresh") }, {}, { now })
+
+        val unavailable = coordinator.me(social) {
+            throw PreparedApiHttpException(503, null, null)
+        }
+        val mismatched = coordinator.me(social) {
+            AuthUser("another", null, "Another user", Instant.EPOCH)
+        }
+
+        assertEquals(SessionRequestResult.Retry(SessionFailure.SERVER), unavailable)
+        assertEquals(SessionRequestResult.Retry(SessionFailure.RESPONSE), mismatched)
+        assertEquals(social, store.read())
+    }
+
     @Test fun logoutUsesTheRotatedBearerAndQueuedRestoreCannotReviveTheSession() = runTest {
         val rotation = CompletableDeferred<AuthSession>()
         val logoutResponse = CompletableDeferred<Unit>()

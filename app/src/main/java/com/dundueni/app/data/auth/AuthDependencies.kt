@@ -1,5 +1,6 @@
 package com.dundueni.app.data.auth
 
+import android.content.Context
 import com.dundueni.app.BuildConfig
 import com.dundueni.app.data.remote.network.RetrofitClient
 import com.dundueni.app.data.repository.AuthRepository
@@ -58,7 +59,7 @@ object AuthDependencies {
     internal val socialBackendAvailable: Boolean
         get() = backendOrigin?.toHttpUrlOrNull()?.let { it.isHttps || BuildConfig.DEBUG } == true
 
-    internal suspend fun loginWithProvider(provider: SocialLoginProvider, token: String): LoginOutcome {
+    internal suspend fun loginWithProvider(context: Context, provider: SocialLoginProvider, token: String): LoginOutcome {
         if (!socialBackendAvailable) return LoginOutcome.Rejected(AuthFailure.SOCIAL_UNAVAILABLE)
         val repository = authRepository ?: return LoginOutcome.Rejected(AuthFailure.SOCIAL_UNAVAILABLE)
         return try {
@@ -66,7 +67,8 @@ object AuthDependencies {
                 SocialLoginProvider.KAKAO -> repository.loginKakao(token)
                 SocialLoginProvider.GOOGLE -> repository.loginGoogle(token)
             }
-            LoginOutcome.Success(result.session)
+            val completed = AccountPreferences(context, result.user.id).isOnboardingCompleted()
+            LoginOutcome.Success(result.session.copy(onboardingCompleted = completed))
         } catch (failure: PreparedApiHttpException) {
             val reason = when {
                 failure.httpStatus == 409 && failure.apiCode == "AUTH409" -> AuthFailure.SOCIAL_ACCOUNT_CONFLICT

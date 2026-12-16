@@ -1,5 +1,6 @@
 package com.dundueni.app.feature.mypage
 
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -49,6 +50,40 @@ class MyPageSupportTest {
         unavailable.assertIsDisplayed()
         compose.onNodeWithText("확인").performClick()
         withdrawal.assertIsDisplayed()
+    }
+
+    @Test fun signedInNicknameStaysVisibleDuringProfileFailureAndEmailMayBeAbsent() {
+        val profile = mutableStateOf<Pair<String, String?>>("First profile" to "first@example.com")
+        compose.setContent {
+            DundueniFETheme {
+                val today = LocalDate.of(2026, 12, 15)
+                MyPageScreen(
+                    signedIn = true,
+                    nickname = profile.value.first,
+                    email = profile.value.second,
+                    firstDate = today,
+                    today = today,
+                    inspections = null,
+                    familyCount = null,
+                    quotaUsage = null,
+                    onBack = {},
+                    onLogin = {},
+                    onLogoutConfirmed = {},
+                    onWithdrawalConfirmed = null,
+                    onUpgrade = {},
+                    onNavigationSelected = {},
+                    profileFailure = "Server unavailable",
+                )
+            }
+        }
+
+        compose.onNodeWithText("First profile").assertIsDisplayed()
+        compose.onNodeWithText("first@example.com").assertIsDisplayed()
+        compose.runOnIdle { profile.value = "Second profile" to null }
+        compose.onNodeWithText("Second profile").assertIsDisplayed()
+        compose.onNodeWithText("First profile").assertDoesNotExist()
+        compose.onNodeWithText("first@example.com").assertDoesNotExist()
+        compose.onNodeWithText("Server unavailable", substring = true).assertIsDisplayed()
     }
 
     @Test fun supportRowsShowFeedbackAndInstalledBuildVersion() {
