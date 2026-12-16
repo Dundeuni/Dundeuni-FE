@@ -24,8 +24,11 @@ class EmailVerificationActivity : ComponentActivity() {
         enableEdgeToEdge()
         val demo = BuildConfig.DEBUG && intent.getBooleanExtra(EXTRA_DEMO, false)
         val flowId = intent.getStringExtra(SignUpFlowMemory.EXTRA_FLOW_ID)
-        if (!demo && !SignUpFlowMemory.contains(flowId)) {
-            startActivity(Intent(this, SignUpTermsActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP))
+        val unavailable = !demo && flowId == null
+        if (!demo && !unavailable && !SignUpFlowMemory.contains(flowId)) {
+            startActivity(Intent(this, SignUpTermsActivity::class.java).addFlags(
+                Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP,
+            ))
             finish()
             return
         }
@@ -57,20 +60,19 @@ class EmailVerificationActivity : ComponentActivity() {
                     if (state.navigationPending) lifecycle.withResumed {
                         // 회전·백그라운드 복귀 후 현재 Activity에서 한 번만 이동한다.
                         if (viewModel.uiState.value.navigationPending) {
-                            if (!demo) {
+                            if (!demo && !unavailable) {
                                 val grant = viewModel.signUpGrant
-                                if (grant == null || !SignUpFlowMemory.verify(flowId, viewModel.uiState.value.email, grant)) {
+                                val email = viewModel.uiState.value.email.lowercase()
+                                if (grant == null || !SignUpFlowMemory.verify(flowId, email, grant)) {
                                     viewModel.invalidateSignUpGrant()
                                     return@withResumed
                                 }
+                                startActivity(Intent(this@EmailVerificationActivity, SignUpCredentialsActivity::class.java).apply {
+                                    putExtra(SignUpFlowMemory.EXTRA_FLOW_ID, flowId)
+                                    putExtra("marketing_agreed", intent.getBooleanExtra("marketing_agreed", false))
+                                    addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                                })
                             }
-                            startActivity(Intent(this@EmailVerificationActivity, SignUpCredentialsActivity::class.java).apply {
-                                putExtra(SignUpFlowMemory.EXTRA_FLOW_ID, flowId)
-                                putExtra(SignUpCredentialsActivity.EXTRA_EMAIL, viewModel.uiState.value.email)
-                                putExtra(EXTRA_DEMO, demo)
-                                putExtra("marketing_agreed", intent.getBooleanExtra("marketing_agreed", false))
-                                addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                            })
                             viewModel.consumeNavigation()
                         }
                     }
@@ -79,7 +81,7 @@ class EmailVerificationActivity : ComponentActivity() {
                     if (value != viewModel.uiState.value.email) SignUpFlowMemory.clearVerification(flowId)
                     viewModel.changeEmail(value)
                 }, viewModel::changeCode,
-                    viewModel::sendCode, { viewModel.checkCode {} }, ::finish, demo)
+                    viewModel::sendCode, { viewModel.checkCode {} }, ::finish, demo, unavailable = unavailable)
             }
         }
     }

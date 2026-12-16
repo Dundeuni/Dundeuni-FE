@@ -49,6 +49,7 @@ fun EmailVerificationScreen(
     onBack: () -> Unit,
     demo: Boolean = false,
     passwordReset: Boolean = false,
+    unavailable: Boolean = false,
 ) {
     val focus = LocalFocusManager.current
     val keyboardVisible = WindowInsets.isImeVisible
@@ -60,7 +61,8 @@ fun EmailVerificationScreen(
             containerColor = TermsColors.Background,
             topBar = { TermsHeader(onBack, if (passwordReset) "로그인으로 돌아가기" else "약관 동의로 돌아가기",
                 compact = keyboardVisible, title = if (passwordReset) "비밀번호 재설정" else "회원가입", easy = true) },
-            bottomBar = {
+            bottomBar = bottomBar@{
+                if (unavailable) return@bottomBar
                 Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                     Column(Modifier.widthIn(max = 480.dp).fillMaxWidth().padding(horizontal = 20.dp)
                         .padding(top = if (keyboardVisible) 8.dp else 16.dp, bottom = if (keyboardVisible) 8.dp else 40.dp)) {
@@ -89,7 +91,7 @@ fun EmailVerificationScreen(
             Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.TopCenter) {
                 Column(Modifier.widthIn(max = 480.dp).fillMaxWidth().verticalScroll(rememberScrollState())
                     .padding(horizontal = 20.dp)
-                    .padding(top = 24.dp, bottom = 24.dp)) {
+                    .padding(top = 24.dp, bottom = 24.dp)) content@{
                     if (!passwordReset) {
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                             Text("2단계", Modifier.background(TermsColors.Link, CircleShape).padding(horizontal = 10.dp, vertical = 2.dp),
@@ -108,6 +110,14 @@ fun EmailVerificationScreen(
                             Text("안전한 일상 지킴이, 든든이", Modifier.padding(start = 6.dp), color = TermsColors.Link, fontSize = 12.sp)
                         }
                         Spacer(Modifier.height(16.dp))
+                    }
+                    if (unavailable) {
+                        Text("이메일 본인인증을 준비 중이에요", fontSize = 26.sp, lineHeight = 34.sp,
+                            color = TermsColors.Ink, fontWeight = FontWeight.Bold)
+                        Spacer(Modifier.height(8.dp))
+                        Text("이메일 본인인증이 지원되면 회원가입을 계속할 수 있어요.",
+                            fontSize = 16.sp, lineHeight = 24.sp, color = TermsColors.Body)
+                        return@content
                     }
                     Text(
                         if (passwordReset) "가입한 이메일로\n본인 인증을 진행해 주세요" else "가입할 이메일로\n본인 인증을 진행해 주세요",
