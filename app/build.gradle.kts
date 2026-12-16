@@ -40,6 +40,12 @@ android {
     }
 
     buildTypes {
+        debug {
+            val localBackendBaseUrl = "http://10.0.2.2:3000/"
+            buildConfigField("String", "AUTH_API_BASE_URL", buildConfigString(authApiBaseUrl.ifEmpty { localBackendBaseUrl }))
+            buildConfigField("String", "ANALYSIS_API_BASE_URL", buildConfigString(analysisApiBaseUrl.ifEmpty { localBackendBaseUrl }))
+        }
+
         release {
             isMinifyEnabled = false
             proguardFiles(
