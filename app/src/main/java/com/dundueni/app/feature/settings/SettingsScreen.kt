@@ -57,6 +57,19 @@ private val Ink = BrandInk
 private val Muted = SecondaryInk
 private val Pale = SoftBlue
 
+private const val OPEN_SOURCE_LICENSES_TITLE = "오픈소스 라이선스"
+private val OpenSourceLicenses = listOf(
+    "AndroidX Core KTX" to "Apache License 2.0",
+    "AndroidX Activity Compose" to "Apache License 2.0",
+    "AndroidX Lifecycle" to "Apache License 2.0",
+    "Jetpack Compose UI" to "Apache License 2.0",
+    "Jetpack Compose Material 3" to "Apache License 2.0",
+    "Retrofit" to "Apache License 2.0",
+    "Retrofit Gson Converter" to "Apache License 2.0",
+    "Gson" to "Apache License 2.0",
+    "OkHttp" to "Apache License 2.0",
+)
+
 internal const val FAMILY_CONTACTS_KEY = "family_contacts"
 
 internal fun com.dundueni.app.data.auth.AccountPreferences.readFamilyContacts(): List<Pair<String, String>>? {
@@ -110,6 +123,7 @@ fun SettingsScreen(onNavigationSelected: (HomeDestination) -> Unit) {
     var localBackup by remember { mutableStateOf(initialLocalBackup) }
     var appliedLocalBackup by remember { mutableStateOf(initialLocalBackup) }
     var showClear by remember { mutableStateOf(false) }
+    var showOpenSourceLicenses by remember { mutableStateOf(false) }
     var dialog by remember { mutableStateOf<Pair<String, String>?>(null) }
     var showTerms by rememberSaveable { mutableStateOf(false) }
     var showSupportContact by rememberSaveable { mutableStateOf(false) }
@@ -333,7 +347,7 @@ fun SettingsScreen(onNavigationSelected: (HomeDestination) -> Unit) {
                 SettingsSection("ⓘ  앱 정보 및 고객지원") {
                     Column(Modifier.fillMaxWidth().background(Color.White, RoundedCornerShape(16.dp)).padding(horizontal = 16.dp)) {
                         SettingAction(context.getString(R.string.support_version), "든든이 안전 엔진 v${BuildConfig.VERSION_NAME}", "v${BuildConfig.VERSION_NAME}") { dialog = context.getString(R.string.support_version) to context.getString(R.string.support_version_detail, BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE) }
-                        SettingAction("오픈소스 라이선스", "", "›") { dialog = "오픈소스 라이선스" to "이 앱은 AndroidX 및 Jetpack Compose 등 오픈소스 소프트웨어를 사용합니다. 라이선스 상세 목록 안내 화면은 준비 중입니다." }
+                        SettingAction(OPEN_SOURCE_LICENSES_TITLE, "", "›") { showOpenSourceLicenses = true }
                         SettingAction(context.getString(R.string.support_terms), "", "›") { showTerms = true }
                         SettingAction(context.getString(R.string.support_contact), "", "›") { showSupportContact = true }
                     }
@@ -379,6 +393,26 @@ fun SettingsScreen(onNavigationSelected: (HomeDestination) -> Unit) {
             }) { Text("삭제", color = Color.Red) }
         },
         dismissButton = { TextButton(onClick = { showClear = false }) { Text("취소") } },
+    )
+    if (showOpenSourceLicenses) AlertDialog(
+        onDismissRequest = { showOpenSourceLicenses = false },
+        title = { Text(OPEN_SOURCE_LICENSES_TITLE) },
+        text = {
+            Column(
+                modifier = Modifier.heightIn(max = 240.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                OpenSourceLicenses.forEach { (name, license) ->
+                    Column {
+                        Text(name, fontWeight = FontWeight.SemiBold)
+                        Text(license)
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { showOpenSourceLicenses = false }) { Text("확인") }
+        },
     )
     if (showTerms) TermsAndPrivacyDialog { showTerms = false }
     if (showSupportContact) SupportContactDialog { showSupportContact = false }
