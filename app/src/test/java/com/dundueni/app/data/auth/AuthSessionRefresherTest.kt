@@ -60,8 +60,8 @@ class AuthSessionRefresherTest {
             }
         }, { invalidations++ }, { now })
 
-        repeat(2) {
-            assertEquals(SessionRestoreResult.Retry(deadline), coordinator.restore())
+        for (reason in listOf(SessionFailure.NETWORK, SessionFailure.SERVER)) {
+            assertEquals(SessionRestoreResult.Retry(deadline, reason), coordinator.restore())
             assertEquals(expired, store.read())
         }
         assertEquals(0, invalidations)
@@ -77,7 +77,7 @@ class AuthSessionRefresherTest {
         runCurrent()
         advanceTimeBy(20_000L)
         runCurrent()
-        assertEquals(SessionRestoreResult.Retry(deadline), request.await())
+        assertEquals(SessionRestoreResult.Retry(deadline, SessionFailure.TIMEOUT), request.await())
         assertEquals(expired, store.read())
     }
 
@@ -86,7 +86,7 @@ class AuthSessionRefresherTest {
         store.failNextSave = true
         val coordinator = AuthSessionRefresher(store, backgroundScope, { requests++; fresh }, {}, { now })
 
-        assertEquals(SessionRestoreResult.Retry(deadline), coordinator.restore())
+        assertEquals(SessionRestoreResult.Retry(deadline, SessionFailure.STORAGE), coordinator.restore())
         assertEquals(expired, store.read())
         assertEquals(SessionRestoreResult.Ready(fresh.copy(onboardingCompleted = true, localId = expired.localId)), coordinator.restore())
         assertEquals(1, requests)
@@ -177,7 +177,7 @@ class AuthSessionRefresherTest {
         }, {}, { now })
 
         val failure = coordinator.logout(fresh) { throw PreparedApiHttpException(503, "COMMON503", null) }
-        assertEquals(SessionRequestResult.Retry, failure)
+        assertEquals(SessionRequestResult.Retry(SessionFailure.SERVER), failure)
         assertEquals(fresh, store.read())
 
         val revoked = coordinator.logout(fresh) { throw PreparedApiHttpException(401, "AUTH401", null) }
@@ -202,12 +202,50 @@ class AuthSessionRefresherTest {
             if (access == fresh.accessToken) throw PreparedApiHttpException(401, null, null)
         }
 
-        repeat(2) {
-            assertEquals(SessionRequestResult.Retry, coordinator.logout(fresh, logout))
+        for (reason in listOf(SessionFailure.NETWORK, SessionFailure.AUTHORIZATION)) {
+            assertEquals(SessionRequestResult.Retry(reason), coordinator.logout(fresh, logout))
             assertEquals(fresh, store.read())
         }
         assertEquals(SessionRequestResult.SignedOut, coordinator.logout(fresh, logout))
         assertEquals(listOf(fresh.accessToken, replacement.accessToken), logoutRequests)
+        assertNull(store.read())
+    }
+
+    @Test fun lostLogoutResponseCanBeConfirmedWithTheSameBearerEvenAfterProfileRejection() = runTest {
+        store.save(fresh)
+        var refreshRequests = 0
+        val coordinator = AuthSessionRefresher(store, backgroundScope, {
+            refreshRequests++
+            throw IOException()
+        }, {}, { now })
+        var logoutRequests = 0
+        val logout: suspend (String) -> Unit = { access ->
+            assertEquals(fresh.accessToken, access)
+            if (++logoutRequests == 1) throw java.net.SocketTimeoutException()
+        }
+
+        assertEquals(SessionRequestResult.Retry(SessionFailure.TIMEOUT), coordinator.logout(fresh, logout))
+        assertEquals(fresh, store.read())
+        assertEquals(SessionRequestResult.Retry(SessionFailure.NETWORK), coordinator.me(fresh) {
+            throw PreparedApiHttpException(401, "AUTH401", null)
+        })
+        assertEquals(SessionRequestResult.SignedOut, coordinator.logout(fresh, logout))
+        assertEquals(1, refreshRequests)
+        assertEquals(2, logoutRequests)
+        assertNull(store.read())
+    }
+
+    @Test fun failedLocalClearCanBeRetriedWithoutSendingAnotherLogout() = runTest {
+        store.save(fresh)
+        store.failNextClear = true
+        var logoutRequests = 0
+        val coordinator = AuthSessionRefresher(store, backgroundScope, { error("Unexpected refresh") }, {}, { now })
+        val logout: suspend (String) -> Unit = { logoutRequests++ }
+
+        assertEquals(SessionRequestResult.Retry(SessionFailure.STORAGE), coordinator.logout(fresh, logout))
+        assertEquals(fresh, store.read())
+        assertEquals(SessionRequestResult.SignedOut, coordinator.logout(fresh, logout))
+        assertEquals(1, logoutRequests)
         assertNull(store.read())
     }
 
@@ -216,7 +254,7 @@ class AuthSessionRefresherTest {
         val replacement = session(now + 960_000L, "c").copy(userId = "other-user")
         val coordinator = AuthSessionRefresher(store, backgroundScope, { error("Unexpected refresh") }, {}, { now })
 
-        assertEquals(SessionRequestResult.Retry, coordinator.logout(fresh) { store.save(replacement) })
+        assertEquals(SessionRequestResult.Retry(SessionFailure.SESSION_CHANGED), coordinator.logout(fresh) { store.save(replacement) })
         assertEquals(replacement, store.read())
     }
 
@@ -256,6 +294,7 @@ class AuthSessionRefresherTest {
 
     private class MemoryStore(private var session: AuthSession?) : AuthSessionStore {
         var failNextSave = false
+        var failNextClear = false
 
         override fun read() = session
 
@@ -268,6 +307,10 @@ class AuthSessionRefresherTest {
         }
 
         override fun clear() {
+            if (failNextClear) {
+                failNextClear = false
+                throw IOException()
+            }
             session = null
         }
     }

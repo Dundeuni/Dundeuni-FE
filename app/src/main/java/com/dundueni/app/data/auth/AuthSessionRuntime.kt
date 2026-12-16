@@ -39,6 +39,10 @@ object AuthSessionRuntime {
                     observe(it?.localId)
                 }
 
+                @Synchronized override fun readForRestore(): AuthSession? = encrypted.readForRestore().also {
+                    observe(it?.localId)
+                }
+
                 @Synchronized override fun save(session: AuthSession) {
                     encrypted.save(session)
                     observe(session.localId)
@@ -95,15 +99,15 @@ object AuthSessionRuntime {
 
     internal suspend fun restore(context: Context): SessionRestoreResult =
         withTimeoutOrNull(25_000L) { coordinator(context).restore() }
-            ?: SessionRestoreResult.Retry(store(context).read()?.refreshExpiresAtEpochMillis)
+            ?: SessionRestoreResult.Retry(null, SessionFailure.TIMEOUT)
 
     internal suspend fun me(context: Context, session: AuthSession): SessionRequestResult<AuthUser> {
-        val repository = AuthDependencies.authRepository ?: return SessionRequestResult.Retry
+        val repository = AuthDependencies.authRepository ?: return SessionRequestResult.Retry(SessionFailure.RESPONSE)
         return coordinator(context).me(session, repository::me)
     }
 
     internal suspend fun logout(context: Context, session: AuthSession): SessionRequestResult<Unit> {
-        val repository = AuthDependencies.authRepository ?: return SessionRequestResult.Retry
+        val repository = AuthDependencies.authRepository ?: return SessionRequestResult.Retry(SessionFailure.RESPONSE)
         return coordinator(context).logout(session, repository::logout)
     }
 
@@ -116,7 +120,7 @@ object AuthSessionRuntime {
         }
         return when (val result = runBlocking {
             withTimeoutOrNull(25_000L) { coordinator(context).restoreForInspection(expected, rejected) }
-                ?: SessionRestoreResult.Retry(expected.refreshExpiresAtEpochMillis)
+                ?: SessionRestoreResult.Retry(expected.refreshExpiresAtEpochMillis, SessionFailure.TIMEOUT)
         }) {
             is SessionRestoreResult.Ready -> requireNotNull(result.session)
             SessionRestoreResult.SignInRequired -> throw AnalysisSessionException(AnalysisSessionFailure.SIGN_IN_REQUIRED)

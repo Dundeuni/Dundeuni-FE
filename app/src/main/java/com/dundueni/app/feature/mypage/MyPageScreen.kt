@@ -105,10 +105,10 @@ internal fun MyPageScreen(
     onUpgrade: () -> Unit,
     onNavigationSelected: (HomeDestination) -> Unit,
     profileLoading: Boolean = false,
-    profileFailed: Boolean = false,
+    profileFailure: String? = null,
     onRetryProfile: () -> Unit = {},
     loggingOut: Boolean = false,
-    logoutFailed: Boolean = false,
+    logoutFailure: String? = null,
 ) {
     val easy = LocalEasyMode.current
     Scaffold(
@@ -134,7 +134,7 @@ internal fun MyPageScreen(
                 .padding(horizontal = 20.dp).padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(if (easy) 20.dp else 16.dp),
         ) {
-            ProfileCard(signedIn, nickname, email, onLogin, easy, profileLoading, profileFailed, onRetryProfile)
+            ProfileCard(signedIn, nickname, email, onLogin, easy, profileLoading, profileFailure, onRetryProfile)
             MonthlyInspectionsCard(
                 "${firstDate.format(DateFormat)} ~ ${today.format(DateFormat)}", inspections, familyCount, easy,
             )
@@ -158,8 +158,8 @@ internal fun MyPageScreen(
                         modifier = Modifier.align(Alignment.CenterHorizontally),
                         loggingOut = loggingOut,
                     )
-                    if (logoutFailed) {
-                        Text("로그아웃을 완료하지 못했어요.", color = Danger)
+                    if (logoutFailure != null) {
+                        Text("로그아웃을 완료하지 못했어요. $logoutFailure", color = Danger)
                         TextButton(onClick = onLogoutConfirmed, enabled = !loggingOut) { Text("다시 시도") }
                     }
                 }
@@ -176,7 +176,7 @@ private fun ProfileCard(
     onLogin: () -> Unit,
     easy: Boolean,
     profileLoading: Boolean,
-    profileFailed: Boolean,
+    profileFailure: String?,
     onRetryProfile: () -> Unit,
 ) {
     val typography = MaterialTheme.typography
@@ -215,8 +215,8 @@ private fun ProfileCard(
         }
         if (signedIn && profileLoading) {
             Text("사용자 정보를 불러오고 있어요.", color = SecondaryInk)
-        } else if (signedIn && profileFailed) {
-            Text("사용자 정보를 확인하지 못했어요.", color = Danger)
+        } else if (signedIn && profileFailure != null) {
+            Text("사용자 정보를 확인하지 못했어요. $profileFailure", color = Danger)
             TextButton(onClick = onRetryProfile) { Text("다시 시도") }
         }
         if (!signedIn) {

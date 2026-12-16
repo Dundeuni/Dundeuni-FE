@@ -10,10 +10,16 @@ import javax.crypto.spec.GCMParameterSpec
 class AndroidEncryptedAuthSessionStore(context: Context) : AuthSessionStore {
     private val preferences = context.applicationContext.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
 
+    override fun read(): AuthSession? = try {
+        readForRestore()
+    } catch (_: AuthStorageException) {
+        null
+    }
+
     @Synchronized
-    override fun read(): AuthSession? {
-        val encrypted = preferences.getString(SESSION_KEY, null) ?: return null
-        return runCatching {
+    override fun readForRestore(): AuthSession? {
+        return try {
+            val encrypted = preferences.getString(SESSION_KEY, null) ?: return null
             val pieces = encrypted.split(':', limit = 2)
             require(pieces.size == 2)
             val iv = Base64.decode(pieces[0], Base64.NO_WRAP)
@@ -37,10 +43,9 @@ class AndroidEncryptedAuthSessionStore(context: Context) : AuthSessionStore {
                 userCreatedAt = json.optString("userCreatedAt", "").takeIf { it.isNotBlank() },
                 localId = json.optString("localId").takeIf { it.isNotBlank() }
                     ?: java.util.UUID.nameUUIDFromBytes(token.toByteArray(Charsets.UTF_8)).toString(),
-            ).takeIf { it.expiresAtEpochSeconds() != null }
-        }.getOrElse {
-            preferences.edit().remove(SESSION_KEY).commit()
-            null
+            ).also { require(it.expiresAtEpochSeconds() != null) }
+        } catch (failure: Exception) {
+            throw AuthStorageException(failure)
         }
     }
 
@@ -77,7 +82,11 @@ class AndroidEncryptedAuthSessionStore(context: Context) : AuthSessionStore {
 
     @Synchronized
     override fun clear() {
-        check(preferences.edit().remove(SESSION_KEY).commit()) { "Unable to clear auth session" }
+        val previous = preferences.getString(SESSION_KEY, null)
+        if (!preferences.edit().remove(SESSION_KEY).commit()) {
+            preferences.edit().putString(SESSION_KEY, previous).commit()
+            throw AuthStorageException()
+        }
     }
 
     private companion object {

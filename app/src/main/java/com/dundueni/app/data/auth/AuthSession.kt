@@ -45,6 +45,7 @@ data class AuthSession(
 
 interface AuthSessionStore {
     fun read(): AuthSession?
+    fun readForRestore(): AuthSession? = read()
     fun save(session: AuthSession)
     fun clear()
 

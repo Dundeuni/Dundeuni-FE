@@ -16,6 +16,7 @@ import com.dundueni.app.feature.home.HomeDestination
 class HistoryActivity : ComponentActivity() {
     companion object {
         private const val EXTRA_RECORD_ID = "history_record_id"
+        internal const val EXTRA_FROM_BOTTOM_NAVIGATION = "history_from_bottom_navigation"
         internal const val EXTRA_FROM_FAMILY_SHARE = "history_from_family_share"
         fun createIntent(context: Context, recordId: String): Intent =
             Intent(context, HistoryActivity::class.java).bindInspectionOwner(context).putExtra(EXTRA_RECORD_ID, recordId)
@@ -48,9 +49,18 @@ class HistoryActivity : ComponentActivity() {
         }
     }
 
+    @Suppress("DEPRECATION")
+    override fun finish() {
+        super.finish()
+        if (intent.getBooleanExtra(EXTRA_FROM_BOTTOM_NAVIGATION, false)) overridePendingTransition(0, 0)
+    }
+
     private fun openMain(extra: String? = null) {
         startActivity(Intent(this, MainActivity::class.java).apply {
             addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            if (this@HistoryActivity.intent.getBooleanExtra(EXTRA_FROM_BOTTOM_NAVIGATION, false)) {
+                addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION)
+            }
             if (extra != null) putExtra(extra, true)
         })
         finish()
