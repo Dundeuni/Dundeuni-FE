@@ -67,6 +67,8 @@ import com.dundueni.app.feature.home.HomeBottomNavigation
 import com.dundueni.app.feature.home.HomeDestination
 import com.dundueni.app.feature.home.HomeSettingsButton
 import com.dundueni.app.feature.payment.BasicInspectionQuota
+import com.dundueni.app.feature.support.SupportArticlesDialog
+import com.dundueni.app.feature.support.SupportContactDialog
 import com.dundueni.app.ui.component.DundueniButton
 import com.dundueni.app.ui.component.DundueniButtonType
 import com.dundueni.app.ui.theme.BrandInk
@@ -388,25 +390,20 @@ private fun SupportCard(easy: Boolean) {
             SupportRow("앱 버전", SupportIcon.INFO, easy, versionLabel) { selectedItem = SupportIcon.INFO }
         }
     }
-    selectedItem?.let { item ->
-        val content = when (item) {
-            SupportIcon.NOTICE -> stringResource(R.string.support_notice) to stringResource(R.string.support_notice_pending)
-            SupportIcon.HEADSET -> stringResource(R.string.support_contact) to stringResource(R.string.support_contact_pending)
-            SupportIcon.PRIVACY -> null
-            SupportIcon.INFO -> stringResource(R.string.support_version) to
-                stringResource(R.string.support_version_detail, BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE)
-        }
-        if (content == null) {
-            TermsAndPrivacyDialog { selectedItem = null }
-            return@let
-        }
-        val (title, message) = content
-        AlertDialog(
-            onDismissRequest = { selectedItem = null },
-            title = { Text(title) },
-            text = { Text(message) },
-            confirmButton = { TextButton(onClick = { selectedItem = null }) { Text("확인") } },
+    val closeSupport = { selectedItem = null }
+    when (selectedItem) {
+        SupportIcon.NOTICE -> SupportArticlesDialog(closeSupport)
+        SupportIcon.HEADSET -> SupportContactDialog(closeSupport)
+        SupportIcon.PRIVACY -> TermsAndPrivacyDialog(closeSupport)
+        SupportIcon.INFO -> AlertDialog(
+            onDismissRequest = closeSupport,
+            title = { Text(stringResource(R.string.support_version)) },
+            text = {
+                Text(stringResource(R.string.support_version_detail, BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE))
+            },
+            confirmButton = { TextButton(onClick = closeSupport) { Text("확인") } },
         )
+        null -> Unit
     }
 }
 

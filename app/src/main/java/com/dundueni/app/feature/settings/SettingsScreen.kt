@@ -37,6 +37,7 @@ import com.dundueni.app.feature.floatingbutton.FloatingButtonPreferences
 import com.dundueni.app.feature.floatingbutton.FloatingButtonManager
 import com.dundueni.app.feature.history.HistoryStore
 import com.dundueni.app.feature.home.HomeDestination
+import com.dundueni.app.feature.support.SupportContactDialog
 import com.dundueni.app.ui.theme.BrandInk
 import com.dundueni.app.ui.theme.PageBackground
 import com.dundueni.app.ui.theme.ProtectiveBlue
@@ -117,6 +118,7 @@ fun SettingsScreen(onNavigationSelected: (HomeDestination) -> Unit) {
     var showClear by remember { mutableStateOf(false) }
     var dialog by remember { mutableStateOf<Pair<String, String>?>(null) }
     var showTerms by rememberSaveable { mutableStateOf(false) }
+    var showSupportContact by rememberSaveable { mutableStateOf(false) }
     var family by remember {
         mutableStateOf(runCatching { account?.readFamilyContacts().orEmpty() }.getOrDefault(emptyList()))
     }
@@ -307,7 +309,7 @@ fun SettingsScreen(onNavigationSelected: (HomeDestination) -> Unit) {
                         SettingAction(context.getString(R.string.support_version), "든든이 안전 엔진 v${BuildConfig.VERSION_NAME}", "v${BuildConfig.VERSION_NAME}") { dialog = context.getString(R.string.support_version) to context.getString(R.string.support_version_detail, BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE) }
                         SettingAction("오픈소스 라이선스", "", "›") { dialog = "오픈소스 라이선스" to "이 앱은 AndroidX 및 Jetpack Compose 등 오픈소스 소프트웨어를 사용합니다. 라이선스 상세 목록 안내 화면은 준비 중입니다." }
                         SettingAction(context.getString(R.string.support_terms), "", "›") { showTerms = true }
-                        SettingAction(context.getString(R.string.support_contact), "", "›") { dialog = context.getString(R.string.support_contact) to context.getString(R.string.support_contact_pending) }
+                        SettingAction(context.getString(R.string.support_contact), "", "›") { showSupportContact = true }
                     }
                 }
                 Text("© 든든이 · 개인정보보호 규정을 준수합니다", Modifier.fillMaxWidth(), color = Muted, fontSize = 11.sp)
@@ -334,6 +336,7 @@ fun SettingsScreen(onNavigationSelected: (HomeDestination) -> Unit) {
         dismissButton = { TextButton(onClick = { showClear = false }) { Text("취소") } },
     )
     if (showTerms) TermsAndPrivacyDialog { showTerms = false }
+    if (showSupportContact) SupportContactDialog { showSupportContact = false }
     dialog?.let { (title, message) -> AlertDialog(
         onDismissRequest = { dialog = null }, title = { Text(title) }, text = { Text(message) },
         confirmButton = { TextButton(onClick = { dialog = null }) { Text("확인") } },
