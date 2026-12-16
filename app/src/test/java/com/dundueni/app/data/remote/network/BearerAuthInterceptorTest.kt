@@ -247,8 +247,10 @@ class BearerAuthInterceptorTest {
     @Test fun inspectionKeepsSessionOnNonAuthErrorsAndTransientRefreshFailure() {
         val backend = session(AuthSessionSource.BACKEND)
         sessions.save(backend)
-        server.enqueue(MockResponse().setResponseCode(403).setBody("Forbidden"))
-        inspectionCall { _, _ -> error("Unexpected refresh") }.execute().use { assertEquals(403, it.code) }
+        server.enqueue(MockResponse().setResponseCode(401).setBody("Unauthorized"))
+        inspectionCall { _, _ -> error("Unexpected refresh") }.execute().use { assertEquals(401, it.code) }
+        assertEquals(1, server.requestCount)
+        assertEquals(backend, sessions.read())
 
         server.enqueue(auth401())
         val call = inspectionCall { _, _ -> throw AnalysisSessionException(AnalysisSessionFailure.CHECK_FAILED) }

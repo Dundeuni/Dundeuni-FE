@@ -235,6 +235,18 @@ class AuthSessionRefresherTest {
         assertNull(store.read())
     }
 
+    @Test fun inspectionReadFailureKeepsTheSessionAndAllowsRetry() = runTest {
+        store.save(fresh)
+        val coordinator = AuthSessionRefresher(store, backgroundScope, { error("Unexpected refresh") },
+            { error("Unexpected invalidation") }, { now })
+
+        store.failNextRead = true
+        assertEquals(SessionRestoreResult.Retry(null, SessionFailure.STORAGE),
+            coordinator.restoreForInspection(fresh, rejected = true))
+        assertEquals(fresh, store.read())
+        assertEquals(SessionRestoreResult.Ready(fresh), coordinator.restoreForInspection(fresh, rejected = false))
+    }
+
     @Test fun failedLocalClearCanBeRetriedWithoutSendingAnotherLogout() = runTest {
         store.save(fresh)
         store.failNextClear = true
@@ -295,8 +307,17 @@ class AuthSessionRefresherTest {
     private class MemoryStore(private var session: AuthSession?) : AuthSessionStore {
         var failNextSave = false
         var failNextClear = false
+        var failNextRead = false
 
         override fun read() = session
+
+        override fun readForRestore(): AuthSession? {
+            if (failNextRead) {
+                failNextRead = false
+                throw AuthStorageException()
+            }
+            return read()
+        }
 
         override fun save(session: AuthSession) {
             if (failNextSave) {

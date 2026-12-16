@@ -95,11 +95,15 @@ internal class AuthSessionRefresher(
     }
 
     suspend fun restoreForInspection(expected: AuthSession, rejected: Boolean): SessionRestoreResult = scope.async {
-        sessionOperations.withLock {
-            val saved = store.read() ?: return@withLock SessionRestoreResult.SignInRequired
-            if (!saved.hasSameSession(expected)) return@withLock SessionRestoreResult.Retry(null, SessionFailure.SESSION_CHANGED)
-            restore(saved, forceRefresh = rejected && saved.hasSameTokens(expected))
-                ?: SessionRestoreResult.Retry(null, SessionFailure.SESSION_CHANGED)
+        try {
+            sessionOperations.withLock {
+                val saved = store.readForRestore() ?: return@withLock SessionRestoreResult.SignInRequired
+                if (!saved.hasSameSession(expected)) return@withLock SessionRestoreResult.Retry(null, SessionFailure.SESSION_CHANGED)
+                restore(saved, forceRefresh = rejected && saved.hasSameTokens(expected))
+                    ?: SessionRestoreResult.Retry(null, SessionFailure.SESSION_CHANGED)
+            }
+        } catch (_: AuthStorageException) {
+            SessionRestoreResult.Retry(null, SessionFailure.STORAGE)
         }
     }.await()
 
@@ -164,7 +168,7 @@ internal class AuthSessionRefresher(
             try {
                 val data = request(active.accessToken)
                 return synchronized(store) {
-                    val current = store.read() ?: return@synchronized SessionRequestResult.SignedOut
+                    val current = store.readForRestore() ?: return@synchronized SessionRequestResult.SignedOut
                     if (!current.hasSameTokens(active)) return@synchronized SessionRequestResult.Retry(SessionFailure.SESSION_CHANGED)
                     complete(current, data)
                 }
@@ -240,7 +244,7 @@ internal class AuthSessionRefresher(
     }
 
     private fun persist(saved: AuthSession, replacement: AuthSession): SessionRestoreResult? = synchronized(store) {
-        val latest = store.read()?.takeIf { it.hasSameTokens(saved) } ?: return@synchronized null
+        val latest = store.readForRestore()?.takeIf { it.hasSameTokens(saved) } ?: return@synchronized null
         val now = nowMillis()
         val deadline = requireNotNull(replacement.refreshExpiresAtEpochMillis)
         if (deadline <= now) return@synchronized invalidate(saved)
@@ -262,12 +266,12 @@ internal class AuthSessionRefresher(
     private fun retry(saved: AuthSession, deadline: Long?, reason: SessionFailure): SessionRestoreResult? {
         if (deadline != null && deadline <= nowMillis()) return invalidate(saved)
         return synchronized(store) {
-            if (store.read()?.hasSameTokens(saved) == true) SessionRestoreResult.Retry(deadline, reason) else null
+            if (store.readForRestore()?.hasSameTokens(saved) == true) SessionRestoreResult.Retry(deadline, reason) else null
         }
     }
 
     private fun invalidate(saved: AuthSession): SessionRestoreResult? = synchronized(store) {
-        if (store.read()?.hasSameTokens(saved) != true) return@synchronized null
+        if (store.readForRestore()?.hasSameTokens(saved) != true) return@synchronized null
         pending = null
         rejectedAccess = null
         rejectedSession = saved

@@ -23,6 +23,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.dundueni.app.BuildConfig
 import com.dundueni.app.data.auth.AccountPreferences
 import com.dundueni.app.data.auth.AuthSessionRuntime
+import com.dundueni.app.data.auth.AuthStorageException
 import com.dundueni.app.data.auth.SessionFailure
 import com.dundueni.app.data.auth.AuthSessionSource
 import com.dundueni.app.data.auth.SessionRequestResult
@@ -61,12 +62,16 @@ internal fun MyPageRoute(
     val settings = remember(context) {
         context.getSharedPreferences(FloatingButtonPreferences.PREFERENCES_NAME, Context.MODE_PRIVATE)
     }
-    fun readSession() = sessionStore.read()?.takeIf { it.source == AuthSessionSource.BACKEND || it.isValid() }
+    fun readSession() = sessionStore.readForRestore()?.takeIf { it.source == AuthSessionSource.BACKEND || it.isValid() }
 
     val unauthorizedRevision by AuthSessionRuntime.unauthorizedRevision.collectAsStateWithLifecycle()
     val sessionRevision = AuthSessionRuntime.sessionRevision.collectAsStateWithLifecycle().value
     var session by remember(sessionStore, sessionRevision, unauthorizedRevision) {
-        mutableStateOf(readSession())
+        mutableStateOf(try {
+            readSession()
+        } catch (_: AuthStorageException) {
+            null
+        })
     }
     var today by remember { mutableStateOf(startOfToday()) }
     var resumeRevision by remember { mutableIntStateOf(0) }
@@ -110,7 +115,11 @@ internal fun MyPageRoute(
     }
 
     LaunchedEffect(resumeRevision, unauthorizedRevision, sessionRevision) {
-        session = readSession()
+        try {
+            session = readSession()
+        } catch (_: AuthStorageException) {
+            // Keep the current profile while storage is temporarily unavailable.
+        }
     }
 
     val date = today.toLocalDate()
@@ -157,10 +166,12 @@ internal fun MyPageRoute(
                 if (AuthSessionRuntime.isOwner(context, backendSession.localId)) user = result.data
             }
             is SessionRequestResult.Retry -> {
-                if (AuthSessionRuntime.isOwner(context, backendSession.localId)) profileFailure = result.reason
+                if (result.reason == SessionFailure.STORAGE ||
+                    AuthSessionRuntime.isOwner(context, backendSession.localId)
+                ) profileFailure = result.reason
             }
             SessionRequestResult.SignedOut -> {
-                if (sessionStore.read() == null) {
+                if (AuthSessionRuntime.isSignedOut(context)) {
                     user = null
                     session = null
                 }
@@ -178,14 +189,16 @@ internal fun MyPageRoute(
                 try {
                     when (val result = AuthSessionRuntime.logout(context, backendSession)) {
                         is SessionRequestResult.Complete, SessionRequestResult.SignedOut -> {
-                            if (sessionStore.read() == null) {
+                            if (AuthSessionRuntime.isSignedOut(context)) {
                                 user = null
                                 session = null
                                 onSignedOut()
                             }
                         }
                         is SessionRequestResult.Retry -> {
-                            if (AuthSessionRuntime.isOwner(context, backendSession.localId)) logoutFailure = result.reason
+                            if (result.reason == SessionFailure.STORAGE ||
+                                AuthSessionRuntime.isOwner(context, backendSession.localId)
+                            ) logoutFailure = result.reason
                         }
                     }
                 } finally {

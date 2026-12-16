@@ -30,13 +30,14 @@ object AuthSessionRuntime {
         store ?: run {
             val app = context.applicationContext
             val encrypted = AndroidEncryptedAuthSessionStore(app)
-            val currentOwner = encrypted.read()?.localId
-            SessionArtifacts.discardUnowned(app, currentOwner)
             object : AuthSessionStore {
-                private var observedOwner = currentOwner
+                private var observedOwner: String? = null
+                private var initialized = false
 
-                @Synchronized override fun read(): AuthSession? = encrypted.read().also {
-                    observe(it?.localId)
+                override fun read(): AuthSession? = try {
+                    readForRestore()
+                } catch (_: AuthStorageException) {
+                    null
                 }
 
                 @Synchronized override fun readForRestore(): AuthSession? = encrypted.readForRestore().also {
@@ -49,14 +50,15 @@ object AuthSessionRuntime {
                 }
 
                 @Synchronized override fun clear() {
-                    try {
-                        encrypted.clear()
-                    } finally {
-                        observe(encrypted.read()?.localId)
-                    }
+                    encrypted.clear()
+                    observe(null)
                 }
 
                 private fun observe(owner: String?) {
+                    if (!initialized) {
+                        SessionArtifacts.discardUnowned(app, owner)
+                        initialized = true
+                    }
                     val previous = observedOwner
                     if (previous == owner) return
                     observedOwner = owner
@@ -77,11 +79,24 @@ object AuthSessionRuntime {
     internal fun isOwner(context: Context, owner: String?): Boolean =
         owner != null && this.owner(context) == owner
 
+    internal fun isSignedOut(context: Context): Boolean = try {
+        store(context).readForRestore() == null
+    } catch (_: AuthStorageException) {
+        false
+    }
+
+    internal fun hasSessionEnded(context: Context, owner: String): Boolean = try {
+        store(context).readForRestore()?.localId != owner
+    } catch (_: AuthStorageException) {
+        false
+    }
+
     /** Bind repositories before asynchronous input processing starts. Token rotation keeps this owner. */
     internal fun boundStore(context: Context, owner: String? = owner(context)): AuthSessionStore {
         val sessions = store(context)
         return object : AuthSessionStore {
             override fun read() = sessions.read()?.takeIf { owner != null && it.localId == owner }
+            override fun readForRestore() = sessions.readForRestore()?.takeIf { owner != null && it.localId == owner }
             override fun save(session: AuthSession) = error("Read-only session view")
             override fun clear() = error("Read-only session view")
         }

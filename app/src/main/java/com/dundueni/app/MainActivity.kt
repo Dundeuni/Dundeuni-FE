@@ -248,7 +248,7 @@ class MainActivity : ComponentActivity() {
                     AuthSessionRuntime.unauthorizedRevision.collect { revision ->
                         if (revision > lastUnauthorizedRevision) {
                             lastUnauthorizedRevision = revision
-                            if (restoredOwner != null && AuthSessionRuntime.store(applicationContext).read() == null) {
+                            if (restoredOwner != null && AuthSessionRuntime.isSignedOut(applicationContext)) {
                                 redirectToLogin()
                             }
                         }
@@ -256,7 +256,8 @@ class MainActivity : ComponentActivity() {
                 }
                 launch {
                     AuthSessionRuntime.sessionRevision.collect {
-                        if (restoredOwner != null && !AuthSessionRuntime.isOwner(this@MainActivity, restoredOwner)) redirectToLogin()
+                        val owner = restoredOwner
+                        if (owner != null && AuthSessionRuntime.hasSessionEnded(this@MainActivity, owner)) redirectToLogin()
                     }
                 }
                 monitorSession()

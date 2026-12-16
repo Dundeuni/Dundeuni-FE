@@ -123,13 +123,13 @@ fun SettingsScreen(onNavigationSelected: (HomeDestination) -> Unit) {
     var familyPhone by remember { mutableStateOf("") }
     var showSaveChanges by rememberSaveable { mutableStateOf(false) }
 
-    val hasPendingChanges = buttonSize != appliedButtonSize ||
+    val hasPreferenceChanges = buttonSize != appliedButtonSize ||
         edgeSnap != appliedEdgeSnap ||
         opacity != appliedOpacity ||
         fontSize != appliedFontSize ||
         haptics != appliedHaptics ||
-        localBackup != appliedLocalBackup ||
-        family != appliedFamily
+        localBackup != appliedLocalBackup
+    val hasPendingChanges = hasPreferenceChanges || family != appliedFamily
 
     fun goBack() {
         if (hasPendingChanges) showSaveChanges = true
@@ -137,6 +137,17 @@ fun SettingsScreen(onNavigationSelected: (HomeDestination) -> Unit) {
     }
 
     if (!preview) BackHandler(onBack = ::goBack)
+
+    fun restoreAppliedPreferences() {
+        prefs.edit()
+            .putString(FloatingButtonPreferences.KEY_SIZE, appliedButtonSize)
+            .putBoolean("edge_snap", appliedEdgeSnap)
+            .putFloat(FloatingButtonPreferences.KEY_OPACITY, appliedOpacity)
+            .putString(FloatingButtonPreferences.KEY_FONT_SIZE, appliedFontSize)
+            .putBoolean(FloatingButtonPreferences.KEY_HAPTICS, appliedHaptics)
+            .putBoolean("local_backup", appliedLocalBackup)
+            .commit()
+    }
 
     fun applySettings() {
         val editor = prefs.edit()
@@ -146,28 +157,22 @@ fun SettingsScreen(onNavigationSelected: (HomeDestination) -> Unit) {
             .putString(FloatingButtonPreferences.KEY_FONT_SIZE, fontSize)
             .putBoolean(FloatingButtonPreferences.KEY_HAPTICS, haptics)
             .putBoolean("local_backup", localBackup)
+        if (hasPreferenceChanges && !editor.commit()) {
+            restoreAppliedPreferences()
+            dialog = "설정 저장 실패" to "설정을 저장하지 못했어요. 다시 시도해 주세요."
+            return
+        }
         if (family != appliedFamily) {
             val familyJson = JSONArray().apply {
                 family.forEach { (name, phone) -> put(JSONObject().put("name", name).put("phone", phone)) }
             }.toString()
             if (!runCatching { account?.write(FAMILY_CONTACTS_KEY, familyJson) == true }.getOrDefault(false)) {
+                if (hasPreferenceChanges) restoreAppliedPreferences()
                 dialog = "보호자 저장 실패" to "로그인 상태를 확인한 뒤 다시 시도해 주세요."
                 return
             }
-            appliedFamily = family
         }
-        if (!editor.commit()) {
-            prefs.edit()
-                .putString(FloatingButtonPreferences.KEY_SIZE, appliedButtonSize)
-                .putBoolean("edge_snap", appliedEdgeSnap)
-                .putFloat(FloatingButtonPreferences.KEY_OPACITY, appliedOpacity)
-                .putString(FloatingButtonPreferences.KEY_FONT_SIZE, appliedFontSize)
-                .putBoolean(FloatingButtonPreferences.KEY_HAPTICS, appliedHaptics)
-                .putBoolean("local_backup", appliedLocalBackup)
-                .commit()
-            dialog = "설정 저장 실패" to "설정을 저장하지 못했어요. 다시 시도해 주세요."
-            return
-        }
+        appliedFamily = family
         appliedButtonSize = buttonSize
         appliedEdgeSnap = edgeSnap
         appliedOpacity = opacity
