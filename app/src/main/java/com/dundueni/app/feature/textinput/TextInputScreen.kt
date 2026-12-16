@@ -34,6 +34,7 @@ import com.dundueni.app.ui.theme.CanvasSubLayer
 import com.dundueni.app.ui.theme.DisabledSurface
 import com.dundueni.app.ui.theme.DundueniPillShape
 import com.dundueni.app.ui.theme.PageBackground
+import com.dundueni.app.ui.theme.SubtleSurface
 import com.dundueni.app.ui.theme.ProtectiveBlue
 import com.dundueni.app.ui.theme.SecondaryInk
 import com.dundueni.app.ui.theme.SoftBlue
@@ -65,7 +66,7 @@ fun TextInputScreen(
             verticalArrangement = Arrangement.SpaceBetween,
         ) {
             Column {
-                Surface(color = PageBackground, shadowElevation = 1.dp) {
+                Surface(color = SubtleSurface, shadowElevation = 1.dp) {
                     Row(
                         modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp)
                             .padding(horizontal = 10.dp),

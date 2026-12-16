@@ -15,7 +15,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionContext
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.ComposeView
-import com.dundueni.app.ui.theme.PageBackground
+import com.dundueni.app.ui.theme.SubtleSurface
 import java.io.File
 import java.io.IOException
 import java.util.UUID
@@ -50,7 +50,7 @@ internal fun renderResultBitmap(
         var drawn = false
         try {
             val canvas = Canvas(bitmap)
-            canvas.drawColor(PageBackground.toArgb())
+            canvas.drawColor(SubtleSurface.toArgb())
             canvas.scale(scale.toFloat(), scale.toFloat())
             composeView.draw(canvas)
             drawn = true

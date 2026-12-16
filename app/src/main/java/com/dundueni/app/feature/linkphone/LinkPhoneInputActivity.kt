@@ -4,6 +4,7 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.ui.Modifier
@@ -13,6 +14,7 @@ import com.dundueni.app.feature.analysisresult.RiskEvidence
 import com.dundueni.app.feature.analysisresult.RiskLevel
 import com.dundueni.app.feature.analysisresult.AiLikelihood
 import com.dundueni.app.ui.theme.DundueniFETheme
+import com.dundueni.app.ui.theme.PageBackground
 import com.google.gson.Gson
 import java.util.UUID
 
@@ -28,7 +30,7 @@ class LinkPhoneInputActivity : ComponentActivity() {
 
         setContent {
             DundueniFETheme {
-                Box(modifier = Modifier.safeDrawingPadding()) {
+                Box(modifier = Modifier.background(PageBackground).safeDrawingPadding()) {
                     LinkPhoneInputScreen(
                         onInspect = { link, phone ->
                             val descBuilder = StringBuilder("입력된 URL과 발신자 번호의 패턴을 분석했습니다.")

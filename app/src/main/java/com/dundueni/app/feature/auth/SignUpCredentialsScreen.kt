@@ -62,7 +62,7 @@ fun SignUpCredentialsScreen(
     val recoveryRequired = state.needsVerification || state.signupUnconfirmed
     val enabled = !state.submitting && !state.completed && !state.savingSession && !recoveryRequired
     CompositionLocalProvider(LocalTextStyle provides MaterialTheme.typography.bodyMedium.copy(fontFamily = font, letterSpacing = 0.sp)) {
-        Scaffold(Modifier.fillMaxSize().safeDrawingPadding().imePadding(), containerColor = TermsColors.Background,
+        Scaffold(Modifier.fillMaxSize().background(TermsColors.Background).safeDrawingPadding().imePadding(), containerColor = TermsColors.Background,
             topBar = { TermsHeader(onBack, "본인 인증으로 돌아가기", compact = keyboardVisible, easy = true) },
             bottomBar = {
                 Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp)

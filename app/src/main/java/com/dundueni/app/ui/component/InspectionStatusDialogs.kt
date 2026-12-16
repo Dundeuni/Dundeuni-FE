@@ -54,9 +54,9 @@ import com.dundueni.app.feature.payment.BasicInspectionQuota
 import com.dundueni.app.ui.theme.DisabledSurface
 import com.dundueni.app.ui.theme.DundueniDimens
 import com.dundueni.app.ui.theme.DundueniFETheme
-import com.dundueni.app.ui.theme.PageBackground
 import com.dundueni.app.ui.theme.PrimaryMidnight
 import com.dundueni.app.ui.theme.ProtectiveBlue
+import com.dundueni.app.ui.theme.SubtleSurface
 
 /** The caller decides how to dismiss the popup or recheck a result the server is still processing. */
 @Composable
@@ -502,7 +502,7 @@ fun InspectionCompletedContent(onViewResult: () -> Unit, onClose: () -> Unit) {
             shape = MaterialTheme.shapes.large,
             border = BorderStroke(1.dp, DisabledSurface),
             colors = ButtonDefaults.outlinedButtonColors(
-                containerColor = PageBackground,
+                containerColor = SubtleSurface,
                 contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
             ),
         ) {

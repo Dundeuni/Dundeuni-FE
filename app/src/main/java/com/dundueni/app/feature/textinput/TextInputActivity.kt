@@ -12,6 +12,7 @@ import com.dundueni.app.feature.floatingbutton.FloatingButtonService
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.runtime.getValue
@@ -34,6 +35,7 @@ import com.google.gson.JsonParser
 import com.dundueni.app.ui.component.InspectionErrorDialog
 import com.dundueni.app.ui.component.InspectionLoadingDialog
 import com.dundueni.app.ui.theme.DundueniFETheme
+import com.dundueni.app.ui.theme.PageBackground
 
 /**
  * 텍스트 입력 및 검사 화면을 관리하는 Activity.
@@ -123,7 +125,7 @@ class TextInputActivity : ComponentActivity() {
                 val state by viewModel.uiState.collectAsStateWithLifecycle()
                 val inputText by viewModel.inputText.collectAsStateWithLifecycle()
                 var loadingPopupDismissed by rememberSaveable { mutableStateOf(false) }
-                Box(modifier = Modifier.safeDrawingPadding()) {
+                Box(modifier = Modifier.background(PageBackground).safeDrawingPadding()) {
                     TextInputScreen(
                         textInput = inputText,
                         onTextChange = viewModel::updateInputText,

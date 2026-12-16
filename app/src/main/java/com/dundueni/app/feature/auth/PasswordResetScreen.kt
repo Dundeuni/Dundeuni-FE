@@ -41,7 +41,7 @@ fun PasswordResetScreen(
     val submit = { focus.clearFocus(); onSubmit() }
     val enabled = state.editable
     CompositionLocalProvider(LocalTextStyle provides MaterialTheme.typography.bodyMedium.copy(fontFamily = font, letterSpacing = 0.sp)) {
-        Scaffold(Modifier.fillMaxSize().safeDrawingPadding().imePadding(), containerColor = TermsColors.Background,
+        Scaffold(Modifier.fillMaxSize().background(TermsColors.Background).safeDrawingPadding().imePadding(), containerColor = TermsColors.Background,
             topBar = {
                 TermsHeader(onBack, "재설정 이메일 인증으로 돌아가기", keyboardVisible, title = "비밀번호 재설정", easy = true)
             },

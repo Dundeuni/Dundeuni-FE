@@ -73,6 +73,7 @@ import com.dundueni.app.ui.theme.PageBackground
 import com.dundueni.app.ui.theme.ProtectiveBlue
 import com.dundueni.app.ui.theme.SecondaryInk
 import com.dundueni.app.ui.theme.SoftBlue
+import com.dundueni.app.ui.theme.SubtleSurface
 import com.dundueni.app.ui.theme.SurfaceLight
 import java.util.UUID
 
@@ -122,7 +123,7 @@ fun PaymentScreen(remaining: Int, onClose: () -> Unit, initialAnnual: Boolean = 
         containerColor = PageBackground,
         contentWindowInsets = WindowInsets.safeDrawing,
         topBar = {
-            Surface(color = PageBackground, shadowElevation = 1.dp) {
+            Surface(color = SubtleSurface, shadowElevation = 1.dp) {
                 Row(
                     Modifier.fillMaxWidth()
                         .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top))
@@ -398,7 +399,7 @@ private fun PlanCard(
             }
 
             val benefitModifier = if (easy) {
-                Modifier.background(if (selected) SurfaceLight else PageBackground, DundueniDefaultShape)
+                Modifier.background(if (selected) SurfaceLight else SubtleSurface, DundueniDefaultShape)
                     .padding(horizontal = 12.dp, vertical = 12.dp)
             } else {
                 Modifier
@@ -424,7 +425,7 @@ private fun PlanCard(
                         .heightIn(min = if (easy) 64.dp else DundueniDimens.MinTouchSize),
                     shape = DundueniDefaultShape,
                     border = BorderStroke(1.dp, DisabledSurface),
-                    colors = ButtonDefaults.outlinedButtonColors(containerColor = PageBackground, contentColor = BrandInk),
+                    colors = ButtonDefaults.outlinedButtonColors(containerColor = SubtleSurface, contentColor = BrandInk),
                 ) {
                     Text(
                         action,

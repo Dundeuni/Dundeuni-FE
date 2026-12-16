@@ -95,6 +95,7 @@ import com.dundueni.app.ui.theme.DundueniDimens
 import com.dundueni.app.ui.theme.ProtectiveBlue
 import com.dundueni.app.ui.theme.BrandInk
 import com.dundueni.app.ui.theme.PageBackground
+import com.dundueni.app.ui.theme.SubtleSurface
 import com.dundueni.app.ui.theme.SecondaryInk
 import com.dundueni.app.ui.theme.SoftBlue
 import com.dundueni.app.ui.theme.CautionInk
@@ -260,7 +261,7 @@ internal fun NotificationsScreen(onBack: () -> Unit) {
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = HomeBackground,
+                    containerColor = SubtleSurface,
                     titleContentColor = HomeInk,
                     navigationIconContentColor = HomeInk,
                 ),

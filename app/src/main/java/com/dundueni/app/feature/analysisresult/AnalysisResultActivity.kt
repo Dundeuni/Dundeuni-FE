@@ -15,6 +15,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -153,7 +154,11 @@ class AnalysisResultActivity : ComponentActivity() {
                         imageAnalysisError = intent.getStringExtra(EXTRA_IMAGE_ERROR),
                         screenCropError = intent.getStringExtra(EXTRA_TEXT_ERROR))
                 } else if (!loading) {
-                    Surface(color = MaterialTheme.colorScheme.background, modifier = Modifier.fillMaxSize()) {
+                    Surface(
+                        modifier = Modifier.fillMaxSize(),
+                        color = MaterialTheme.colorScheme.background,
+                        contentColor = Color(0xFF1D1B20),
+                    ) {
                         Column(Modifier.safeDrawingPadding().padding(24.dp), verticalArrangement = Arrangement.Center,
                             horizontalAlignment = Alignment.CenterHorizontally) {
                             Text("분석 결과를 불러오지 못했어요.", style = MaterialTheme.typography.titleLarge)

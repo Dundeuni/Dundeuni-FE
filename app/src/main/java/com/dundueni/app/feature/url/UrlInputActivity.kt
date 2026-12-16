@@ -5,11 +5,13 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.ui.Modifier
 import com.dundueni.app.feature.floatingbutton.FloatingButtonManager
 import com.dundueni.app.ui.theme.DundueniFETheme
+import com.dundueni.app.ui.theme.PageBackground
 import java.util.UUID
 
 class UrlInputActivity : ComponentActivity() {
@@ -30,7 +32,7 @@ class UrlInputActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             DundueniFETheme {
-                Box(modifier = Modifier.safeDrawingPadding()) {
+                Box(modifier = Modifier.background(PageBackground).safeDrawingPadding()) {
                     UrlInputScreen(
                         onInspect = { url ->
                             Toast.makeText(this@UrlInputActivity, "링크 검사는 아직 서버에서 지원하지 않아요.", Toast.LENGTH_SHORT).show()

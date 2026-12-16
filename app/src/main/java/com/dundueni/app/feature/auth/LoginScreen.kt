@@ -47,6 +47,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.dundueni.app.R
 import com.dundueni.app.ui.theme.Danger
+import com.dundueni.app.ui.theme.SubtleSurface
 
 @Composable
 @OptIn(ExperimentalLayoutApi::class)
@@ -141,7 +142,7 @@ fun LoginScreen(
         if (!keyboardVisible) {
             // Figma's empty ambient header overlays the graphic; it must not push the form down.
             Box(Modifier.align(Alignment.TopCenter).fillMaxWidth().height(64.dp)
-                .shadow(1.dp).background(LoginColors.Background.copy(alpha = .8f)))
+                .shadow(1.dp).background(SubtleSurface.copy(alpha = .8f)))
         }
         if (onBack != null) {
             IconButton(
@@ -220,7 +221,7 @@ private fun LoginField(
         BasicTextField(
             value = value, onValueChange = onValueChange, enabled = enabled, singleLine = true,
             modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).clip(shape)
-                .background(if (invalid) LoginColors.ErrorBackground else LoginColors.Background)
+                .background(if (invalid) LoginColors.ErrorBackground else SubtleSurface)
                 .then(if (invalid) Modifier.border(1.dp, Danger, shape) else Modifier)
                 .semantics { contentDescription = label; if (invalid) error(errorMessage ?: "이메일 또는 비밀번호가 일치하지 않습니다.") },
             textStyle = TextStyle(color = LoginColors.Text, fontFamily = LoginFont, fontSize = 14.sp, letterSpacing = 0.sp),

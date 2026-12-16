@@ -29,7 +29,8 @@ import com.dundueni.app.ui.theme.ProtectiveBlue
 import com.dundueni.app.ui.theme.BrandInk
 import com.dundueni.app.ui.theme.Caution
 import com.dundueni.app.ui.theme.CautionInk
-import com.dundueni.app.ui.theme.PageBackground as AppPageBackground
+import com.dundueni.app.ui.theme.PageBackground
+import com.dundueni.app.ui.theme.SubtleSurface
 import com.dundueni.app.ui.theme.PrimaryMidnight
 import com.dundueni.app.ui.theme.Safe
 import com.dundueni.app.ui.theme.SafeInk
@@ -49,7 +50,6 @@ import com.dundueni.app.ui.component.DundueniButton
 import com.dundueni.app.ui.component.DundueniButtonType
 import java.util.Locale
 
-private val PageBackground = AppPageBackground
 private val SoftBlue = AppSoftBlue
 private val SoftRed = SoftDanger
 private val Ink = BrandInk
@@ -724,7 +724,7 @@ private fun InspectionText(text: String) {
 
 @Composable
 private fun ResultHeader(title: String) {
-    Surface(color = PageBackground, shadowElevation = 1.dp) {
+    Surface(color = SubtleSurface, shadowElevation = 1.dp) {
         Text(
             text = title,
             modifier = Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 20.dp, vertical = 16.dp),
@@ -779,7 +779,7 @@ private fun ResultHero(result: AnalysisResult) {
                 }), null, Modifier.size(80.dp))
             }
             if (!safe) {
-                Surface(modifier = Modifier.align(Alignment.TopEnd), color = statusColor, shape = CircleShape, border = BorderStroke(2.dp, PageBackground)) {
+                Surface(modifier = Modifier.align(Alignment.TopEnd), color = statusColor, shape = CircleShape, border = BorderStroke(2.dp, SubtleSurface)) {
                     Row(Modifier.padding(horizontal = 8.dp, vertical = 3.dp), horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.CenterVertically) {
                         ResultGlyph(ResultIcon.ALERT, if (result.riskLevel == RiskLevel.CAUTION) Ink else Color.White, 10.dp)
                         Text(result.riskLevel.label, color = if (result.riskLevel == RiskLevel.CAUTION) Ink else Color.White,

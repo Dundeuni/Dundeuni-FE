@@ -53,7 +53,7 @@ fun SignUpTermsScreen(
         fontFamily = FontFamily(Font(R.font.pretendard_medium)), letterSpacing = 0.sp,
     )) {
         Scaffold(
-            modifier = Modifier.fillMaxSize().safeDrawingPadding(),
+            modifier = Modifier.fillMaxSize().background(TermsColors.Background).safeDrawingPadding(),
             containerColor = TermsColors.Background,
             topBar = { TermsHeader(onBack, easy = true) },
             bottomBar = { TermsFooter(ready && state.canContinue, onNext) },
@@ -145,7 +145,7 @@ internal fun TermsHeader(
     compact: Boolean = false,
     title: String = "회원가입",
     easy: Boolean = false,
-    background: Color = TermsColors.Background,
+    background: Color = com.dundueni.app.ui.theme.SubtleSurface,
     horizontalPadding: Dp = 16.dp,
     titleSpacing: Dp = 8.dp,
     titleStyle: TextStyle = LocalTextStyle.current.copy(
@@ -205,7 +205,7 @@ private fun SelectionMark(selected: Boolean, size: Int) {
 
 @Composable
 private fun TermsFooter(enabled: Boolean, onNext: () -> Unit) {
-    Box(Modifier.fillMaxWidth().background(TermsColors.Background), contentAlignment = Alignment.Center) {
+    Box(Modifier.fillMaxWidth().background(com.dundueni.app.ui.theme.SubtleSurface), contentAlignment = Alignment.Center) {
         Column(Modifier.widthIn(max = 480.dp).fillMaxWidth().padding(horizontal = 20.dp).padding(top = 16.dp, bottom = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).background(if (enabled) TermsColors.Blue else TermsColors.Disabled, CircleShape)
                 .clickable(enabled = enabled, role = Role.Button, onClick = onNext)

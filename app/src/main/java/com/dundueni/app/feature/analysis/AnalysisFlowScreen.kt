@@ -68,6 +68,7 @@ import com.dundueni.app.ui.theme.DundueniDimens
 import com.dundueni.app.ui.theme.DundueniPillShape
 import com.dundueni.app.ui.theme.LocalEasyMode
 import com.dundueni.app.ui.theme.PageBackground
+import com.dundueni.app.ui.theme.SubtleSurface
 import com.dundueni.app.ui.theme.ProtectiveBlue
 import com.dundueni.app.ui.theme.SecondaryInk
 import com.dundueni.app.ui.theme.SoftBlue
@@ -463,7 +464,7 @@ private fun AnalysisSelectionScreen(
                                 Surface(
                                     modifier = Modifier.fillMaxWidth(),
                                     shape = MaterialTheme.shapes.medium,
-                                    color = if (selected) SoftBlue else PageBackground,
+                                    color = if (selected) SoftBlue else SubtleSurface,
                                     border = BorderStroke(
                                         if (easy && selected) 2.dp else 1.dp,
                                         if (selected) ProtectiveBlue else CanvasSubLayer,
@@ -513,7 +514,7 @@ private fun SelectionMode(
     val background = when {
         easy && selected -> SoftBlue
         easy && enabled -> SurfaceLight
-        easy -> PageBackground
+        easy -> SubtleSurface
         selected -> SurfaceLight
         else -> Color.Transparent
     }

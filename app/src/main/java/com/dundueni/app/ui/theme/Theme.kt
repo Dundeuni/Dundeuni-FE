@@ -42,10 +42,11 @@ private val LightColorScheme = lightColorScheme(
     primaryContainer = PrimaryContainer,
     secondary = ProtectiveBlue,
 
-    background = CanvasSubLayer,
+    background = PageBackground,
+    onBackground = BrandInk,
     surface = SurfaceLight,
     surfaceContainer = SoftBlue,
-    surfaceContainerLow = PageBackground,
+    surfaceContainerLow = SubtleSurface,
     onSurface = BrandInk,
     onSurfaceVariant = SecondaryInk,
 

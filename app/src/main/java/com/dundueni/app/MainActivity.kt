@@ -14,6 +14,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -63,6 +64,7 @@ import com.dundueni.app.feature.onboarding.OnboardingStep
 import com.dundueni.app.feature.payment.showLimitIfExhausted
 import com.dundueni.app.ui.theme.LocalEasyMode
 import com.dundueni.app.ui.theme.DundueniFETheme
+import com.dundueni.app.ui.theme.PageBackground
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -591,7 +593,7 @@ private fun SessionRestoreContent(
     onRetry: () -> Unit,
     onLogin: () -> Unit,
 ) {
-    Box(Modifier.fillMaxSize().safeDrawingPadding(), contentAlignment = Alignment.Center) {
+    Box(Modifier.fillMaxSize().background(PageBackground).safeDrawingPadding(), contentAlignment = Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
             if (restoring) {
                 CircularProgressIndicator()

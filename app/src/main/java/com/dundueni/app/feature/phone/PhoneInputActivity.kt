@@ -4,6 +4,7 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.ui.Modifier
@@ -21,6 +22,7 @@ import com.dundueni.app.feature.analysis.requireInspectionOwner
 import com.dundueni.app.data.auth.AuthSessionRuntime
 import com.dundueni.app.feature.floatingbutton.FloatingButtonManager
 import com.dundueni.app.ui.theme.DundueniFETheme
+import com.dundueni.app.ui.theme.PageBackground
 import com.dundueni.app.ui.component.InspectionErrorDialog
 import com.dundueni.app.ui.component.InspectionLoadingDialog
 import java.io.IOException
@@ -63,7 +65,7 @@ class PhoneInputActivity : ComponentActivity() {
                 val draft by viewModel.draft.collectAsStateWithLifecycle()
                 val visibility by lifecycle.currentStateFlow.collectAsState()
                 var loadingPopupDismissed by rememberSaveable { mutableStateOf(false) }
-                Box(modifier = Modifier.safeDrawingPadding()) {
+                Box(modifier = Modifier.background(PageBackground).safeDrawingPadding()) {
                     PhoneInputScreen(
                         onInspect = { phone ->
                             loadingPopupDismissed = false

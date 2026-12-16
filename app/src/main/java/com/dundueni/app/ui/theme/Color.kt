@@ -10,7 +10,8 @@ val ProtectiveBlue = Color(0xFF0266FF)    // 보호 기능, 강조 요소에 사
 // 화면 배경 색상
 val SurfaceLight = Color(0xFFFFFFFF)       // 카드, 버튼 등 컴포넌트의 기본 밝은 배경
 val CanvasSubLayer = Color(0xFFE9EEFB)     // 앱 화면의 보조 배경색
-val PageBackground = Color(0xFFF7F8FC)    // 화면 전체의 밝은 배경
+val PageBackground = Color(0xFFF8F9FF)    // 화면 전체의 밝은 배경
+val SubtleSurface = Color(0xFFF7F8FC)     // 배경과 같은 색을 쓰던 컴포넌트의 기존 색상
 val SoftBlue = Color(0xFFEEF3FF)          // 안내 카드와 선택 상태
 val BrandInk = PrimaryMidnight             // 제목과 주요 아이콘
 val SecondaryInk = Color(0xFF646979)      // 설명과 보조 정보

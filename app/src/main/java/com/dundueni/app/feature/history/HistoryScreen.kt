@@ -59,6 +59,7 @@ import com.dundueni.app.ui.theme.CautionInk
 import com.dundueni.app.ui.theme.Caution
 import com.dundueni.app.ui.theme.Danger
 import com.dundueni.app.ui.theme.PageBackground
+import com.dundueni.app.ui.theme.SubtleSurface
 import com.dundueni.app.ui.theme.ProtectiveBlue
 import com.dundueni.app.ui.theme.Safe
 import com.dundueni.app.ui.theme.SafeInk
@@ -73,7 +74,6 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
-private val Background = PageBackground
 private val Ink = BrandInk
 private val Muted = SecondaryInk
 private val Blue = ProtectiveBlue
@@ -146,9 +146,9 @@ fun HistoryScreen(
     val onBack: () -> Unit = { if (selectedId != null) closeDetail() else onHome() }
     BackHandler(onBack = onBack)
     Scaffold(
-        containerColor = Background,
+        containerColor = PageBackground,
         topBar = {
-            Surface(color = if (easy) Color.White else Background, border = BorderStroke(1.dp, Outline)) {
+            Surface(color = if (easy) Color.White else SubtleSurface, border = BorderStroke(1.dp, Outline)) {
                 Row(Modifier.statusBarsPadding().fillMaxWidth().heightIn(min = 64.dp).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                     val backLabel = when {
                         !showingDetail -> "뒤로가기"
