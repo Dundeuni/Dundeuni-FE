@@ -30,7 +30,12 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
 import com.dundueni.app.BuildConfig
+import com.dundueni.app.data.auth.AccountPreferences
+import com.dundueni.app.data.auth.AuthSessionRuntime
+import com.dundueni.app.feature.analysis.AnalysisFlowDependencies
 import com.dundueni.app.R
 import com.dundueni.app.ui.component.TermsAndPrivacyDialog
 import com.dundueni.app.feature.floatingbutton.FloatingButtonPreferences
@@ -47,6 +52,10 @@ import com.dundueni.app.ui.component.DundueniButton
 import com.dundueni.app.ui.component.DundueniButtonType
 import com.dundueni.app.ui.component.dundueniOutlinedTextFieldColors
 import com.dundueni.app.feature.phone.PhoneInputValidator
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
@@ -92,8 +101,54 @@ private fun guardianContact(name: String, phone: String): Pair<String, String>? 
         name.isNotBlank() && PhoneInputValidator.normalize(phone) != null
     }
 
+internal class HistoryDeletionViewModel : ViewModel() {
+    data class Feedback(val owner: String, val title: String, val message: String)
+
+    var deleting by mutableStateOf(false)
+        private set
+    var feedback by mutableStateOf<Feedback?>(null)
+        private set
+
+    fun dismissFeedback() {
+        feedback = null
+    }
+
+    fun delete(context: Context, owner: String) {
+        if (deleting) return
+        deleting = true
+        feedback = null
+        val application = context.applicationContext
+        viewModelScope.launch {
+            try {
+                feedback = withContext(Dispatchers.IO) {
+                    val userId = AuthSessionRuntime.boundStore(application, owner).read()
+                        ?.userId?.takeIf(String::isNotBlank)
+                        ?: return@withContext Feedback(owner, "삭제 실패", "다시 로그인한 뒤 검사 기록 삭제를 시도해 주세요.")
+                    val store = HistoryStore.forAccount(application, AccountPreferences(application, userId))
+                    AnalysisFlowDependencies.createHistoryRepository(application, owner).deleteAll()
+                    if (runCatching { store.clear() }.getOrDefault(false)) {
+                        Feedback(owner, "삭제 완료", "현재 계정의 서버와 기기 내 검사 기록을 모두 삭제했어요.")
+                    } else {
+                        Feedback(owner, "일부 삭제 완료", "서버 검사 기록은 삭제했지만 기기 내 기록을 지우지 못했어요. 다시 시도해 주세요.")
+                    }
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                feedback = Feedback(owner, "삭제 실패", "서버 검사 기록 삭제를 확인하지 못했어요. 기기 내 기록 삭제는 보류됐어요. 다시 시도해 주세요.")
+            } finally {
+                deleting = false
+            }
+        }
+    }
+}
+
 @Composable
-fun SettingsScreen(onNavigationSelected: (HomeDestination) -> Unit) {
+internal fun SettingsScreen(
+    onNavigationSelected: (HomeDestination) -> Unit,
+    owner: String? = null,
+    historyDeletion: HistoryDeletionViewModel? = null,
+) {
     val context = LocalContext.current
     val preview = LocalInspectionMode.current
     if (!preview) {
@@ -122,7 +177,9 @@ fun SettingsScreen(onNavigationSelected: (HomeDestination) -> Unit) {
     var appliedHaptics by remember { mutableStateOf(initialHaptics) }
     var localBackup by remember { mutableStateOf(initialLocalBackup) }
     var appliedLocalBackup by remember { mutableStateOf(initialLocalBackup) }
-    var showClear by remember { mutableStateOf(false) }
+    var showClear by remember(owner) { mutableStateOf(false) }
+    val deletingHistory = historyDeletion?.deleting == true
+    val historyFeedback = historyDeletion?.feedback?.takeIf { it.owner == owner }
     var showOpenSourceLicenses by remember { mutableStateOf(false) }
     var dialog by remember { mutableStateOf<Pair<String, String>?>(null) }
     var showTerms by rememberSaveable { mutableStateOf(false) }
@@ -146,6 +203,7 @@ fun SettingsScreen(onNavigationSelected: (HomeDestination) -> Unit) {
     val hasPendingChanges = hasPreferenceChanges || family != appliedFamily
 
     fun goBack() {
+        if (deletingHistory) return
         if (hasPendingChanges) showSaveChanges = true
         else onNavigationSelected(HomeDestination.HOME)
     }
@@ -316,10 +374,10 @@ fun SettingsScreen(onNavigationSelected: (HomeDestination) -> Unit) {
                             dialog = "기기 내 임시 캡처 파일" to "전체 화면 캡처는 분석 서버로 전송돼요. 앱의 임시 캡처 파일은 분석 화면을 닫거나 앱 프로세스를 다시 시작할 때 정리돼요."
                         }
                         SettingAction("기기 내 검사 기록 보관", "자동 삭제 기능 미지원", "안내") {
-                            dialog = "기기 내 검사 기록 보관" to "이 앱에서 기기 내 검사 기록을 자동으로 삭제하는 기능은 아직 제공되지 않아요. 아래에서 현재 계정의 기기 내 기록을 직접 지울 수 있어요."
+                            dialog = "기기 내 검사 기록 보관" to "이 앱에서 기기 내 검사 기록을 자동으로 삭제하는 기능은 아직 제공되지 않아요. 아래에서 현재 계정의 서버와 기기 내 기록을 함께 지울 수 있어요."
                         }
                         Row(Modifier.fillMaxWidth().background(Color(0xFFFFF8F7)).clickable { showClear = true }.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Column(Modifier.weight(1f)) { Text("기기 내 검사 기록 지우기", color = Color(0xFFCA2424), fontWeight = FontWeight.Bold); Text("현재 계정의 기기 내 기록만 삭제해요", color = Color(0xFFB66A6A), fontSize = 11.sp) }
+                            Column(Modifier.weight(1f)) { Text("검사 기록 지우기", color = Color(0xFFCA2424), fontWeight = FontWeight.Bold); Text("현재 계정의 모든 검사 기록을 삭제해요", color = Color(0xFFB66A6A), fontSize = 11.sp) }
                             Button(onClick = { showClear = true }, colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFBE1E24)), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 7.dp)) { Text("지우기") }
                         }
                     }
@@ -380,19 +438,25 @@ fun SettingsScreen(onNavigationSelected: (HomeDestination) -> Unit) {
         },
     )
 
-    if (showClear) AlertDialog(
-        onDismissRequest = { showClear = false },
-        title = { Text("기기 내 검사 기록 삭제") },
-        text = { Text("현재 계정의 기기 내 검사 기록만 삭제할까요? 서버 기록, 갤러리에 저장한 이미지, 계정은 삭제되지 않아요.") },
+    if (showClear || deletingHistory) AlertDialog(
+        onDismissRequest = { if (!deletingHistory) showClear = false },
+        title = { Text("검사 기록을 지울까요?") },
+        text = { Text("현재 계정의 서버와 기기 내 검사 기록을 모두 삭제해요. 삭제한 기록은 복구할 수 없어요.") },
         confirmButton = {
-            TextButton(onClick = {
-                val deleted = runCatching { HistoryStore.forAccount(context).clear() }.getOrDefault(false)
+            TextButton(enabled = !deletingHistory, onClick = {
                 showClear = false
-                dialog = if (deleted) "삭제 완료" to "현재 계정의 기기 내 검사 기록을 삭제했어요."
-                else "삭제 실패" to "로그인 상태를 확인한 뒤 다시 시도해 주세요."
-            }) { Text("삭제", color = Color.Red) }
+                if (owner != null) historyDeletion?.delete(context, owner)
+            }) { Text(if (deletingHistory) "삭제 중…" else "삭제", color = Color.Red) }
         },
-        dismissButton = { TextButton(onClick = { showClear = false }) { Text("취소") } },
+        dismissButton = {
+            TextButton(enabled = !deletingHistory, onClick = { showClear = false }) { Text("취소") }
+        },
+    )
+    if (historyDeletion != null && historyFeedback != null) AlertDialog(
+        onDismissRequest = { historyDeletion.dismissFeedback() },
+        title = { Text(historyFeedback.title) },
+        text = { Text(historyFeedback.message) },
+        confirmButton = { TextButton(onClick = { historyDeletion.dismissFeedback() }) { Text("확인") } },
     )
     if (showOpenSourceLicenses) AlertDialog(
         onDismissRequest = { showOpenSourceLicenses = false },

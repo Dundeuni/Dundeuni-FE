@@ -1,6 +1,7 @@
 package com.dundueni.app.feature.history
 
 import android.content.Context
+import com.dundueni.app.data.auth.AccountPreferences
 import com.dundueni.app.feature.analysisresult.AiLikelihood
 import com.dundueni.app.feature.analysisresult.AnalysisResult
 import com.dundueni.app.feature.analysisresult.RiskLevel
@@ -8,7 +9,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /** Reads PB-05's existing metadata store. No message, URL, or evidence text is persisted. */
-class HistoryStore private constructor(context: Context, private val account: com.dundueni.app.data.auth.AccountPreferences?,
+class HistoryStore private constructor(context: Context, private val account: AccountPreferences?,
                                        private val legacy: Boolean) {
     internal constructor(context: Context) : this(context, null, true)
     private val preferences = context.applicationContext.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
@@ -76,8 +77,8 @@ class HistoryStore private constructor(context: Context, private val account: co
         if (isNull(key) || !has(key)) null else optDouble(key).takeIf { it.isFinite() && it in 0.0..100.0 }
 
     companion object {
-        internal fun forAccount(context: Context) = HistoryStore(context,
-            com.dundueni.app.data.auth.AccountPreferences.current(context), false)
+        internal fun forAccount(context: Context, account: AccountPreferences? = AccountPreferences.current(context)) =
+            HistoryStore(context, account, false)
         internal const val PREFERENCES_NAME = "analysis_result_history"
         private val lock = Any()
     }

@@ -13,6 +13,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.viewModels
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -55,6 +56,7 @@ import com.dundueni.app.feature.photopicker.PhotoPickerActivity
 import com.dundueni.app.feature.textinput.TextInputActivity
 import com.dundueni.app.feature.phone.PhoneInputActivity
 import com.dundueni.app.feature.payment.PaymentActivity
+import com.dundueni.app.feature.settings.HistoryDeletionViewModel
 import com.dundueni.app.feature.settings.SettingsScreen
 import com.dundueni.app.feature.onboarding.OnboardingScreen
 import com.dundueni.app.feature.onboarding.OnboardingStep
@@ -83,6 +85,7 @@ class MainActivity : ComponentActivity() {
         private const val STATE_OVERLAY_RETURNED = "overlay_returned"
     }
 
+    private val historyDeletion by viewModels<HistoryDeletionViewModel>()
     private var floatingButtonEnabled by mutableStateOf(false)
     private var currentDestination by mutableStateOf(HomeDestination.HOME)
     private var onboardingStep by mutableStateOf<OnboardingStep?>(null)
@@ -206,7 +209,7 @@ class MainActivity : ComponentActivity() {
                     }
                 }
                 if (currentDestination == HomeDestination.SETTINGS) {
-                    SettingsScreen(navigate)
+                    SettingsScreen(navigate, restoredOwner, historyDeletion)
                 } else if (currentDestination == HomeDestination.FAMILY_SHARE) {
                     val owner = restoredOwner
                     key(owner) {
