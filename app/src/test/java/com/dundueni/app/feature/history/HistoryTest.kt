@@ -66,6 +66,55 @@ class HistoryTest {
         assertNull(dto.copy(maskedText = null).toRecordDetail().result?.maskedText)
     }
 
+    @Test fun imageHistoryListMapsServerOverallDecisions() {
+        val gson = Gson()
+        val decisions = mapOf(
+            "GENERATION_OR_MANIPULATION_SUSPECTED" to RiskLevel.DANGER,
+            "INCONCLUSIVE" to RiskLevel.CAUTION,
+            "NO_CLEAR_SIGNAL" to RiskLevel.SAFE,
+        )
+        decisions.forEach { (decision, expected) ->
+            val dto = gson.fromJson("""{
+                "analysisId":"image-id","type":"IMAGE","status":"COMPLETED",
+                "createdAt":"2026-11-11T00:00:00Z","imageOverallDecision":"$decision"
+            }""", HistoryPageItemDto::class.java)
+            assertEquals(decision, dto.imageOverallDecision)
+            assertEquals(decision, expected, dto.toHistoryRecord().riskLevel)
+        }
+    }
+
+    @Test fun imageHistoryListKeepsMissingNullAndUnsupportedDecisionsUnknown() {
+        val gson = Gson()
+        val decisionFields = listOf("", """"imageOverallDecision":null,""", """"imageOverallDecision":"FUTURE_VALUE",""")
+        decisionFields.forEach { field ->
+            val dto = gson.fromJson("""{
+                $field
+                "analysisId":"image-id","type":"IMAGE","status":"COMPLETED",
+                "createdAt":"2026-11-11T00:00:00Z","aiRiskLevel":"DANGER",
+                "aiGenerationScore":99,"targetSummary":"위험"
+            }""", HistoryPageItemDto::class.java)
+            assertEquals(field, RiskLevel.UNKNOWN, dto.toHistoryRecord().riskLevel)
+        }
+    }
+
+    @Test fun historyListUsesImageDecisionOnlyForCompletedImageRecords() {
+        val dto = HistoryPageItemDto(
+            analysisId = "record-id",
+            type = "IMAGE",
+            status = "COMPLETED",
+            aiRiskLevel = "CAUTION",
+            createdAt = "2026-11-11T00:00:00Z",
+            imageOverallDecision = "GENERATION_OR_MANIPULATION_SUSPECTED",
+        )
+        for (status in listOf("QUEUED", "ANALYZING", "FAILED", null)) {
+            assertEquals(status, RiskLevel.UNKNOWN, dto.copy(status = status).toHistoryRecord().riskLevel)
+        }
+        assertEquals(RiskLevel.CAUTION, dto.copy(type = "PHONE").toHistoryRecord().riskLevel)
+        assertEquals(RiskLevel.UNKNOWN, dto.copy(type = "PHONE", status = "FAILED").toHistoryRecord().riskLevel)
+        assertEquals(RiskLevel.UNKNOWN, dto.copy(type = "TEXT").toHistoryRecord().riskLevel)
+        assertEquals(RiskLevel.UNKNOWN, dto.copy(type = "SCREEN").toHistoryRecord().riskLevel)
+    }
+
     @Test fun imageHistoryKeepsAiRiskSeparateAndReadsStoredSummary() {
         val payload = """{
             "analysisId":"image-id","type":"IMAGE","status":"COMPLETED","createdAt":"2026-11-11T00:00:00Z",

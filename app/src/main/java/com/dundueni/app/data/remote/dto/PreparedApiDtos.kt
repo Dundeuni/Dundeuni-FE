@@ -27,6 +27,7 @@ data class HistoryPageItemDto(
     val status: String? = null,
     val aiRiskLevel: String? = null,
     val createdAt: String? = null,
+    val imageOverallDecision: String? = null,
 )
 
 data class HistoryDetailDto(

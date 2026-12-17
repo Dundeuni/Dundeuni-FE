@@ -24,9 +24,17 @@ internal fun HistoryPageItemDto.toHistoryRecord(): HistoryRecord {
     return HistoryRecord(
         id = requireNotNull(analysisId),
         type = kind,
-        riskLevel = if (kind == HistoryType.PHONE && status == "COMPLETED") {
-            phoneRiskLevel(aiRiskLevel)
-        } else RiskLevel.UNKNOWN,
+        riskLevel = when {
+            status != "COMPLETED" -> RiskLevel.UNKNOWN
+            kind == HistoryType.PHONE -> phoneRiskLevel(aiRiskLevel)
+            kind == HistoryType.IMAGE -> when (imageOverallDecision) {
+                "GENERATION_OR_MANIPULATION_SUSPECTED" -> RiskLevel.DANGER
+                "INCONCLUSIVE" -> RiskLevel.CAUTION
+                "NO_CLEAR_SIGNAL" -> RiskLevel.SAFE
+                else -> RiskLevel.UNKNOWN
+            }
+            else -> RiskLevel.UNKNOWN
+        },
         savedAt = Instant.parse(requireNotNull(createdAt)).toEpochMilli(),
         preview = (targetSummary ?: textPreview)?.takeIf(String::isNotBlank),
         imagePath = imagePath.takeIf { kind == HistoryType.IMAGE || kind == HistoryType.SCREEN },
