@@ -115,7 +115,7 @@ class PaymentActivity : ComponentActivity() {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun PaymentScreen(remaining: Int, onClose: () -> Unit, initialAnnual: Boolean = false) {
+fun PaymentScreen(remaining: Int?, onClose: () -> Unit, initialAnnual: Boolean = false) {
     var annual by rememberSaveable { mutableStateOf(initialAnnual) }
     var dialog by rememberSaveable { mutableStateOf<String?>(null) }
     var selectedPlan by rememberSaveable { mutableStateOf("pro") }
@@ -196,7 +196,8 @@ fun PaymentScreen(remaining: Int, onClose: () -> Unit, initialAnnual: Boolean = 
                     AnnotatedString("의심 스미싱 문자 키워드 감지"),
                     AnnotatedString("비상 안심 보호자 1명 등록"),
                 ),
-                action = "이 기기의 이번 달 남은 횟수 $remaining/${BasicInspectionQuota.LIMIT}회\n현재 이용 중인 플랜",
+                action = if (remaining == null) "베이직 이용 한도 보기"
+                else "이번 달 남은 횟수 $remaining/${BasicInspectionQuota.LIMIT}회\n현재 이용 중인 플랜",
                 onClick = { dialog = "basic" },
             )
             PlanCard(
@@ -249,7 +250,7 @@ fun PaymentScreen(remaining: Int, onClose: () -> Unit, initialAnnual: Boolean = 
                     fontWeight = FontWeight.Bold,
                 )
                 Text(
-                    "베이직 화면·이미지 검사는 이 기기에서 월 ${BasicInspectionQuota.LIMIT}회를 함께 사용해요.",
+                    "베이직은 계정별로 화면·이미지 검사를 합쳐 월 ${BasicInspectionQuota.LIMIT}회 이용할 수 있어요.",
                     color = SecondaryInk,
                     style = detailStyle,
                 )
@@ -295,7 +296,8 @@ fun PaymentScreen(remaining: Int, onClose: () -> Unit, initialAnnual: Boolean = 
             text = {
                 Text(
                     when (dialog) {
-                        "basic" -> "이번 달 베이직 화면·이미지 검사가 $remaining/${BasicInspectionQuota.LIMIT}회 남아 있어요."
+                        "basic" -> if (remaining == null) "로그인하면 이번 달 남은 횟수를 확인할 수 있어요."
+                        else "이번 달 베이직 화면·이미지 검사가 $remaining/${BasicInspectionQuota.LIMIT}회 남아 있어요."
                         "privacy" -> "해당 문서가 아직 앱에 연결되지 않았어요."
                         else -> {
                             val plan = if (selectedPlan == "family") "Family (가족 플랜)" else "Pro (개인 플랜)"

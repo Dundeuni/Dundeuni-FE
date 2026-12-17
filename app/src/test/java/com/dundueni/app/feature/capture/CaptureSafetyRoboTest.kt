@@ -222,7 +222,7 @@ class CaptureSafetyRoboTest {
             assertFalse(service.field<Boolean>("scanInProgress"))
             assertTrue(FloatingButtonService.isFloatingButtonVisible)
             assertNull(application.nextStartedService)
-            assertEquals(BasicInspectionQuota.LIMIT, BasicInspectionQuota(context).remaining())
+            assertEquals(BasicInspectionQuota.LIMIT, checkNotNull(BasicInspectionQuota.current(context)).remaining())
         } finally {
             application.setThrowInBindService(null)
         }
@@ -380,7 +380,7 @@ class CaptureSafetyRoboTest {
             val relaunched = generateSequence { shadowOf(picker).nextStartedActivityForResult }
                 .any { it.requestCode >= 0 }
             assertFalse(relaunched)
-            assertEquals(BasicInspectionQuota.LIMIT, BasicInspectionQuota(context).remaining())
+            assertEquals(BasicInspectionQuota.LIMIT, checkNotNull(BasicInspectionQuota.current(context)).remaining())
         } finally {
             controller.pause().stop().destroy()
         }
@@ -418,7 +418,7 @@ class CaptureSafetyRoboTest {
         }
         shadowOf(resolver).registerInputStreamSupplier(replacement) { ByteArrayInputStream(bytes.toByteArray()) }
         assertNotNull(processor.preparePhotoUpload(ImageInput.PhotoPicker(replacement)))
-        assertEquals(BasicInspectionQuota.LIMIT, BasicInspectionQuota(context).remaining())
+        assertEquals(BasicInspectionQuota.LIMIT, checkNotNull(BasicInspectionQuota.current(context)).remaining())
     }
 
     private inline fun withFloatingService(block: (FloatingButtonService, String) -> Unit) {

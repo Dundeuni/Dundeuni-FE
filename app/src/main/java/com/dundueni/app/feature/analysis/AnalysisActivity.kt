@@ -92,6 +92,8 @@ class AnalysisActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val owner = requireInspectionOwner() ?: return
+        // Both delivery paths charge the account that owns this inspection.
+        val quota = BasicInspectionQuota.current(this, owner) ?: run { finish(); return }
         val captureName = intent.getStringExtra(EXTRA_CAPTURE_FILENAME)
         captureFile = captureName?.let { resolveCapture(this, owner, it) }
         if (captureName != null && captureFile?.isFile != true ||
@@ -130,7 +132,7 @@ class AnalysisActivity : ComponentActivity() {
                 finish()
                 return
             }
-            startAnalysis()
+            startAnalysis(owner)
         }
         val historyType = if (captureFile != null) HistoryType.SCREEN else HistoryType.IMAGE
         lifecycleScope.launch {
@@ -142,7 +144,7 @@ class AnalysisActivity : ComponentActivity() {
                     if (!canDeliver(state, attempt, owner)) return@collect
                     when (inspectionCompletionTarget(lifecycle.currentState, movingInspectionToBackground)) {
                         InspectionCompletionTarget.FOREGROUND -> {
-                            showForegroundResult(attempt, key)
+                            showForegroundResult(attempt, key, quota)
                             return@collect
                         }
                         InspectionCompletionTarget.OVERLAY -> if (viewModel.completionDelivery.isDelivered(key)) return@collect
@@ -166,9 +168,9 @@ class AnalysisActivity : ComponentActivity() {
                         if (!canDeliver(state, attempt, owner)) return@collect
                         // A resume during cache preparation makes the foreground path eligible instead.
                         when (inspectionCompletionTarget(lifecycle.currentState, movingInspectionToBackground)) {
-                            InspectionCompletionTarget.FOREGROUND -> showForegroundResult(attempt, key)
+                            InspectionCompletionTarget.FOREGROUND -> showForegroundResult(attempt, key, quota)
                             InspectionCompletionTarget.OVERLAY -> {
-                                delivered = viewModel.completionDelivery.deliverImageResult(attempt, BasicInspectionQuota(this@AnalysisActivity)) {
+                                delivered = viewModel.completionDelivery.deliverImageResult(attempt, quota) {
                                     FloatingButtonService.showInspectionCompleted(key, destination, onDismissed = {
                                         AnalysisResultActivity.discardDeliveryImage(applicationContext, destination)
                                     })
@@ -191,7 +193,7 @@ class AnalysisActivity : ComponentActivity() {
                 val isResult = state.toPresentedResult(false, historyType) != null
                 Box(Modifier.safeDrawingPadding()) {
                     if (!isResult || viewModel.foregroundResultId == viewModel.attemptId) {
-                        AnalysisFlowScreen(state, onRetry = ::startAnalysis, onClose = ::closeAnalysis,
+                        AnalysisFlowScreen(state, onRetry = { startAnalysis(owner) }, onClose = ::closeAnalysis,
                             onHome = { closeAnalysis(goHome = true) }, historyType = historyType,
                             onRefresh = viewModel::refreshPending, onChoosePhoto = { id, type ->
                                 val kind = if (type == ScreenResultType.TEXT) HistoryMaterialConsent.TEXT
@@ -215,19 +217,19 @@ class AnalysisActivity : ComponentActivity() {
             viewModel.uiState.value === state && viewModel.attemptId == attempt &&
             AuthSessionRuntime.isOwner(this, owner)
 
-    private fun showForegroundResult(attempt: String, key: String) {
+    private fun showForegroundResult(attempt: String, key: String, quota: BasicInspectionQuota) {
         if (viewModel.completionDelivery.isDelivered(key)) {
             if (viewModel.foregroundResultId != attempt) closeAnalysis()
             return
         }
-        viewModel.completionDelivery.deliverImageResult(attempt, BasicInspectionQuota(this)) {
+        viewModel.completionDelivery.deliverImageResult(attempt, quota) {
             viewModel.foregroundResultId = attempt
             true
         }
     }
 
-    private fun startAnalysis() {
-        if (showLimitIfExhausted(this)) { finish(); return }
+    private fun startAnalysis(owner: String) {
+        if (showLimitIfExhausted(this, owner)) { finish(); return }
         val file = captureFile
         val uri = intent.data
         // 최초 실행과 재시도 모두 입력 준비부터 시작해 준비 실패도 검사 상태에 포함한다.

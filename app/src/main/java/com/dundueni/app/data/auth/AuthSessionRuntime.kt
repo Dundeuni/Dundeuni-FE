@@ -33,6 +33,7 @@ object AuthSessionRuntime {
             val encrypted = AndroidEncryptedAuthSessionStore(app)
             object : AuthSessionStore {
                 private var observedOwner: String? = null
+                private var observedUserId: String? = null
                 private var initialized = false
 
                 override fun read(): AuthSession? = try {
@@ -42,12 +43,12 @@ object AuthSessionRuntime {
                 }
 
                 @Synchronized override fun readForRestore(): AuthSession? = encrypted.readForRestore().also {
-                    observe(it?.localId)
+                    observe(it)
                 }
 
                 @Synchronized override fun save(session: AuthSession) {
                     encrypted.save(session)
-                    observe(session.localId)
+                    observe(session)
                 }
 
                 @Synchronized override fun clear() {
@@ -55,15 +56,19 @@ object AuthSessionRuntime {
                     observe(null)
                 }
 
-                private fun observe(owner: String?) {
+                private fun observe(session: AuthSession?) {
+                    val owner = session?.localId
+                    val userId = session?.userId
                     if (!initialized) {
                         SessionArtifacts.discardUnowned(app, owner)
                         initialized = true
                     }
                     val previous = observedOwner
-                    if (previous == owner) return
+                    if (previous == owner && observedUserId == userId) return
                     observedOwner = owner
+                    observedUserId = userId
                     sessionRevisionMutable.update { it + 1 }
+                    if (previous == owner) return
                     previous?.let { owner ->
                         app.getSharedPreferences(FloatingButtonPreferences.PREFERENCES_NAME, Context.MODE_PRIVATE)
                             .edit().putBoolean(FloatingButtonPreferences.KEY_ENABLED, false).apply()

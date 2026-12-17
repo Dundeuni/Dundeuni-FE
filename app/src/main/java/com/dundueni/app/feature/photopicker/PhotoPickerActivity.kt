@@ -27,7 +27,7 @@ class PhotoPickerActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         if (!intent.getBooleanExtra(EXTRA_OPEN_PICKER, false)) { finish(); return }
         val owner = requireInspectionOwner() ?: return
-        if (showLimitIfExhausted(this)) { finish(); return }
+        if (showLimitIfExhausted(this, owner)) { finish(); return }
         // The system picker stops this host activity; keep the button hidden until it closes.
         FloatingButtonManager.suspendForActivity(overlayOwner)
 

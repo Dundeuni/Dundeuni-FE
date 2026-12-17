@@ -629,7 +629,7 @@ class FloatingButtonService : Service() {
             onScreenScanClick = { if (isMenuOpen) startScreenScan() },
             // 이미지 검사 선택은 메뉴를 닫고 사진 선택 화면으로 넘긴다.
             onImageScanClick = {
-                if (showLimitIfExhausted(this)) { hideFloatingMenu(); return@create }
+                if (showLimitIfExhausted(this, sessionOwner)) { hideFloatingMenu(); return@create }
                 if (isMenuOpen) {
                     hideFloatingMenu()
                     try {
@@ -762,7 +762,7 @@ class FloatingButtonService : Service() {
     private fun startScreenScan() {
         if (!AuthSessionRuntime.isOwner(this, sessionOwner)) { stopSelf(); return }
         if (scanInProgress || destroyed) return
-        if (showLimitIfExhausted(this)) { hideFloatingMenu(); stopIfIdle(); return }
+        if (showLimitIfExhausted(this, sessionOwner)) { hideFloatingMenu(); stopIfIdle(); return }
         scanInProgress = true
         val token = java.util.UUID.randomUUID().toString()
         scanToken = token

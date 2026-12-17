@@ -27,9 +27,11 @@ import org.robolectric.annotation.Config
 class InspectionLimitActivityTest {
     @get:Rule val compose = createEmptyComposeRule()
 
-    @Test fun exhaustedPopupRejectsRepeatsAndReleasesFloatingSuspensionOnLaterOrUpgrade() {
+    @Test fun exhaustedPopupRejectsRepeatsAndReleasesFloatingSuspensionOnLaterOrUpgrade() = withQuotaSessions { sessions ->
         val context = RuntimeEnvironment.getApplication()
-        val quota = BasicInspectionQuota(context)
+        shadowOf(context).grantPermissions("${context.packageName}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION")
+        sessions.save(quotaTestSession("popup-account"))
+        val quota = checkNotNull(BasicInspectionQuota.current(context))
         val popupComponent = ComponentName(context, InspectionLimitActivity::class.java)
         val hiddenState = "pending=[inspection-limit:"
         assertFalse(showLimitIfExhausted(context))

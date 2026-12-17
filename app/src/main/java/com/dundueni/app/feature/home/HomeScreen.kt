@@ -216,13 +216,15 @@ fun HomeScreen(
                 Spacer(Modifier.height(9.dp))
                 RecentHistoryCard(recentHistory, openRecent, ::retryRecent)
                 Spacer(Modifier.height(22.dp))
-                SectionTitle("이 기기의 이번 달 화면·이미지 검사")
+                SectionTitle("이번 달 화면·이미지 검사")
                 Spacer(Modifier.height(10.dp))
                 Surface(shape = RoundedCornerShape(16.dp), color = Color.White, shadowElevation = 1.dp) {
                     Column(Modifier.fillMaxWidth().padding(16.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text("베이직", modifier = Modifier.weight(1f), color = HomeInk, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                            Text("$remainingInspections/${BasicInspectionQuota.LIMIT}회", color = HomeBlue, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                            if (remainingInspections != null) {
+                                Text("$remainingInspections/${BasicInspectionQuota.LIMIT}회", color = HomeBlue, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                            }
                         }
                         Spacer(Modifier.height(14.dp))
                         Button(
@@ -709,7 +711,7 @@ private fun EasyHomeContent(
     onScreen: () -> Unit, onImage: () -> Unit,
     onText: () -> Unit, onPhone: () -> Unit, onHistory: () -> Unit,
     history: Result<List<HistoryRecord>>?, onRecord: (String) -> Unit, onRetry: () -> Unit,
-    remaining: Int, onMembership: () -> Unit, onEasyConsultation: () -> Unit,
+    remaining: Int?, onMembership: () -> Unit, onEasyConsultation: () -> Unit,
 ) {
     Surface(color = HomePaleBlue, shape = RoundedCornerShape(16.dp)) {
         Text("쉬운 모드 켜짐 · 큰 글씨와 큰 버튼", Modifier.fillMaxWidth().padding(16.dp),
@@ -767,8 +769,10 @@ private fun EasyHomeContent(
     }
     RecentHistoryCard(history, onRecord, onRetry)
     Spacer(Modifier.height(20.dp))
-    Text("이 기기의 이번 달 남은 화면·이미지 검사 $remaining/${BasicInspectionQuota.LIMIT}회", color = HomeInk, fontSize = 20.sp)
-    Spacer(Modifier.height(12.dp))
+    if (remaining != null) {
+        Text("이번 달 남은 화면·이미지 검사 $remaining/${BasicInspectionQuota.LIMIT}회", color = HomeInk, fontSize = 20.sp)
+        Spacer(Modifier.height(12.dp))
+    }
     DundueniButton(text = "업그레이드", onClick = onMembership, modifier = Modifier.fillMaxWidth(), type = DundueniButtonType.SECONDARY)
 }
 

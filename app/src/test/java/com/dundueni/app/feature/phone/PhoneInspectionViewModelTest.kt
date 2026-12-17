@@ -124,7 +124,7 @@ class PhoneInspectionViewModelTest {
             MockWebServer().use { server ->
                 server.start()
                 val application = RuntimeEnvironment.getApplication()
-                val quota = BasicInspectionQuota(application)
+                val quota = BasicInspectionQuota(application, "phone-viewmodel-account")
                 repeat(BasicInspectionQuota.LIMIT) { assertTrue(quota.recordCompleted("test-image-$it")) }
                 assertEquals(0, quota.remaining())
                 val expiry = System.currentTimeMillis() / 1000 + 600
