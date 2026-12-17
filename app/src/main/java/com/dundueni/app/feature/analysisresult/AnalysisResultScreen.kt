@@ -45,6 +45,7 @@ import com.dundueni.app.ui.theme.SoftDanger
 import com.dundueni.app.ui.theme.SoftSafe
 import com.dundueni.app.feature.analysis.ScreenResultType
 import com.dundueni.app.feature.analysis.textDisplayRiskLevel
+import com.dundueni.app.feature.analysis.imageDisplayRiskLevel
 import com.dundueni.app.feature.history.HistoryType
 import com.dundueni.app.data.model.ExtractedPhoneNumber
 import com.dundueni.app.data.model.ImageDetailedReason
@@ -271,12 +272,9 @@ internal fun ImageInspectionContent(
     }
 
     val label = result.imageOverallDecisionLabel?.trim()
-    val serverLevel = when (result.imageOverallDecision) {
-        "GENERATION_OR_MANIPULATION_SUSPECTED" -> RiskLevel.DANGER
-        "INCONCLUSIVE" -> RiskLevel.CAUTION
-        "NO_CLEAR_SIGNAL" -> RiskLevel.SAFE
-        else -> RiskLevel.entries.firstOrNull { it != RiskLevel.UNKNOWN && it.label == label }
-    }
+    val serverLevel = imageDisplayRiskLevel(result.imageOverallDecision)
+        .takeUnless { it == RiskLevel.UNKNOWN }
+        ?: RiskLevel.entries.firstOrNull { it != RiskLevel.UNKNOWN && it.label == label }
     val level = serverLevel ?: result.riskLevel.takeUnless { result.imageModelResult }
     val style = when (level) {
         RiskLevel.DANGER -> InspectionSummaryStyle.RED

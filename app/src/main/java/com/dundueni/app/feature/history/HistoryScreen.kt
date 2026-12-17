@@ -420,13 +420,13 @@ private fun EasyHistoryCard(
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(timeLabel(record.savedAt), Modifier.weight(1f), color = Muted,
                     style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
-                CardRiskBadge(record.riskLevel, easy = true, label = if (record.type == HistoryType.TEXT) record.statusLabel else record.riskLevel.label)
+                CardRiskBadge(record.riskLevel, easy = true, label = record.statusLabel)
             }
             Text(record.title, Modifier.fillMaxWidth(), color = Ink, style = MaterialTheme.typography.headlineSmall,
                 lineHeight = 33.sp, fontWeight = FontWeight.Black, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(record.preview ?: "${record.riskLevel.label} 판정 · 저장한 분석 지표 확인", color = Ink,
+                    Text(record.preview ?: "${record.statusLabel} · 저장한 분석 지표 확인", color = Ink,
                         fontSize = 16.sp, lineHeight = 23.sp, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     Text(when (record.riskLevel) {
                         RiskLevel.DANGER -> "위험 판정 기록이에요. 송금 전 다시 확인하세요."
@@ -473,11 +473,11 @@ private fun HistoryCard(
                     }
                 }, color = Ink, style = MaterialTheme.typography.titleSmall, fontSize = 15.sp,
                     lineHeight = 20.63.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(record.preview ?: "${record.riskLevel.label} 판정 · 저장한 분석 지표 확인", color = Ink,
+                Text(record.preview ?: "${record.statusLabel} · 저장한 분석 지표 확인", color = Ink,
                     style = MaterialTheme.typography.bodySmall, lineHeight = 19.5.sp,
                     maxLines = if (record.type == HistoryType.IMAGE) 2 else 1, overflow = TextOverflow.Ellipsis)
             }
-            CardRiskBadge(record.riskLevel, easy = false, label = if (record.type == HistoryType.TEXT) record.statusLabel else record.riskLevel.label)
+            CardRiskBadge(record.riskLevel, easy = false, label = record.statusLabel)
             Text("›", color = Muted, fontSize = 22.sp)
         }
     }

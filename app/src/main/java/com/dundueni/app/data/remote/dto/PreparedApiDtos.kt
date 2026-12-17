@@ -45,6 +45,7 @@ data class HistoryDetailDto(
     val thumbnailPath: String? = null,
     val maskedText: String? = null,
     val expiresAt: String? = null,
+    val imageOverallDecision: String? = null,
 )
 
 data class HistoryReasonDto(val description: String? = null)

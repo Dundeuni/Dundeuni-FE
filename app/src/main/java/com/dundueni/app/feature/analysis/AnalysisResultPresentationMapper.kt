@@ -91,6 +91,14 @@ private fun AnalysisResult.toRealPb05Result(): PresentedResult {
     )
 }
 
+/** Display only: never use image-model verdicts as a fraud probability. */
+internal fun imageDisplayRiskLevel(decision: String?): RiskLevel = when (decision) {
+    "GENERATION_OR_MANIPULATION_SUSPECTED" -> RiskLevel.DANGER
+    "INCONCLUSIVE" -> RiskLevel.CAUTION
+    "NO_CLEAR_SIGNAL" -> RiskLevel.SAFE
+    else -> RiskLevel.UNKNOWN
+}
+
 internal fun textDisplayRiskLevel(decision: String?): RiskLevel = when (decision) {
     "normal" -> RiskLevel.SAFE
     "phishing" -> RiskLevel.CAUTION

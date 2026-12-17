@@ -12,6 +12,7 @@ import com.dundueni.app.data.remote.dto.TextAnalysisTextResultDto
 import com.dundueni.app.data.repository.ImageSummaryResult
 import com.dundueni.app.data.repository.toImageSummaryResult
 import com.dundueni.app.feature.analysis.textDisplayRiskLevel
+import com.dundueni.app.feature.analysis.imageDisplayRiskLevel
 import com.dundueni.app.feature.analysis.toTextResult
 import com.dundueni.app.feature.analysis.toPb05Result
 import com.dundueni.app.feature.analysisresult.AnalysisResult
@@ -28,12 +29,7 @@ internal fun HistoryPageItemDto.toHistoryRecord(): HistoryRecord {
             status != "COMPLETED" -> RiskLevel.UNKNOWN
             kind == HistoryType.PHONE -> phoneRiskLevel(aiRiskLevel)
             kind == HistoryType.TEXT -> textDisplayRiskLevel(textDecision)
-            kind == HistoryType.IMAGE -> when (imageOverallDecision) {
-                "GENERATION_OR_MANIPULATION_SUSPECTED" -> RiskLevel.DANGER
-                "INCONCLUSIVE" -> RiskLevel.CAUTION
-                "NO_CLEAR_SIGNAL" -> RiskLevel.SAFE
-                else -> RiskLevel.UNKNOWN
-            }
+            kind == HistoryType.IMAGE || kind == HistoryType.SCREEN -> imageDisplayRiskLevel(imageOverallDecision)
             else -> RiskLevel.UNKNOWN
         },
         savedAt = Instant.parse(requireNotNull(createdAt)).toEpochMilli(),
@@ -70,6 +66,7 @@ internal fun HistoryDetailDto.toRecordDetail(): HistoryRecordDetail {
         },
         savedAt = Instant.parse(requireNotNull(createdAt)).toEpochMilli(),
         status = status,
+        textDecision = stored?.decision.takeIf { kind == HistoryType.TEXT && status == "COMPLETED" },
         evidence = descriptions,
         imagePath = imagePath.takeIf { kind == HistoryType.IMAGE || kind == HistoryType.SCREEN },
         thumbnailPath = thumbnailPath.takeIf { kind == HistoryType.IMAGE || kind == HistoryType.SCREEN },
@@ -137,7 +134,7 @@ private fun HistoryDetailDto.toImageRecordDetail(record: HistoryRecord): History
     val generation = models.firstOrNull { it?.kind == "GENERATION" }
     val manipulation = models.firstOrNull { it?.kind == "MANIPULATION" }
     val useStoredGenerationScore = generation == null && (record.type == HistoryType.IMAGE || manipulation == null)
-    val decision = storedImageDecision(generation, manipulation)
+    val decision = imageOverallDecision ?: storedImageDecision(generation, manipulation)
     val imageSummary = stored?.let {
         ImageAnalysisSummary(
             summaryStatus = it.summaryStatus,
@@ -168,7 +165,10 @@ private fun HistoryDetailDto.toImageRecordDetail(record: HistoryRecord): History
         imagePath = record.imagePath,
         thumbnailPath = record.thumbnailPath,
     )
-    return metadata.copy(result = result, imageSummaryStatus = summaryStatus)
+    return metadata.copy(
+        record = record.copy(riskLevel = imageDisplayRiskLevel(decision)),
+        result = result, imageSummaryStatus = summaryStatus,
+    )
 }
 
 internal fun HistoryRecordDetail.withAnalysisDetail(
@@ -184,6 +184,9 @@ internal fun HistoryRecordDetail.withAnalysisDetail(
                     imagePath = detail.imagePath ?: previous.imagePath,
                     thumbnailPath = detail.thumbnailPath ?: previous.thumbnailPath,
                     aiRiskLabel = image.aiRiskLabel ?: previous.aiRiskLabel,
+                    // Enrichment may supply summaries, but must not replace the history verdict.
+                    imageOverallDecision = previous.imageOverallDecision,
+                    imageOverallDecisionLabel = previous.imageOverallDecisionLabel,
                     summary = image.summary.ifBlank { previous.summary },
                     imageSummary = image.imageSummary?.takeIf { it.summaryStatus != null || it.summary != null }
                         ?: previous.imageSummary,

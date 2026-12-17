@@ -70,7 +70,7 @@ class HistoryTest {
         val cases = listOf(
             Triple("phishing", RiskLevel.CAUTION, "피싱 의심"),
             Triple("normal", RiskLevel.SAFE, "일반"),
-            Triple("defer", RiskLevel.UNKNOWN, "판정 미확정"),
+            Triple("defer", RiskLevel.UNKNOWN, "판단 보류"),
         )
         for ((decision, expected, label) in cases) {
             val list = Gson().fromJson("""{
@@ -84,6 +84,7 @@ class HistoryTest {
             assertEquals(expected, list.riskLevel)
             assertEquals(detail.record.riskLevel, list.riskLevel)
             assertEquals(label, list.statusLabel)
+            assertEquals(label, detail.record.statusLabel)
         }
     }
 
@@ -163,7 +164,33 @@ class HistoryTest {
         assertEquals(RiskLevel.CAUTION, dto.copy(type = "PHONE").toHistoryRecord().riskLevel)
         assertEquals(RiskLevel.UNKNOWN, dto.copy(type = "PHONE", status = "FAILED").toHistoryRecord().riskLevel)
         assertEquals(RiskLevel.UNKNOWN, dto.copy(type = "TEXT").toHistoryRecord().riskLevel)
-        assertEquals(RiskLevel.UNKNOWN, dto.copy(type = "SCREEN").toHistoryRecord().riskLevel)
+        assertEquals(RiskLevel.DANGER, dto.copy(type = "SCREEN").toHistoryRecord().riskLevel)
+    }
+
+    @Test fun imageAndScreenHistoryListMatchAuthoritativeDetailDecision() {
+        val decisions = mapOf(
+            "GENERATION_OR_MANIPULATION_SUSPECTED" to RiskLevel.DANGER,
+            "INCONCLUSIVE" to RiskLevel.CAUTION,
+            "NO_CLEAR_SIGNAL" to RiskLevel.SAFE,
+        )
+        for (type in listOf("IMAGE", "SCREEN")) {
+            for ((decision, level) in decisions) {
+                val list = Gson().fromJson("""{
+                    "analysisId":"id","type":"$type","status":"COMPLETED",
+                    "createdAt":"2026-11-11T00:00:00Z","imageOverallDecision":"$decision"
+                }""", HistoryPageItemDto::class.java).toHistoryRecord()
+                val detail = Gson().fromJson("""{
+                    "analysisId":"id","type":"$type","status":"COMPLETED",
+                    "createdAt":"2026-11-11T00:00:00Z","imageOverallDecision":"$decision"
+                }""", HistoryDetailDto::class.java).toRecordDetail()
+                assertEquals(level, list.riskLevel)
+                assertEquals(level, detail.record.riskLevel)
+                assertEquals(level.label, list.statusLabel)
+                assertEquals(decision, detail.result?.imageOverallDecision)
+                // Model verdict is not a fraud-risk classification.
+                assertEquals(RiskLevel.UNKNOWN, detail.result?.riskLevel)
+            }
+        }
     }
 
     @Test fun imageHistoryKeepsAiRiskSeparateAndReadsStoredSummary() {

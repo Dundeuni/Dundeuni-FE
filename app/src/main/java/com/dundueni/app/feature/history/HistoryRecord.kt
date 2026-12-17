@@ -39,6 +39,8 @@ data class HistoryRecord(
         else -> when {
             type == HistoryType.TEXT && riskLevel == RiskLevel.CAUTION && textDecision == "phishing" -> "피싱 의심"
             type == HistoryType.TEXT && riskLevel == RiskLevel.SAFE && textDecision == "normal" -> "일반"
+            type == HistoryType.TEXT && textDecision == "defer" -> "판단 보류"
+            type == HistoryType.PHONE && status == "COMPLETED" && riskLevel == RiskLevel.UNKNOWN -> "정보 부족"
             type == HistoryType.IMAGE && aiLikelihood == AiLikelihood.HIGH -> "AI 생성 의심"
             else -> riskLevel.label
         }
