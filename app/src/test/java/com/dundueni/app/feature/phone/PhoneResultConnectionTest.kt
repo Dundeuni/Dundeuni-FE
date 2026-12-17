@@ -52,7 +52,7 @@ class PhoneResultConnectionTest {
         val context = RuntimeEnvironment.getApplication()
         shadowOf(context).grantPermissions("${context.packageName}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION")
         val claims = Base64.encodeToString("""{"exp":4102444800}""".toByteArray(), Base64.URL_SAFE or Base64.NO_WRAP)
-        val session = AuthSession(accessToken = "synthetic.$claims.signature", source = AuthSessionSource.BACKEND)
+        val session = AuthSession(accessToken = "synthetic.$claims.signature", source = AuthSessionSource.BACKEND, userId = "phone-result-account")
         val sessions = object : AuthSessionStore {
             private var current: AuthSession? = session
             override fun read() = current
@@ -63,15 +63,17 @@ class PhoneResultConnectionTest {
         val previousStore = runtimeStore.get(AuthSessionRuntime)
         runtimeStore.set(AuthSessionRuntime, sessions)
         try {
-            val quota = BasicInspectionQuota(context)
+            val quota = checkNotNull(BasicInspectionQuota.current(context))
             assertPhoneResultLeavesQuotaUnchanged(context, quota)
             repeat(BasicInspectionQuota.LIMIT) { assertTrue(quota.recordCompleted("image-$it")) }
             assertPhoneResultLeavesQuotaUnchanged(context, quota)
 
             sessions.clear()
-            assertEquals(0, BasicInspectionQuota(context).remaining())
+            assertNull(BasicInspectionQuota.current(context))
             sessions.save(session.copy(localId = java.util.UUID.randomUUID().toString()))
-            assertPhoneResultLeavesQuotaUnchanged(context, quota)
+            val restoredQuota = checkNotNull(BasicInspectionQuota.current(context))
+            assertEquals(0, restoredQuota.remaining())
+            assertPhoneResultLeavesQuotaUnchanged(context, restoredQuota)
         } finally {
             runtimeStore.set(AuthSessionRuntime, previousStore)
         }

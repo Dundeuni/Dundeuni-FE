@@ -502,7 +502,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun requestScreenScan() {
-        if (pendingOverlayAction != null || showLimitIfExhausted(this)) return
+        if (pendingOverlayAction != null || showLimitIfExhausted(this, restoredOwner)) return
         if (FloatingButtonManager.hasOverlayPermission(this)) {
             startScreenScan()
         } else {
@@ -558,7 +558,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun startScreenScan() {
-        if (showLimitIfExhausted(this)) return
+        if (showLimitIfExhausted(this, restoredOwner)) return
         try {
             FloatingButtonManager.startScreenScan(this)
         } catch (_: Exception) {
@@ -572,7 +572,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun openPhotoPicker() {
-        if (showLimitIfExhausted(this)) return
+        if (showLimitIfExhausted(this, restoredOwner)) return
         try {
             startActivity(Intent(this, PhotoPickerActivity::class.java).bindInspectionOwner(this, restoredOwner).apply {
                 addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)

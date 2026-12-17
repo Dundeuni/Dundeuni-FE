@@ -8,7 +8,7 @@ import android.content.Intent
 class ResetInspectionQuotaReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action != ACTION_RESET_INSPECTION_QUOTA) return
-        val reset = BasicInspectionQuota(context).resetForDebug()
+        val reset = BasicInspectionQuota.current(context)?.resetForDebug() == true
         resultCode = if (reset) Activity.RESULT_OK else Activity.RESULT_CANCELED
     }
 

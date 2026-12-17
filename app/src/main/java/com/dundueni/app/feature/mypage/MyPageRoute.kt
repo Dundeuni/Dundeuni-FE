@@ -58,7 +58,6 @@ internal fun MyPageRoute(
     val context = LocalContext.current.applicationContext
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val sessionStore = remember(context) { AuthSessionRuntime.store(context) }
-    val quota = remember(context) { BasicInspectionQuota(context) }
     val settings = remember(context) {
         context.getSharedPreferences(FloatingButtonPreferences.PREFERENCES_NAME, Context.MODE_PRIVATE)
     }
@@ -136,7 +135,7 @@ internal fun MyPageRoute(
             val contacts = runCatching { userId?.let { AccountPreferences(context, it).readFamilyContacts() } }.getOrNull()
             LocalStats(
                 familyCount = guardianCount(contacts),
-                quotaUsage = quota.usage(),
+                quotaUsage = userId?.takeIf(String::isNotBlank)?.let { BasicInspectionQuota(context, it).usage() },
             )
         }
         if (AuthSessionRuntime.sessionRevision.value == requestRevision) localStats = loaded
@@ -268,5 +267,5 @@ private fun startOfToday(): ZonedDateTime = ZonedDateTime.now().truncatedTo(Chro
 
 private data class LocalStats(
     val familyCount: Int?,
-    val quotaUsage: BasicInspectionQuota.Usage,
+    val quotaUsage: BasicInspectionQuota.Usage?,
 )

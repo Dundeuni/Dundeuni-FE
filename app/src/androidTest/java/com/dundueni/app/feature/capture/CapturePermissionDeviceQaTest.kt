@@ -54,13 +54,13 @@ class CapturePermissionDeviceQaTest {
             await { !services().contains("FloatingButtonService") }
             assertFalse(services().contains("MediaProjectionService"))
             assertFalse(FloatingButtonManager.isUserEnabled(context))
-            assertEquals(remaining, BasicInspectionQuota(context).remaining())
+            assertEquals(remaining, checkNotNull(BasicInspectionQuota.current(context)).remaining())
 
             compose.onNodeWithText("이미지\n검사").performClick()
             await { isResumed("providers.media") || isResumed("documentsui") }
             shell("input keyevent KEYCODE_BACK")
             waitForResumed("MainActivity")
-            assertEquals(remaining, BasicInspectionQuota(context).remaining())
+            assertEquals(remaining, checkNotNull(BasicInspectionQuota.current(context)).remaining())
 
             compose.onNodeWithContentDescription("화면 위 플로팅 버튼 띄우기").performClick()
             await { FloatingButtonManager.isUserEnabled(context) && services().contains("foregroundId=1001") }
@@ -108,7 +108,7 @@ class CapturePermissionDeviceQaTest {
                 compose.waitUntil(10_000) { compose.onAllNodesWithText("HTTP 상태: 422", substring = true).fetchSemanticsNodes().isNotEmpty() }
                 await { !services().contains("MediaProjectionService") }
                 assertTrue(shell("dumpsys media_projection").contains("null", ignoreCase = true))
-                assertEquals(remaining, BasicInspectionQuota(context).remaining())
+                assertEquals(remaining, checkNotNull(BasicInspectionQuota.current(context)).remaining())
                 compose.onNodeWithText("검사 취소").performClick()
                 await { !services().contains("FloatingButtonService") }
             }
@@ -126,14 +126,14 @@ class CapturePermissionDeviceQaTest {
         fun encode(text: String) = Base64.encodeToString(text.toByteArray(), Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)
         val sample = AuthSession(
             "${encode("{}")}.${encode("""{"sub":"capture-qa","exp":$expiry}""")}.test",
-            AuthSessionSource.BACKEND, expiry, true,
+            AuthSessionSource.BACKEND, expiry, true, userId = "capture-qa",
         )
-        val remaining = BasicInspectionQuota(context).remaining()
-        check(remaining > 0)
         try {
             shell("appops set ${context.packageName} SYSTEM_ALERT_WINDOW deny")
             preferences.edit().putBoolean(FloatingButtonPreferences.KEY_ENABLED, false).commit()
             store.save(sample)
+            val remaining = checkNotNull(BasicInspectionQuota.current(context)).remaining()
+            check(remaining > 0)
             action(remaining)
         } finally {
             instrumentation.runOnMainSync { FloatingButtonManager.stop(context) }

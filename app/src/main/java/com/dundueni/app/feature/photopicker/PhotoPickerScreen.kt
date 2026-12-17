@@ -40,7 +40,7 @@ fun PhotoPickerTestScreen(
         if (uri == null) {
             if (closeOnCancel) onCancel()
         } else {
-            if (showLimitIfExhausted(context)) { (context as? Activity)?.finish(); return@rememberLauncherForActivityResult }
+            if (showLimitIfExhausted(context, owner)) { (context as? Activity)?.finish(); return@rememberLauncherForActivityResult }
             try {
                 context.startActivity(AnalysisActivity.forPhoto(context, uri, suspendFloatingButton = true, owner = owner))
                 (context as? Activity)?.finish()

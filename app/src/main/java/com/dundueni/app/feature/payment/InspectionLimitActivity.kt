@@ -6,6 +6,9 @@ import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import com.dundueni.app.feature.analysis.EXTRA_INSPECTION_OWNER
+import com.dundueni.app.feature.analysis.bindInspectionOwner
+import com.dundueni.app.feature.analysis.requireInspectionOwner
 import com.dundueni.app.feature.floatingbutton.FloatingButtonManager
 import com.dundueni.app.ui.component.InspectionLimitDialog
 import com.dundueni.app.ui.theme.DundueniFETheme
@@ -27,7 +30,8 @@ class InspectionLimitActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        if (activePopup != null) {
+        val owner = requireInspectionOwner() ?: return
+        if (isShowingFor(owner)) {
             finish()
             return
         }
@@ -55,9 +59,12 @@ class InspectionLimitActivity : ComponentActivity() {
     companion object {
         private var activePopup: InspectionLimitActivity? = null
 
-        internal fun show(context: Context) {
-            if (activePopup != null) return
-            context.startActivity(Intent(context, InspectionLimitActivity::class.java).apply {
+        private fun isShowingFor(owner: String): Boolean =
+            activePopup?.takeUnless { it.isFinishing }?.intent?.getStringExtra(EXTRA_INSPECTION_OWNER) == owner
+
+        internal fun show(context: Context, owner: String) {
+            if (isShowingFor(owner)) return
+            context.startActivity(Intent(context, InspectionLimitActivity::class.java).bindInspectionOwner(context, owner).apply {
                 if (context !is Activity) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             })
         }

@@ -14,19 +14,31 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.dundueni.app.BuildConfig
+import com.dundueni.app.data.auth.AuthSessionRuntime
+import com.dundueni.app.data.auth.AuthSessionSource
 import java.time.YearMonth
 import java.time.ZonedDateTime
+import java.util.UUID
 import org.json.JSONObject
 
-/** Device-wide allowance shared by screen and photo inspections. */
+/** An account's monthly allowance for screen and photo inspections. */
 class BasicInspectionQuota internal constructor(
     context: Context,
-    private val now: () -> ZonedDateTime,
+    userId: String,
+    private val now: () -> ZonedDateTime = { ZonedDateTime.now() },
 ) {
-    constructor(context: Context) : this(context, { ZonedDateTime.now() })
-
     private val preferences = context.applicationContext.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
+    // The old unprefixed keys have no owner and are left untouched.
+    private val prefix = UUID.nameUUIDFromBytes(userId.toByteArray(Charsets.UTF_8)).toString() + ":"
+    private val idsKey = prefix + "completed_ids"
+    private val timesKey = prefix + "completion_times"
+    private val carryMonthKey = prefix + "legacy_carry_month"
+
+    init {
+        require(userId.isNotBlank())
+    }
 
     fun remaining(): Int = usage().remaining
 
@@ -50,8 +62,8 @@ class BasicInspectionQuota internal constructor(
         // Remember overflow IDs too so a redelivery cannot charge them in a later month.
         times.put(id, if (charged) completedAt.toInstant().toEpochMilli() else NOT_CHARGED)
         val saved = preferences.edit()
-            .putStringSet(KEY_IDS, ids + id)
-            .putString(KEY_COMPLETION_TIMES, times.toString())
+            .putStringSet(idsKey, ids + id)
+            .putString(timesKey, times.toString())
             .commit()
         return@synchronized charged && saved
     }
@@ -59,7 +71,7 @@ class BasicInspectionQuota internal constructor(
     internal fun resetForDebug(): Boolean {
         if (!BuildConfig.DEBUG) return false
         return synchronized(lock) {
-            preferences.edit().remove(KEY_IDS).remove(KEY_COMPLETION_TIMES).remove(KEY_LEGACY_CARRY_MONTH).commit()
+            preferences.edit().remove(idsKey).remove(timesKey).remove(carryMonthKey).commit()
         }
     }
 
@@ -73,34 +85,39 @@ class BasicInspectionQuota internal constructor(
         if (undatedUses == 0) return datedUses
 
         // Carry undated usage through the first observed month without assigning completion dates.
-        val carryMonth = preferences.getString(KEY_LEGACY_CARRY_MONTH, null) ?: month.toString().also {
-            preferences.edit().putString(KEY_LEGACY_CARRY_MONTH, it).commit()
+        val carryMonth = preferences.getString(carryMonthKey, null) ?: month.toString().also {
+            preferences.edit().putString(carryMonthKey, it).commit()
         }
         return datedUses + if (carryMonth == month.toString()) undatedUses else 0
     }
 
-    private fun completedIds(): Set<String> = preferences.getStringSet(KEY_IDS, emptySet())?.toSet().orEmpty()
+    private fun completedIds(): Set<String> = preferences.getStringSet(idsKey, emptySet())?.toSet().orEmpty()
 
     private fun completionTimes(): JSONObject = runCatching {
-        JSONObject(preferences.getString(KEY_COMPLETION_TIMES, "{}") ?: "{}")
+        JSONObject(preferences.getString(timesKey, "{}") ?: "{}")
     }.getOrElse { JSONObject() }
 
     companion object {
         internal const val PREFERENCES_NAME = "basic_inspection_quota"
         const val LIMIT = 5
-        private const val KEY_COMPLETION_TIMES = "completion_times"
-        private const val KEY_IDS = "completed_ids"
-        private const val KEY_LEGACY_CARRY_MONTH = "legacy_carry_month"
         private const val NOT_CHARGED = -1L
         private val lock = Any()
+
+        internal fun current(context: Context, owner: String? = null): BasicInspectionQuota? {
+            val session = AuthSessionRuntime.store(context).read() ?: return null
+            if (session.source != AuthSessionSource.BACKEND || (owner != null && session.localId != owner)) return null
+            val userId = session.userId?.takeIf(String::isNotBlank) ?: return null
+            return BasicInspectionQuota(context, userId)
+        }
     }
 }
 
 @Composable
-internal fun rememberBasicInspectionRemaining(): Int {
+internal fun rememberBasicInspectionRemaining(): Int? {
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    val quota = remember(context) { BasicInspectionQuota(context) }
+    val revision = AuthSessionRuntime.sessionRevision.collectAsStateWithLifecycle().value
+    val quota = remember(context, revision) { BasicInspectionQuota.current(context) } ?: return null
     val remaining = remember(quota) { mutableIntStateOf(quota.remaining()) }
     DisposableEffect(context, lifecycle, quota) {
         fun refresh() { remaining.intValue = quota.remaining() }
@@ -127,9 +144,14 @@ internal fun rememberBasicInspectionRemaining(): Int {
     return remaining.intValue
 }
 
-/** Opens the shared exhausted-use popup and returns true when inspection must be blocked. */
-fun showLimitIfExhausted(context: Context): Boolean {
-    if (BasicInspectionQuota(context).canInspect()) return false
-    InspectionLimitActivity.show(context)
+/** Blocks inspection without an account and shows the popup when its allowance is exhausted. */
+internal fun showLimitIfExhausted(
+    context: Context,
+    owner: String? = AuthSessionRuntime.owner(context),
+): Boolean {
+    if (owner == null) return true
+    val quota = BasicInspectionQuota.current(context, owner) ?: return true
+    if (quota.canInspect()) return false
+    InspectionLimitActivity.show(context, owner)
     return true
 }
