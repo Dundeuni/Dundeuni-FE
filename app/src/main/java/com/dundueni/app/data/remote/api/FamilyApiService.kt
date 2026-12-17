@@ -1,5 +1,8 @@
 package com.dundueni.app.data.remote.api
 
+import com.dundueni.app.data.remote.dto.CreateFamilyRequest
+import com.dundueni.app.data.remote.dto.CreatedFamilyDto
+import com.dundueni.app.data.remote.dto.DisconnectFamilyMemberDto
 import com.dundueni.app.data.remote.dto.FamilyDto
 import com.dundueni.app.data.remote.dto.FamilyInvitationRequest
 import com.dundueni.app.data.remote.dto.FamilyMemberDto
@@ -9,16 +12,19 @@ import com.dundueni.app.data.remote.dto.FamilySharingSettingsDto
 import com.dundueni.app.data.remote.dto.FamilySyncSettingsDto
 import com.dundueni.app.data.remote.dto.IssuedFamilyInvitationDto
 import com.dundueni.app.data.remote.dto.JoinedFamilyDto
+import com.dundueni.app.data.remote.dto.LeaveFamilyDto
 import com.dundueni.app.data.remote.dto.PreparedApiEnvelope
 import com.dundueni.app.data.remote.dto.UpdateFamilySharingRequest
 import com.dundueni.app.data.remote.dto.VerifiedFamilyInvitationDto
 import com.dundueni.app.data.remote.network.BearerAuthInterceptor
 import retrofit2.Response
 import retrofit2.http.Body
+import retrofit2.http.DELETE
 import retrofit2.http.GET
 import retrofit2.http.Headers
 import retrofit2.http.PATCH
 import retrofit2.http.POST
+import retrofit2.http.Path
 
 private const val FAMILY_AUTH = "${BearerAuthInterceptor.REQUIRES_AUTH_HEADER}: true"
 
@@ -26,6 +32,18 @@ internal interface FamilyApiService {
     @Headers(FAMILY_AUTH)
     @GET("api/family")
     suspend fun getFamily(): Response<PreparedApiEnvelope<FamilyDto>>
+
+    @Headers(FAMILY_AUTH)
+    @POST("api/family")
+    suspend fun createFamily(@Body request: CreateFamilyRequest): Response<PreparedApiEnvelope<CreatedFamilyDto>>
+
+    @Headers(FAMILY_AUTH)
+    @DELETE("api/family/members/{memberId}")
+    suspend fun disconnectMember(@Path("memberId") memberId: String): Response<PreparedApiEnvelope<DisconnectFamilyMemberDto>>
+
+    @Headers(FAMILY_AUTH)
+    @DELETE("api/family/membership")
+    suspend fun leaveFamily(): Response<PreparedApiEnvelope<LeaveFamilyDto>>
 
     @Headers(FAMILY_AUTH)
     @GET("api/family/dashboard")

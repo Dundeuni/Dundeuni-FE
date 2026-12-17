@@ -12,6 +12,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import com.dundueni.app.data.remote.api.FamilyApiService
+import com.dundueni.app.data.remote.dto.FamilyRole
 import com.dundueni.app.data.repository.FamilyRepository
 import com.dundueni.app.data.repository.PreparedApiHttpException
 import com.dundueni.app.ui.theme.DundueniFETheme
@@ -129,10 +130,54 @@ class FamilyShareRouteTest {
         }
     }
 
+    @Test fun creationConfirmsServerMembershipAndUsesExactRolesForMemberActions() = runBlocking {
+        MockWebServer().use { server ->
+            val group = """{"familyId":"created-group","role":"ADMIN","maxMembers":4,"memberCount":2,"remainingSlots":2}"""
+            val members = """[
+                {"memberId":"qa-viewer","name":"관리자 이름","role":"ADMIN"},
+                {"memberId":"target-id","name":"구성원 이름","role":"MEMBER"}
+            ]"""
+            val created = ok("""{"id":"created-group","name":"우리 가족","ownerId":"qa-viewer"}""")
+                .setResponseCode(201)
+                .setBody("""{"isSuccess":true,"code":"FAMILY201","result":{"id":"created-group","name":"우리 가족","ownerId":"qa-viewer"}}""")
+            server.enqueue(created)
+            server.enqueue(ok(group))
+            server.enqueue(ok(group.replace("}", ""","members":$members}""")))
+            server.enqueue(ok(members))
+            server.enqueue(ok(group))
+
+            val repository = repository(server)
+            val loaded = repository.createAndLoadGroup("우리 가족")
+            val (admin, member) = requireNotNull(loaded.members)
+            assertTrue(loaded.isAdmin)
+            assertFalse(loaded.canLeave)
+            assertTrue(loaded.canDisconnect(member, "qa-viewer"))
+            assertFalse(loaded.canDisconnect(admin, "qa-viewer"))
+            assertFalse(loaded.canDisconnect(member, "target-id"))
+            assertFalse(loaded.canDisconnect(member.copy(memberId = null), "qa-viewer"))
+            val joined = loaded.copy(summary = loaded.summary.copy(role = FamilyRole.MEMBER))
+            assertTrue(joined.canLeave)
+            assertFalse(joined.canDisconnect(member, "qa-viewer"))
+            assertEquals(2, loaded.remainingSlots)
+
+            assertEquals("POST", server.takeRequest().method)
+            for (path in listOf("/api/family", "/api/family/dashboard", "/api/family/members", "/api/family")) {
+                val request = server.takeRequest()
+                assertEquals("GET", request.method)
+                assertEquals(path, request.path)
+            }
+
+            server.enqueue(created)
+            server.enqueue(ok("""{"familyId":"created-group","role":"MEMBER"}"""))
+            assertTrue(runCatching { repository.createAndLoadGroup("우리 가족") }.isFailure)
+            assertEquals(7, server.requestCount)
+        }
+    }
+
     private fun screen(server: MockWebServer) {
         val repository = repository(server)
         compose.setContent {
-            DundueniFETheme { FamilyShareRoute(repository, "qa-viewer", {}, {}, {}) }
+            DundueniFETheme { FamilyShareRoute(repository, "qa-viewer", {}, {}) }
         }
     }
 

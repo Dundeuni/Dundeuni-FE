@@ -9,6 +9,9 @@ import kotlinx.coroutines.runBlocking
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Assert.assertFalse
 import org.junit.Test
 import retrofit2.Retrofit
 import retrofit2.converter.gson.GsonConverterFactory
@@ -69,6 +72,63 @@ class FamilySharingContractTest {
             val post = server.takeRequest()
             assertEquals("POST", post.method)
             assertEquals("/api/family/invitations/accept", post.path)
+        }
+    }
+
+    @Test
+    fun membershipMutationsUsePrismaCreationResultAndExplicitDeleteFlags() = runBlocking {
+        MockWebServer().use { server ->
+            val repository = repository(server)
+            server.enqueue(response("""{"id":"group-id","name":"우리 가족","ownerId":"owner-id","syncMode":"IMMEDIATE"}""", 201))
+
+            assertEquals("group-id", repository.createFamily("우리 가족"))
+            val create = server.takeRequest()
+            assertEquals("POST", create.method)
+            assertEquals("/api/family", create.path)
+            assertEquals(JsonParser.parseString("""{"name":"우리 가족"}"""), JsonParser.parseString(create.body.readUtf8()))
+
+            server.enqueue(response("""{"disconnected":false}"""))
+            server.enqueue(response("""{"disconnected":true}"""))
+            server.enqueue(response("""{"left":false}"""))
+            server.enqueue(response("""{"left":true}"""))
+            assertFalse(repository.disconnectMember("member-id"))
+            assertTrue(repository.disconnectMember("member-id"))
+            assertFalse(repository.leaveFamily())
+            assertTrue(repository.leaveFamily())
+
+            for (path in listOf(
+                "/api/family/members/member-id", "/api/family/members/member-id",
+                "/api/family/membership", "/api/family/membership",
+            )) {
+                val delete = server.takeRequest()
+                assertEquals("DELETE", delete.method)
+                assertEquals(path, delete.path)
+                assertEquals(0L, delete.bodySize)
+            }
+            server.enqueue(MockResponse().setResponseCode(403))
+            val failure = runCatching { repository.leaveFamily() }.exceptionOrNull()
+            assertEquals(403, (failure as PreparedApiHttpException).httpStatus)
+        }
+    }
+
+    @Test
+    fun memberNamesPreserveIdentityAndTreatInvalidValuesAsMissing() = runBlocking {
+        MockWebServer().use { server ->
+            val members = """[
+                {"memberId":"member-id","name":"김민수","role":"MEMBER"},
+                {"memberId":"unknown-name","name":{"unexpected":"value"},"role":"MEMBER"},
+                {"memberId":"missing-name","role":"MEMBER"}
+            ]"""
+            server.enqueue(response("""{"members":$members}"""))
+            server.enqueue(response(members))
+
+            val repository = repository(server)
+            val fromDashboard = requireNotNull(repository.getDashboard().members)
+            assertEquals(repository.getMembers(), fromDashboard)
+            assertEquals("member-id", fromDashboard.first().memberId)
+            assertEquals("김민수", fromDashboard.first().name)
+            assertNull(fromDashboard[1].name)
+            assertNull(fromDashboard[2].name)
         }
     }
 

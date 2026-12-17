@@ -220,7 +220,6 @@ class MainActivity : ComponentActivity() {
                             repository = remember { familyRepository(owner) },
                             viewerId = remember { AuthSessionRuntime.boundStore(applicationContext, owner).read()?.userId },
                             onBack = { navigate(HomeDestination.HOME) },
-                            onViewPlans = { startActivity(PaymentActivity.createIntent(this@MainActivity)) },
                             onNavigationSelected = navigate,
                             inviteRetry = familyInviteRetry,
                         )

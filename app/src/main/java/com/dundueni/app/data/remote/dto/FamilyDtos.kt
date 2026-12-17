@@ -1,5 +1,11 @@
 package com.dundueni.app.data.remote.dto
 
+import com.google.gson.JsonDeserializationContext
+import com.google.gson.JsonDeserializer
+import com.google.gson.JsonElement
+import com.google.gson.annotations.JsonAdapter
+import java.lang.reflect.Type
+
 internal enum class FamilyRole { ADMIN, MEMBER }
 internal enum class FamilyRiskLevel { SAFE, CAUTION, DANGER }
 internal enum class FamilyProtectionStatus { PROTECTED, CAUTION, DANGER }
@@ -23,7 +29,22 @@ internal data class FamilyMemberDto(
     val recentAnalysisAt: String?,
     val recentRiskLevel: FamilyRiskLevel?,
     val protectionStatus: FamilyProtectionStatus?,
+    @field:JsonAdapter(FamilyMemberNameAdapter::class) val name: String? = null,
 )
+
+internal class FamilyMemberNameAdapter : JsonDeserializer<String?> {
+    override fun deserialize(json: JsonElement, type: Type, context: JsonDeserializationContext): String? =
+        json.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }?.asString
+}
+
+internal class CreateFamilyRequest(val name: String)
+
+// The creation endpoint returns a Prisma FamilyGroup. Read the membership separately.
+internal class CreatedFamilyDto(val id: String?)
+
+internal class DisconnectFamilyMemberDto(val disconnected: Boolean?)
+
+internal class LeaveFamilyDto(val left: Boolean?)
 
 internal class FamilyInvitationRequest(val code: String)
 

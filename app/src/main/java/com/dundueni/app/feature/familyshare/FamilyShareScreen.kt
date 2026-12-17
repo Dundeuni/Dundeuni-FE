@@ -37,6 +37,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -92,7 +93,7 @@ internal fun FamilyShareInvitations(
     verified: VerifiedFamilyCode?,
     submitting: Boolean,
     rateLimited: Boolean,
-    onViewPlans: () -> Unit,
+    onCreate: (String) -> Unit,
     onIssue: () -> Unit,
     onVerify: (String) -> Unit,
     onAccept: (String) -> Unit,
@@ -105,11 +106,12 @@ internal fun FamilyShareInvitations(
     val initialTab = if (group == null) InviteTab.JOIN else InviteTab.SHARE
     var tab by rememberSaveable { mutableStateOf(initialTab) }
     var input by remember { mutableStateOf("") }
+    var familyName by remember { mutableStateOf("") }
     FamilyCard {
         FamilySectionHeading(
             icon = Icons.Filled.Person,
             title = group?.summary?.familyName ?: "가족 연결하기",
-            description = if (group == null) "받은 초대 코드로 가족 그룹에 참여하세요."
+            description = if (group == null) "가족 그룹을 만들거나 받은 초대 코드로 참여하세요."
             else "가족에게 초대 코드를 보내 그룹에 초대하세요.",
         )
     }
@@ -123,7 +125,7 @@ internal fun FamilyShareInvitations(
         InviteTab.entries.forEach { choice ->
             val selected = tab == choice
             FamilyChoice(
-                label = choice.label,
+                label = if (group == null && choice == InviteTab.SHARE) "가족 만들기" else choice.label,
                 selected = selected,
                 enabled = !submitting,
                 role = Role.Tab,
@@ -138,16 +140,28 @@ internal fun FamilyShareInvitations(
     FamilyCard {
         when (tab) {
             InviteTab.SHARE -> {
-                FamilyTitle("우리 가족 초대 코드")
+                FamilyTitle(if (group == null) "가족 그룹 만들기" else "우리 가족 초대 코드")
                 val code = issued?.code
                 when {
                     group == null -> {
                         FamilyDescription("가족 그룹을 만들면 가족을 초대할 수 있어요.")
-                        DundueniButton(
-                            text = "패밀리 요금제 보기",
-                            onClick = onViewPlans,
+                        OutlinedTextField(
+                            value = familyName,
+                            onValueChange = { value ->
+                                if (value.codePointCount(0, value.length) <= FAMILY_NAME_MAX_LENGTH) familyName = value
+                            },
                             modifier = Modifier.fillMaxWidth(),
-                            type = DundueniButtonType.SECONDARY,
+                            label = { Text("가족 그룹 이름") },
+                            singleLine = true,
+                            enabled = !submitting,
+                            shape = DundueniDefaultShape,
+                            colors = dundueniOutlinedTextFieldColors(),
+                        )
+                        DundueniButton(
+                            text = "가족 그룹 생성",
+                            onClick = { onCreate(familyName) },
+                            modifier = Modifier.fillMaxWidth(),
+                            enabled = familyName.isNotBlank() && !submitting,
                         )
                     }
                     !group.isAdmin -> FamilyDescription("가족 관리자만 초대 코드를 발급할 수 있어요.")
@@ -269,6 +283,8 @@ internal fun FamilyShareDashboard(
     viewerId: String?,
     submitting: Boolean,
     onInvite: () -> Unit,
+    onDisconnect: (String) -> Unit,
+    onLeave: () -> Unit,
     onOpenPassphrase: () -> Unit,
     onChangeSharing: (FamilySharingType, Boolean, String?) -> Unit,
     onChangeSync: (FamilySyncMode) -> Unit,
@@ -297,7 +313,17 @@ internal fun FamilyShareDashboard(
             }
         }
         members?.forEach { member ->
-            FamilyMemberCard(member, viewerId != null && member.memberId == viewerId)
+            key(member.memberId) {
+                val memberId = member.memberId
+                FamilyMemberCard(
+                    member = member,
+                    isViewer = viewerId != null && memberId == viewerId,
+                    submitting = submitting,
+                    onDisconnect = if (memberId != null && group.canDisconnect(member, viewerId)) {
+                        { onDisconnect(memberId) }
+                    } else null,
+                )
+            }
         }
         if (group.isAdmin) {
             DundueniButton(
@@ -414,6 +440,45 @@ internal fun FamilyShareDashboard(
             }
         }
     }
+    if (group.canLeave) {
+        var confirmingLeave by remember { mutableStateOf(false) }
+        TextButton(enabled = !submitting, onClick = { confirmingLeave = true }) {
+            Text("가족 탈퇴", color = Danger)
+        }
+        if (confirmingLeave) {
+            FamilyMembershipConfirmation(
+                title = "가족 그룹에서 탈퇴할까요?",
+                description = "탈퇴하면 가족 공유 연결과 내 공유 설정이 초기화돼요.",
+                actionLabel = "탈퇴",
+                enabled = !submitting,
+                onDismiss = { confirmingLeave = false },
+                onConfirm = onLeave,
+            )
+        }
+    }
+}
+
+@Composable
+private fun FamilyMembershipConfirmation(
+    title: String,
+    description: String,
+    actionLabel: String,
+    enabled: Boolean,
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = { Text(description) },
+        confirmButton = {
+            TextButton(enabled = enabled, onClick = {
+                onDismiss()
+                onConfirm()
+            }) { Text(actionLabel, color = Danger) }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("취소") } },
+    )
 }
 
 @Composable
@@ -473,7 +538,15 @@ private val FamilySyncMode.label get() = when (this) {
 }
 
 @Composable
-private fun FamilyMemberCard(member: FamilyMemberDto, isViewer: Boolean) {
+private fun FamilyMemberCard(
+    member: FamilyMemberDto,
+    isViewer: Boolean,
+    submitting: Boolean,
+    onDisconnect: (() -> Unit)?,
+) {
+    val name = member.name?.trim()?.takeIf { it.isNotBlank() && it.none(Char::isISOControl) }
+        ?: "이름 미확인"
+    var confirmingDisconnect by remember { mutableStateOf(false) }
     val role = when (member.role) {
         FamilyRole.ADMIN -> "관리자"
         FamilyRole.MEMBER -> "구성원"
@@ -498,6 +571,7 @@ private fun FamilyMemberCard(member: FamilyMemberDto, isViewer: Boolean) {
             }
             FamilyIcon(Icons.Filled.Person, CanvasSubLayer, iconTint, Modifier.size(40.dp))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(name, style = MaterialTheme.typography.titleSmall)
                 Text(if (isViewer) "나 · $role" else role, style = MaterialTheme.typography.labelLarge)
                 Text(
                     recent?.let { "최근 공개 검사 $it" } ?: "공개된 검사 정보 없음",
@@ -512,6 +586,23 @@ private fun FamilyMemberCard(member: FamilyMemberDto, isViewer: Boolean) {
                 null -> Unit
             }
         }
+        if (onDisconnect != null) {
+            TextButton(
+                enabled = !submitting,
+                modifier = Modifier.align(Alignment.End),
+                onClick = { confirmingDisconnect = true },
+            ) { Text("연결 해제", color = Danger) }
+        }
+    }
+    if (confirmingDisconnect && onDisconnect != null) {
+        FamilyMembershipConfirmation(
+            title = "${name}님의 연결을 해제할까요?",
+            description = "연결을 해제하면 이 구성원은 가족 공유를 이용할 수 없어요.",
+            actionLabel = "해제",
+            enabled = !submitting,
+            onDismiss = { confirmingDisconnect = false },
+            onConfirm = onDisconnect,
+        )
     }
 }
 

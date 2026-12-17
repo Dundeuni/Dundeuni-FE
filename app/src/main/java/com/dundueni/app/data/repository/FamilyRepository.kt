@@ -1,6 +1,7 @@
 package com.dundueni.app.data.repository
 
 import com.dundueni.app.data.remote.api.FamilyApiService
+import com.dundueni.app.data.remote.dto.CreateFamilyRequest
 import com.dundueni.app.data.remote.dto.FamilyInvitationRequest
 import com.dundueni.app.data.remote.dto.FamilyNotificationSettingsDto
 import com.dundueni.app.data.remote.dto.FamilySharingSettingsDto
@@ -11,6 +12,16 @@ import com.dundueni.app.data.remote.dto.UpdateFamilySharingRequest
 
 internal class FamilyRepository(private val api: FamilyApiService) {
     suspend fun getFamily() = api.getFamily().requireSuccess(200, "FAMILY200").result
+
+    suspend fun createFamily(name: String): String =
+        api.createFamily(CreateFamilyRequest(name)).requireResult(201, "FAMILY201").id
+            ?.takeIf { it.isNotBlank() } ?: throw PreparedApiProtocolException("Missing created family ID")
+
+    suspend fun disconnectMember(memberId: String): Boolean =
+        api.disconnectMember(memberId).requireResult(200, "FAMILY200").disconnected == true
+
+    suspend fun leaveFamily(): Boolean =
+        api.leaveFamily().requireResult(200, "FAMILY200").left == true
 
     suspend fun getDashboard() = api.getDashboard().requireResult(200, "FAMILY200")
 

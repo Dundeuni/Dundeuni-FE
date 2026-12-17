@@ -41,8 +41,8 @@ private const val FAMILY_SHARE_PREVIEW_GROUP = "가족 공유"
 private const val SAMPLE_DATE = "2026-12-03T04:00:00.000Z"
 
 private val previewMembers = listOf(
-    FamilyMemberDto("viewer", FamilyRole.ADMIN, SAMPLE_DATE, SAMPLE_DATE, FamilyRiskLevel.SAFE, FamilyProtectionStatus.PROTECTED),
-    FamilyMemberDto("member", FamilyRole.MEMBER, SAMPLE_DATE, SAMPLE_DATE, FamilyRiskLevel.CAUTION, FamilyProtectionStatus.CAUTION),
+    FamilyMemberDto("viewer", FamilyRole.ADMIN, SAMPLE_DATE, SAMPLE_DATE, FamilyRiskLevel.SAFE, FamilyProtectionStatus.PROTECTED, name = "든든"),
+    FamilyMemberDto("member", FamilyRole.MEMBER, SAMPLE_DATE, SAMPLE_DATE, FamilyRiskLevel.CAUTION, FamilyProtectionStatus.CAUTION, name = "보라"),
     FamilyMemberDto("other", FamilyRole.MEMBER, SAMPLE_DATE, null, null, null),
 )
 private val previewGroup = FamilyGroup(
@@ -85,7 +85,7 @@ private fun FamilyShareInvitationPreview(group: FamilyGroup?) = FamilySharePrevi
         verified = null,
         submitting = false,
         rateLimited = false,
-        onViewPlans = {},
+        onCreate = {},
         onIssue = {},
         onVerify = {},
         onAccept = {},
@@ -111,6 +111,8 @@ private fun FamilyShareHomePreview() = FamilySharePreview {
         viewerId = "viewer",
         submitting = false,
         onInvite = {},
+        onDisconnect = {},
+        onLeave = {},
         onOpenPassphrase = {},
         onChangeSharing = { _, _, _ -> },
         onChangeSync = {},
