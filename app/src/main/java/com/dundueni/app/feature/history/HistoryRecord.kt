@@ -36,7 +36,12 @@ data class HistoryRecord(
     val statusLabel: String get() = when (status) {
         "QUEUED", "ANALYZING" -> "분석 중"
         "FAILED" -> "분석 실패"
-        else -> if (type == HistoryType.IMAGE && aiLikelihood == AiLikelihood.HIGH) "AI 생성 의심" else riskLevel.label
+        else -> when {
+            type == HistoryType.TEXT && riskLevel == RiskLevel.CAUTION && textDecision == "phishing" -> "피싱 의심"
+            type == HistoryType.TEXT && riskLevel == RiskLevel.SAFE && textDecision == "normal" -> "일반"
+            type == HistoryType.IMAGE && aiLikelihood == AiLikelihood.HIGH -> "AI 생성 의심"
+            else -> riskLevel.label
+        }
     }
     fun date(zone: ZoneId = ZoneId.systemDefault()): LocalDate =
         Instant.ofEpochMilli(savedAt).atZone(zone).toLocalDate()

@@ -374,7 +374,7 @@ private fun HistoryFilters(selected: String, records: List<HistoryRecord>, easy:
 }
 
 @Composable
-private fun CardRiskBadge(level: RiskLevel, easy: Boolean) {
+private fun CardRiskBadge(level: RiskLevel, easy: Boolean, label: String = level.label) {
     val tint = riskColor(level)
     val background = when (level) {
         RiskLevel.DANGER -> SoftDanger
@@ -383,7 +383,7 @@ private fun CardRiskBadge(level: RiskLevel, easy: Boolean) {
         RiskLevel.UNKNOWN -> Color(0xFFEDF0FA)
     }
     Surface(color = background, shape = CircleShape) {
-        Text(level.label, Modifier.padding(horizontal = if (easy) 12.dp else 8.dp, vertical = if (easy) 7.dp else 4.dp),
+        Text(label, Modifier.padding(horizontal = if (easy) 12.dp else 8.dp, vertical = if (easy) 7.dp else 4.dp),
             color = tint, style = MaterialTheme.typography.labelMedium,
             fontSize = if (easy) 18.sp else 11.sp, lineHeight = if (easy) 28.sp else 16.5.sp,
             fontWeight = if (easy) FontWeight.Black else FontWeight.Bold)
@@ -420,7 +420,7 @@ private fun EasyHistoryCard(
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(timeLabel(record.savedAt), Modifier.weight(1f), color = Muted,
                     style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
-                CardRiskBadge(record.riskLevel, easy = true)
+                CardRiskBadge(record.riskLevel, easy = true, label = if (record.type == HistoryType.TEXT) record.statusLabel else record.riskLevel.label)
             }
             Text(record.title, Modifier.fillMaxWidth(), color = Ink, style = MaterialTheme.typography.headlineSmall,
                 lineHeight = 33.sp, fontWeight = FontWeight.Black, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -477,7 +477,7 @@ private fun HistoryCard(
                     style = MaterialTheme.typography.bodySmall, lineHeight = 19.5.sp,
                     maxLines = if (record.type == HistoryType.IMAGE) 2 else 1, overflow = TextOverflow.Ellipsis)
             }
-            CardRiskBadge(record.riskLevel, easy = false)
+            CardRiskBadge(record.riskLevel, easy = false, label = if (record.type == HistoryType.TEXT) record.statusLabel else record.riskLevel.label)
             Text("›", color = Muted, fontSize = 22.sp)
         }
     }

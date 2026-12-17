@@ -27,6 +27,7 @@ internal fun HistoryPageItemDto.toHistoryRecord(): HistoryRecord {
         riskLevel = when {
             status != "COMPLETED" -> RiskLevel.UNKNOWN
             kind == HistoryType.PHONE -> phoneRiskLevel(aiRiskLevel)
+            kind == HistoryType.TEXT -> textDisplayRiskLevel(textDecision)
             kind == HistoryType.IMAGE -> when (imageOverallDecision) {
                 "GENERATION_OR_MANIPULATION_SUSPECTED" -> RiskLevel.DANGER
                 "INCONCLUSIVE" -> RiskLevel.CAUTION
@@ -41,6 +42,7 @@ internal fun HistoryPageItemDto.toHistoryRecord(): HistoryRecord {
         thumbnailPath = thumbnailPath.takeIf { kind == HistoryType.IMAGE || kind == HistoryType.SCREEN },
         expiresAt = expiresAt.toStoredInstant(),
         status = status,
+        textDecision = textDecision.takeIf { kind == HistoryType.TEXT && status == "COMPLETED" },
     )
 }
 

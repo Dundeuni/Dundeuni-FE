@@ -66,6 +66,57 @@ class HistoryTest {
         assertNull(dto.copy(maskedText = null).toRecordDetail().result?.maskedText)
     }
 
+    @Test fun textHistoryListMatchesStoredDetailDecision() {
+        val cases = listOf(
+            Triple("phishing", RiskLevel.CAUTION, "피싱 의심"),
+            Triple("normal", RiskLevel.SAFE, "일반"),
+            Triple("defer", RiskLevel.UNKNOWN, "판정 미확정"),
+        )
+        for ((decision, expected, label) in cases) {
+            val list = Gson().fromJson("""{
+                "analysisId":"text-id","type":"TEXT","status":"COMPLETED",
+                "createdAt":"2026-11-11T00:00:00Z","textDecision":"$decision"
+            }""", HistoryPageItemDto::class.java).toHistoryRecord()
+            val detail = Gson().fromJson("""{
+                "analysisId":"text-id","type":"TEXT","status":"COMPLETED",
+                "createdAt":"2026-11-11T00:00:00Z","detail":{"decision":"$decision"}
+            }""", HistoryDetailDto::class.java).toRecordDetail()
+            assertEquals(expected, list.riskLevel)
+            assertEquals(detail.record.riskLevel, list.riskLevel)
+            assertEquals(label, list.statusLabel)
+        }
+    }
+
+    @Test fun textHistoryListDoesNotInventVerdictsForMissingOrIncompleteRecords() {
+        val dto = HistoryPageItemDto(
+            analysisId = "text-id", type = "TEXT", status = "COMPLETED",
+            createdAt = "2026-11-11T00:00:00Z", aiRiskLevel = "DANGER",
+        )
+        assertEquals(RiskLevel.UNKNOWN, dto.toHistoryRecord().riskLevel)
+        assertEquals(RiskLevel.UNKNOWN, dto.copy(textDecision = "future").toHistoryRecord().riskLevel)
+        for (status in listOf("QUEUED", "ANALYZING", "FAILED", null)) {
+            val record = dto.copy(status = status, textDecision = "phishing").toHistoryRecord()
+            assertEquals(RiskLevel.UNKNOWN, record.riskLevel)
+            assertNull(record.textDecision)
+        }
+        assertEquals(RiskLevel.DANGER, dto.copy(type = "PHONE", textDecision = "normal").toHistoryRecord().riskLevel)
+    }
+
+    @Test fun phoneHistoryListMatchesStoredDetailRiskLevel() {
+        for (level in RiskLevel.entries) {
+            val list = Gson().fromJson("""{
+                "analysisId":"phone-id","type":"PHONE","status":"COMPLETED",
+                "createdAt":"2026-11-11T00:00:00Z","aiRiskLevel":"${level.name}"
+            }""", HistoryPageItemDto::class.java).toHistoryRecord()
+            val detail = Gson().fromJson("""{
+                "analysisId":"phone-id","type":"PHONE","status":"COMPLETED",
+                "createdAt":"2026-11-11T00:00:00Z","detail":{"riskLevel":"${level.name}"}
+            }""", HistoryDetailDto::class.java).toRecordDetail()
+            assertEquals(level, list.riskLevel)
+            assertEquals(level, detail.record.riskLevel)
+        }
+    }
+
     @Test fun imageHistoryListMapsServerOverallDecisions() {
         val gson = Gson()
         val decisions = mapOf(
